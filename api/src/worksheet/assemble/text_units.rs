@@ -219,6 +219,20 @@ pub fn text_units(sheet: &Sheet) -> Vec<TextUnit> {
                     UnitKind::TableHeading,
                 );
             }
+            for line in &it.start {
+                push(
+                    format!("{name} · 第 {} 題怎麼開始", it.no),
+                    line,
+                    UnitKind::Hint,
+                );
+            }
+            if let Some(s) = &it.share {
+                push(
+                    format!("{name} · 第 {} 題怎麼分享", it.no),
+                    s,
+                    UnitKind::ItemFrame,
+                );
+            }
             if let Some(h) = &it.hint {
                 push(format!("{name} · 第 {} 題提示", it.no), h, UnitKind::Hint);
             }

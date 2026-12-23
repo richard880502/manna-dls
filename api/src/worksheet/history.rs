@@ -37,6 +37,7 @@ pub const KIND_ORIGINAL: &str = "original";
 pub const KIND_PROPOSAL_ADOPTED: &str = "proposal_adopted";
 pub const KIND_PROPOSAL_REJECTED: &str = "proposal_rejected";
 pub const KIND_REGENERATE: &str = "regenerate";
+pub const KIND_DIFFERENTIATE: &str = "differentiate";
 pub const KIND_PREP_REVISE: &str = "prep_revise";
 pub const KIND_VOCABULARY: &str = "vocabulary";
 pub const KIND_MANUAL: &str = "manual";
@@ -58,6 +59,7 @@ fn label_of(kind: &str) -> &'static str {
         KIND_PROPOSAL_ADOPTED => "Manna 的提案（你採用）",
         KIND_PROPOSAL_REJECTED => "Manna 的提案（沒採用）",
         KIND_REGENERATE => "Manna 重新產生",
+        KIND_DIFFERENTIATE => "差異化學習單",
         KIND_PREP_REVISE => "備課對話修改",
         KIND_VOCABULARY => "換字",
         KIND_MANUAL => "你手動修改",
@@ -210,6 +212,7 @@ fn classify(
             (KIND_PROPOSAL_ADOPTED, id, String::new())
         }
         "regenerate" => (KIND_REGENERATE, None, String::new()),
+        "differentiate" => (KIND_DIFFERENTIATE, None, String::new()),
         "generate" if !first => (KIND_REGENERATE, None, "整份學習單重新產生".to_string()),
         "generate" | "created" => (KIND_ORIGINAL, None, String::new()),
         "prep_turn" => (KIND_PREP_REVISE, None, String::new()),

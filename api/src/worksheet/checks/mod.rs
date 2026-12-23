@@ -17,8 +17,6 @@ use items::{
 use scaffolds::SCAFFOLD_CHECKS;
 use std::collections::{BTreeMap, HashSet};
 use std::sync::LazyLock;
-#[cfg(test)]
-use tiered::english_function;
 
 use crate::checks::CheckResult;
 use crate::text::clip_chars;
@@ -29,6 +27,7 @@ use regex::Regex;
 pub use crate::checks::Eval;
 
 mod bloom;
+mod differentiate;
 mod exit;
 mod items;
 mod objective;
@@ -38,7 +37,6 @@ mod supports;
 mod tasks;
 #[cfg(test)]
 mod tests;
-mod tiered;
 mod warmup;
 
 pub(crate) use super::frames::{
@@ -48,8 +46,9 @@ pub(crate) use super::frames::{
 pub use super::frames::{open_format, without_own_number, BLANK, FRAME_TASK};
 pub use bloom::{
     evaluate_bloom_check, evaluate_bloom_level, formats_named, steps_for_questions,
-    steps_to_review, BloomCtx, CleanBloomItem, CleanBloomLevel, CleanLinking, Judged,
+    steps_to_review, BloomCtx, CleanBloomItem, CleanBloomLevel, Judged,
 };
+pub use differentiate::{evaluate_differentiate, DiffQuestion, Differentiated, Fallback};
 pub use exit::{evaluate_exit, evaluate_exit_items, uncovered_objectives, ExitCtx};
 pub(crate) use items::normalize_choice;
 pub use items::YES_NO_REASON;
@@ -67,7 +66,6 @@ pub use section::{
 };
 pub use supports::{evaluate_template_section, CleanSupport, SupportsCtx, TemplateSection};
 pub use tasks::{default_block_title, evaluate_tasks, uncovered_paragraphs, TasksCtx};
-pub use tiered::evaluate_tiered_level;
 pub use warmup::{evaluate_warmup, Candidate, CleanActivity, CleanWarmup, CleanWord, WarmupCtx};
 
 /// The check that a block's steps and hints ask only for what its questions ask (#584).

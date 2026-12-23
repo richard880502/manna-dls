@@ -3,6 +3,7 @@ import type {
   WsAudience,
   WsBlock,
   WsItem,
+  WsItemTier,
   WsLevel,
   WsScaffold,
 } from "../../api/types";
@@ -100,6 +101,49 @@ export function projectSheet(content: WorksheetContent, level: WsLevel, audience
       ? content.objectives.map((o) => o.student_facing_en.trim()).filter((t) => t !== "")
       : [],
     blocks,
+  };
+}
+
+/** The version a worksheet opens on: 一般版 when there is one. */
+export function firstShownLevel(levels: readonly WsLevel[]): WsLevel {
+  return levels.includes("standard") ? "standard" : (levels[0] ?? "standard");
+}
+
+/** Whether there is a question to make the other versions from (the server's 409 otherwise). */
+export function hasSourceQuestion(content: WorksheetContent): boolean {
+  const source = firstShownLevel(content.levels);
+  return content.blocks.some((b) => b.enabled && b.items.some((i) => i.levels.includes(source)));
+}
+
+/**
+ * This version's part of a question when 差異化學習單 wrote it (#632): its own wording, 怎麼開始 and
+ * 怎麼分享. Undefined for the 一般版 and for the support of a sheet made the old way, which had a
+ * tier for 一般版 too and none of these fields.
+ */
+export function madeTier(item: WsItem, level: WsLevel): WsItemTier | undefined {
+  const tiers = item.tiers ?? [];
+  const tier = tiers.find((t) => t.level === level);
+  if (!tier || level === "standard") return undefined;
+  const own = [tier.prompt, tier.options, tier.start, tier.share].some((v) => v !== undefined);
+  return own || !tiers.some((t) => t.level === "standard") ? tier : undefined;
+}
+
+/** A version's wording of the choices, used only while it still has as many as the question. */
+export function versionOptions(item: WsItem, tier: WsItemTier | undefined): string[] {
+  return tier?.options && tier.options.length === item.options.length ? tier.options : item.options;
+}
+
+/** The words under one question in one version (mirrors the server's projection). */
+export function printedItem(item: WsItem, level: WsLevel) {
+  const tier = item.tiers?.find((t) => t.level === level);
+  const made = madeTier(item, level) !== undefined;
+  return {
+    prompt: tier?.prompt?.trim() ? tier.prompt : item.prompt,
+    options: versionOptions(item, tier),
+    start: (tier?.start ?? []).map((l) => l.trim()).filter((l) => l !== "").join(" "),
+    share: tier?.share?.trim() ?? "",
+    hint: made ? "" : (item.hint?.trim() ?? ""),
+    frame: made ? "" : (item.frame?.trim() ?? ""),
   };
 }
 
@@ -219,11 +263,11 @@ const TITLE_CHARS = 30;
 
 /**
  * The worksheet's blocks by id, lettered as the editor first shows them (the student version of
- * the first level). After the teacher adds, removes or moves blocks these letters no longer match
+ * [`firstShownLevel`]). After the teacher adds, removes or moves blocks these letters no longer match
  * the draft's: `b3` was the draft's C and may now print as D.
  */
 export function sheetBlockNames(content: WorksheetContent): ReadonlyMap<string, SheetBlockName> {
-  const sheet = projectSheet(content, content.levels[0] ?? "standard", "student");
+  const sheet = projectSheet(content, firstShownLevel(content.levels), "student");
   const labels = new Map(sheet.blocks.map((entry) => [entry.block.id, entry.label]));
   return new Map(content.blocks.map((block, index) => {
     const label = labels.get(block.id) ?? "";

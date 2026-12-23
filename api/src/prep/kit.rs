@@ -413,7 +413,7 @@ mod tests {
     use crate::prep::{
         CurriculumRef, HigherQuestion, KeyWord, LanguageCategory, Role, StepOption, PHASE_WARMUP,
     };
-    use crate::worksheet::tiered::TIERED_REASON;
+    use crate::worksheet::tiered::{OLD_TIERED_REASON, TIERED_REASON};
     use crate::worksheet::{Block, Item};
 
     fn plan() -> ActivityPlan {
@@ -770,6 +770,7 @@ mod tests {
             word_bank: vec![],
             answer: answer.into(),
             scoring: format!("{}評分", level.label()),
+            ..Default::default()
         };
         Content {
             blocks: vec![Block {
@@ -853,7 +854,7 @@ mod tests {
         let teachers = &xml[first_teacher..];
         assert!(teachers.contains("基礎版評分") && teachers.contains("進階版評分"));
         assert!(teachers.contains("every umbrella would be taken."));
-        assert_eq!(teachers.matches(TIERED_REASON).count(), 3);
+        assert_eq!(teachers.matches(OLD_TIERED_REASON).count(), 3);
         assert!(!xml.contains(LEGACY_TIERED_REASON));
     }
 }

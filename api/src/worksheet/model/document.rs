@@ -172,6 +172,12 @@ pub struct Item {
     /// from the JSON when empty.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub frame: String,
+    /// AI suggestion for the 一般版's 怎麼開始: shown in the editor only, never printed.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub suggested_start: String,
+    /// The same for 怎麼分享.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub suggested_share: String,
     /// 差異化學習單: the question's support, answer and scoring note per version (T3–T6); empty
     /// for every other question, which prints `hint` and `answer` as before.
     pub tiers: Vec<ItemTier>,
@@ -840,6 +846,10 @@ pub struct Content {
     #[serde(skip_serializing_if = "VocabLang::is_en")]
     pub vocabulary_language: VocabLang,
     pub chosen: Option<Chosen>,
+    /// 差異化學習單: the version the 基礎版 and 進階版 were made from. While set, a question
+    /// without its own version prints the 一般版's hint and frame in every version.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub differentiated_from: Option<i32>,
     pub notices: Vec<String>,
     /// How the latest generation arranged the work for the class (#635); absent for a class
     /// without a profile.
@@ -870,6 +880,7 @@ impl Default for Content {
             vocabulary_at_end: false,
             vocabulary_language: VocabLang::En,
             chosen: None,
+            differentiated_from: None,
             notices: Vec::new(),
             class_design: None,
         }
@@ -878,13 +889,31 @@ impl Default for Content {
 
 // ---------------------------------------------------------------- validation of a saved document
 
+/// Most lines of one version's 怎麼開始.
+const MAX_START_LINES: usize = 6;
+
 /// A question's versions (差異化學習單): one per level, in level order, each within the limits.
 fn check_tiers(tiers: &mut [ItemTier]) -> Result<(), String> {
     if tiers.len() > Level::ALL.len() {
         return Err("一題最多有三個版本。".to_string());
     }
     let mut seen = HashSet::new();
-    for t in tiers.iter() {
+    for t in tiers.iter_mut() {
+        t.start.retain(|line| !line.trim().is_empty());
+        if t.start.len() > MAX_START_LINES {
+            return Err(format!("「怎麼開始」最多 {MAX_START_LINES} 行。"));
+        }
+        for line in &t.start {
+            max_chars("怎麼開始", line, MAX_FIELD_CHARS)?;
+        }
+        max_chars("怎麼分享", &t.share, MAX_FIELD_CHARS)?;
+        max_chars("題目", &t.prompt, MAX_FIELD_CHARS)?;
+        if t.options.len() > 12 {
+            return Err("一題最多 12 個選項。".to_string());
+        }
+        for o in &t.options {
+            max_chars("選項", o, MAX_FIELD_CHARS)?;
+        }
         if !seen.insert(t.level) {
             return Err("一題的同一個版本只能有一份。".to_string());
         }
@@ -1011,6 +1040,8 @@ impl Content {
                 max_chars("依據", &i.evidence, MAX_FIELD_CHARS)?;
                 max_chars("提示", &i.hint, MAX_FIELD_CHARS)?;
                 max_chars("句型框架", &i.frame, MAX_FIELD_CHARS)?;
+                max_chars("建議的提示", &i.suggested_start, MAX_FIELD_CHARS)?;
+                max_chars("建議的分享句型", &i.suggested_share, MAX_FIELD_CHARS)?;
                 check_tiers(&mut i.tiers)?;
                 if let Some(org) = &mut i.organizer {
                     org.validate()?;

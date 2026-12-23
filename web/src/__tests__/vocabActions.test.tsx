@@ -445,9 +445,9 @@ describe("詞彙級別檢查：處理超出級別的字", () => {
     await waitFor(() => expect(screen.queryByLabelText(/^Glossary/)).not.toBeInTheDocument());
     await waitFor(() => expect(calls.some((c) => c.method === "PUT" && c.path === WS)).toBe(true));
     const saved = calls.filter((c) => c.method === "PUT" && c.path === WS).at(-1)?.body as { content: WorksheetContent };
-    // Off the version shown only (the editor opens on 基礎版, the first version).
+    // Off the version shown only (the editor opens on 一般版).
     expect(saved.content.blocks[0]?.glosses).toEqual([
-      expect.objectContaining({ word: "abandon", levels: ["standard"] }),
+      expect.objectContaining({ word: "abandon", levels: ["basic"] }),
     ]);
   });
 });

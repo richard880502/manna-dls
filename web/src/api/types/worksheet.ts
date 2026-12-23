@@ -157,6 +157,10 @@ export interface WsItem {
    * 印在題目下面。沒有時是空字串或沒有這個鍵（舊資料）。
    */
   frame?: string;
+  /** Manna 給一般版的「怎麼開始」建議：只在編輯器顯示，老師按「加入」才成為 hint；不印出 */
+  suggested_start?: string;
+  /** 同上，「怎麼分享」（加入後成為 frame） */
+  suggested_share?: string;
   /**
    * 差異化學習單：這一題在三個版本的支持、參考答案與評分說明（依版本順序）；其他題目是 []。
    * 舊資料沒有這個鍵。
@@ -260,6 +264,14 @@ export interface WsItemTier {
   answer: string;
   /** 這個版本的評分說明（中文，只在教師參考版） */
   scoring: string;
+  /** 這個版本自己的題目用字；沒有時用題目的 */
+  prompt?: string;
+  /** 這個版本的選項用字（數目與順序同題目）；沒有時用題目的 */
+  options?: string[];
+  /** 怎麼開始：引導小問題，一行一個（只有基礎版） */
+  start?: string[];
+  /** 怎麼分享：分享句型（開場、空格、感謝詞） */
+  share?: string;
 }
 
 export interface WsScaffold {
@@ -412,6 +424,8 @@ export interface WorksheetContent {
   levels: WsLevel[];
   /** 學生版代碼的順序（T9）：第一個印「Version A」…；差異化學習單產生時隨機排，舊學習單沒有這個鍵（依 levels） */
   student_order?: WsLevel[];
+  /** 「差異化學習單」做基礎版和進階版時的版本號；沒做過沒有這個鍵 */
+  differentiated_from?: number;
   /** 字詞表放在學習單最後：每一區的字詞表合成一張，印在最後一區之後（預設印在各區裡）；沒有這個鍵就是各區裡 */
   vocabulary_at_end?: boolean;
   /** Key Vocabulary 印哪一種字義：沒有這個鍵就是英文 */
@@ -431,7 +445,7 @@ export interface WsClassDesign {
 }
 
 /** `template`: one job for a whole template generation (or one template block regenerate). */
-export type WsJobStep = "tasks" | "warmup" | "scaffolds" | "exit_ticket" | "template" | "bloom" | "bloom_check";
+export type WsJobStep = "tasks" | "warmup" | "scaffolds" | "exit_ticket" | "template" | "bloom" | "bloom_check" | "differentiate";
 
 export type WsJobOutcome = "shown" | "blocked" | "timeout" | "error" | "disabled" | "skipped";
 

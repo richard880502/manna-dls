@@ -43,11 +43,14 @@ export function ChoicesArea({
   no,
   disabled,
   onChange,
+  wording,
 }: {
   item: WsItem;
   no: number;
   disabled: boolean;
   onChange: ItemChange;
+  /** A version's own wording of the choices: same count and order, none added or removed (#632). */
+  wording?: { options: string[]; onChange: (options: string[]) => void };
 }) {
   const format = item.answer_format;
   const kept = item.kept_options ?? [];
@@ -57,6 +60,7 @@ export function ChoicesArea({
     </p>
   );
   if (!usesChoices(format) || (format === null && item.options.length === 0)) {
+    if (wording) return null;
     const hidden = item.options.filter((o) => o.trim() !== "");
     return (
       <>
@@ -77,11 +81,21 @@ export function ChoicesArea({
       </>
     );
   }
-  const setOptions = (options: string[]) => onChange((it) => ({ ...it, options }));
+  const shown = wording?.options ?? item.options;
+  const setOptions = (options: string[]) => (wording ? wording.onChange(options) : onChange((it) => ({ ...it, options })));
+  // The versions' wording goes with the choice it rewords, or it would move to the next one.
+  const remove = (i: number) =>
+    onChange((it) => {
+      const without = (list: string[]) => list.filter((_, j) => j !== i);
+      const tiers = it.tiers?.map((t) =>
+        t.options?.length === it.options.length ? { ...t, options: without(t.options) } : t,
+      );
+      return { ...it, options: without(it.options), ...(tiers ? { tiers } : {}) };
+    });
   return (
     <div className="ws-choices" role="group" aria-label={`選項 ${no}`}>
       <ol>
-        {item.options.map((o, i) => (
+        {shown.map((o, i) => (
           // oxlint-disable-next-line react/no-array-index-key -- plain strings, edited in place
           <li key={i}>
             <span className="ws-choice-letter" aria-hidden="true">
@@ -90,35 +104,39 @@ export function ChoicesArea({
             <SheetText
               label={`選項 ${letter(i)}（題目 ${no}）`}
               value={o}
-              placeholder={`選項 ${letter(i)}（英文）`}
+              placeholder={(wording && item.options[i]) || `選項 ${letter(i)}（英文）`}
               disabled={disabled}
-              onChange={(text) => setOptions(item.options.map((x, j) => (j === i ? text : x)))}
+              onChange={(text) => setOptions(shown.map((x, j) => (j === i ? text : x)))}
             />
-            <button
-              type="button"
-              className="text-link is-plain"
-              lang="zh-Hant"
-              aria-label={`刪除選項 ${letter(i)}（題目 ${no}）`}
-              disabled={disabled}
-              onClick={() => setOptions(item.options.filter((_, j) => j !== i))}
-            >
-              刪除
-            </button>
+            {!wording && (
+              <button
+                type="button"
+                className="text-link is-plain"
+                lang="zh-Hant"
+                aria-label={`刪除選項 ${letter(i)}（題目 ${no}）`}
+                disabled={disabled}
+                onClick={() => remove(i)}
+              >
+                刪除
+              </button>
+            )}
           </li>
         ))}
       </ol>
-      <p className="ws-add" lang="zh-Hant">
-        <button
-          type="button"
-          className="text-link is-plain"
-          aria-label={`加一個選項（題目 ${no}）`}
-          disabled={disabled || item.options.length >= MAX_OPTIONS}
-          onClick={() => setOptions([...item.options, ""])}
-        >
-          加一個選項
-        </button>
-      </p>
-      {keptNote}
+      {!wording && (
+        <p className="ws-add" lang="zh-Hant">
+          <button
+            type="button"
+            className="text-link is-plain"
+            aria-label={`加一個選項（題目 ${no}）`}
+            disabled={disabled || item.options.length >= MAX_OPTIONS}
+            onClick={() => setOptions([...item.options, ""])}
+          >
+            加一個選項
+          </button>
+        </p>
+      )}
+      {!wording && keptNote}
     </div>
   );
 }

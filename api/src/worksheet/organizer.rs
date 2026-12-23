@@ -429,27 +429,12 @@ pub const CHAIN_PER_ROW: usize = 3;
 
 // ---------------------------------------------------------------- what the model writes
 
-/// `prefill_in` of a 差異化學習單 cell: the versions whose student sheet prints it (T3: 基礎版
-/// the most). Always a set that includes 基礎版, so less support never means more cells.
-pub const PREFILL_IN: [&str; 4] = ["none", "basic", "basic_standard", "all"];
-
-fn prefill_levels(prefill_in: &str) -> Vec<Level> {
-    match prefill_in.trim() {
-        "basic" => vec![Level::Basic],
-        "basic_standard" => vec![Level::Basic, Level::Standard],
-        "all" => Level::ALL.to_vec(),
-        _ => Vec::new(),
-    }
-}
-
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
 #[serde(default)]
 pub struct RawOrgCell {
     pub answer: String,
-    /// One version (閱讀理解題, 完整學習單, template): printed in the student sheet.
+    /// Printed in the student sheet.
     pub prefilled: bool,
-    /// 差異化學習單: one of [`PREFILL_IN`].
-    pub prefill_in: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
@@ -469,7 +454,7 @@ pub struct RawOrganizer {
     pub sections: Vec<RawOrgSection>,
 }
 
-/// A cleaned organizer in the shape the model writes (one version: a cell is pre-filled or not),
+/// A cleaned organizer in the shape the model writes (a cell is pre-filled or not),
 /// for a step whose output is kept in its raw shape until the block is built.
 impl From<&Organizer> for RawOrganizer {
     fn from(o: &Organizer) -> Self {
@@ -488,7 +473,6 @@ impl From<&Organizer> for RawOrganizer {
                         .map(|c| RawOrgCell {
                             answer: c.answer.clone(),
                             prefilled: !c.prefilled.is_empty() && !c.given.is_empty(),
-                            prefill_in: String::new(),
                         })
                         .collect(),
                 })
@@ -500,19 +484,12 @@ impl From<&Organizer> for RawOrganizer {
 /// `organizer` of an item: the type first (it decides everything after it), the title and the
 /// centre, then the sections with their cells (the answer before whether it is pre-filled).
 /// Every string and array is capped. `null` for a question of another format.
-pub fn schema(tiered: bool) -> Value {
+pub fn schema() -> Value {
     let kinds: Vec<&str> = OrganizerKind::ALL.iter().map(|k| k.as_str()).collect();
-    let cell = if tiered {
-        obj(vec![
-            ("answer", s_max(CELL_CHARS)),
-            ("prefill_in", enum_of(&PREFILL_IN)),
-        ])
-    } else {
-        obj(vec![
-            ("answer", s_max(CELL_CHARS)),
-            ("prefilled", json!({ "type": "boolean" })),
-        ])
-    };
+    let cell = obj(vec![
+        ("answer", s_max(CELL_CHARS)),
+        ("prefilled", json!({ "type": "boolean" })),
+    ]);
     let section = obj(vec![
         ("label", s_max(LABEL_CHARS)),
         (
@@ -550,7 +527,7 @@ pub type Fixes = Vec<(String, &'static str)>;
 /// A model's organizer, cleaned: an unknown type falls back ([`fallback_kind`]), texts are one
 /// capped line each, the organizer is fitted to its type ([`Organizer::fit`]), a pre-filled
 /// cell prints its answer, and every version leaves a cell for the students.
-pub fn from_raw(raw: &RawOrganizer, tiered: bool) -> (Organizer, Fixes) {
+pub fn from_raw(raw: &RawOrganizer) -> (Organizer, Fixes) {
     let mut fixes: Fixes = Vec::new();
     let kind = match OrganizerKind::parse(&raw.kind) {
         Some(k) => k,
@@ -589,11 +566,7 @@ pub fn from_raw(raw: &RawOrganizer, tiered: bool) -> (Organizer, Fixes) {
                     .iter()
                     .map(|c| {
                         let answer = one_line(&clean_markup(&c.answer), CELL_CHARS);
-                        let prefilled = if answer.is_empty() {
-                            Vec::new()
-                        } else if tiered {
-                            prefill_levels(&c.prefill_in)
-                        } else if c.prefilled {
+                        let prefilled = if !answer.is_empty() && c.prefilled {
                             Level::ALL.to_vec()
                         } else {
                             Vec::new()
@@ -647,7 +620,6 @@ mod tests {
                         .map(|(a, p)| RawOrgCell {
                             answer: (*a).into(),
                             prefilled: *p,
-                            prefill_in: String::new(),
                         })
                         .collect(),
                 })
@@ -770,7 +742,7 @@ mod tests {
 
     #[test]
     fn the_schema_is_bounded_nullable_and_in_order() {
-        let s = schema(false);
+        let s = schema();
         let any = s["anyOf"].as_array().unwrap();
         assert_eq!(any[1], json!({ "type": "null" }));
         let o = &any[0];
@@ -801,10 +773,6 @@ mod tests {
             sections["items"]["properties"]["label"]["maxLength"],
             LABEL_CHARS
         );
-        let t = schema(true);
-        let cell =
-            &t["anyOf"][0]["properties"]["sections"]["items"]["properties"]["cells"]["items"];
-        assert_eq!(cell["properties"]["prefill_in"]["enum"], json!(PREFILL_IN));
     }
 
     #[test]
@@ -813,7 +781,7 @@ mod tests {
             "fishbone",
             &[("Before", &[("a", false)]), ("After", &[("b", false)])],
         );
-        let (org, fixes) = from_raw(&two, false);
+        let (org, fixes) = from_raw(&two);
         assert_eq!(org.kind, OrganizerKind::TChart);
         assert!(fixes
             .iter()
@@ -827,10 +795,10 @@ mod tests {
                 ("4", &[("d", false)]),
             ],
         );
-        assert_eq!(from_raw(&four, false).0.kind, OrganizerKind::Sequence);
+        assert_eq!(from_raw(&four).0.kind, OrganizerKind::Sequence);
         let mut web = four.clone();
         web.center = "Rain".into();
-        let (org, _) = from_raw(&web, false);
+        let (org, _) = from_raw(&web);
         assert_eq!(org.kind, OrganizerKind::MindMap);
         assert_eq!(org.center, "Rain");
     }
@@ -839,14 +807,14 @@ mod tests {
     fn too_many_boxes_are_cut_and_too_few_are_added() {
         let cells: &[(&str, bool)] = &[("x", false), ("y", false), ("z", false)];
         let many: Vec<(&str, &[(&str, bool)])> = (0..8).map(|_| ("Step", cells)).collect();
-        let (org, fixes) = from_raw(&raw("sequence", &many), false);
+        let (org, fixes) = from_raw(&raw("sequence", &many));
         assert_eq!(org.sections.len(), 6);
         assert!(
             org.sections.iter().all(|s| s.cells.len() == 2),
             "a chain box holds two cells"
         );
         assert_eq!(fixes.len(), 2, "{fixes:?}");
-        let (story, fixes) = from_raw(&raw("story_map", &[("", &[("Taipei", false)])]), false);
+        let (story, fixes) = from_raw(&raw("story_map", &[("", &[("Taipei", false)])]));
         assert_eq!(
             story
                 .sections
@@ -866,7 +834,7 @@ mod tests {
             )],
         );
         long.center = "dropped".into();
-        let (org, _) = from_raw(&long, false);
+        let (org, _) = from_raw(&long);
         assert!(org.sections[0].label.chars().count() <= LABEL_CHARS);
         assert!(!org.sections[0].label.contains('\n') && !org.sections[0].label.contains("**"));
         assert!(org.center.is_empty());
@@ -874,16 +842,13 @@ mod tests {
 
     #[test]
     fn pre_filled_cells_print_their_answer_and_leave_room_to_write() {
-        let (org, fixes) = from_raw(
-            &raw(
-                "t_chart",
-                &[
-                    ("Then", &[("dry", true), ("", true)]),
-                    ("Now", &[("wet", true)]),
-                ],
-            ),
-            false,
-        );
+        let (org, fixes) = from_raw(&raw(
+            "t_chart",
+            &[
+                ("Then", &[("dry", true), ("", true)]),
+                ("Now", &[("wet", true)]),
+            ],
+        ));
         assert_eq!(org.sections[0].cells[0].given, "dry");
         assert_eq!(org.sections[0].cells[0].prefilled, Level::ALL);
         assert!(
@@ -891,52 +856,26 @@ mod tests {
             "an empty cell is never pre-filled"
         );
         assert!(fixes.is_empty(), "{fixes:?}");
-        let (all, fixes) = from_raw(
-            &raw("t_chart", &[("A", &[("x", true)]), ("B", &[("y", true)])]),
-            false,
-        );
+        let (all, fixes) = from_raw(&raw(
+            "t_chart",
+            &[("A", &[("x", true)]), ("B", &[("y", true)])],
+        ));
         assert!(
             all.sections[1].cells[0].prefilled.is_empty(),
             "the last cell is left to write"
         );
         assert_eq!(fixes.len(), 1);
-        // 差異化學習單: per version, always including 基礎版.
-        let mut tiered = raw(
-            "sequence",
-            &[
-                ("1", &[("a", false)]),
-                ("2", &[("b", false)]),
-                ("3", &[("c", false)]),
-            ],
-        );
-        tiered.sections[0].cells[0].prefill_in = "all".into();
-        tiered.sections[1].cells[0].prefill_in = "basic_standard".into();
-        tiered.sections[2].cells[0].prefill_in = "basic".into();
-        let (org, fixes) = from_raw(&tiered, true);
-        assert_eq!(fixes.len(), 1, "基礎版 had every cell");
-        let given = |l: Level| org.cells().filter(|c| c.given_in(l)).count();
-        assert_eq!(
-            (
-                given(Level::Basic),
-                given(Level::Standard),
-                given(Level::Advanced)
-            ),
-            (2, 2, 1)
-        );
     }
 
     #[test]
     fn students_see_given_cells_and_teachers_the_answers() {
-        let (org, _) = from_raw(
-            &raw(
-                "t_chart",
-                &[
-                    ("Then", &[("dry", true), ("quiet", false)]),
-                    ("Now", &[("wet", false)]),
-                ],
-            ),
-            false,
-        );
+        let (org, _) = from_raw(&raw(
+            "t_chart",
+            &[
+                ("Then", &[("dry", true), ("quiet", false)]),
+                ("Now", &[("wet", false)]),
+            ],
+        ));
         let student = org.project(Level::Standard, false);
         assert_eq!(student.sections[0].cells[0].given, "dry");
         assert_eq!(student.sections[0].cells[1].given, "");
@@ -976,16 +915,13 @@ mod tests {
 
     #[test]
     fn the_summary_names_the_type_and_every_label() {
-        let (org, _) = from_raw(
-            &raw(
-                "cause_effect",
-                &[
-                    ("Cause", &[("Rain came", true)]),
-                    ("Effect", &[("Umbrellas ran out", false)]),
-                ],
-            ),
-            false,
-        );
+        let (org, _) = from_raw(&raw(
+            "cause_effect",
+            &[
+                ("Cause", &[("Rain came", true)]),
+                ("Effect", &[("Umbrellas ran out", false)]),
+            ],
+        ));
         let s = org.summary(true);
         assert!(s.starts_with("因果鏈（cause_effect）"), "{s}");
         assert!(

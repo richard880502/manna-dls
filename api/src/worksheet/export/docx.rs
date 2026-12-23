@@ -474,6 +474,17 @@ fn docx_item(out: &mut String, it: &SheetItem, teacher: bool) {
             &ParaStyle::default().indent(700).keep_next(),
         ));
     }
+    if !it.start.is_empty() {
+        let mut runs = docx_added_icon(it, AddedPart::Start);
+        runs.extend([
+            run(label::START, RunStyle::BOLD),
+            run(&it.start.join(" "), RunStyle::default()),
+        ]);
+        out.push_str(&para(
+            &runs,
+            &ParaStyle::default().indent(400).before(40).keep_next(),
+        ));
+    }
     for (k, (label, text)) in it.support.iter().flat_map(support_lines).enumerate() {
         let mut runs = if k == 0 {
             docx_added_icon(it, AddedPart::Support)
@@ -503,6 +514,14 @@ fn docx_item(out: &mut String, it: &SheetItem, teacher: bool) {
         runs.extend([
             run(label::FRAME, RunStyle::BOLD),
             run(f, RunStyle::default()),
+        ]);
+        out.push_str(&para(&runs, &labelled));
+    }
+    if let Some(share) = &it.share {
+        let mut runs = docx_added_icon(it, AddedPart::Share);
+        runs.extend([
+            run(label::SHARE, RunStyle::BOLD),
+            run(share, RunStyle::default()),
         ]);
         out.push_str(&para(&runs, &labelled));
     }

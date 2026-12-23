@@ -31,8 +31,8 @@ import {
   TAKE_AS_SAMPLE,
   TOOL_CHIP,
   asCreateRequest,
-  defaultCount,
-  formatChoices,
+  DEFAULT_COUNT,
+  FORMAT_CHOICES,
   kindOf,
   toolOfMode,
   type HomeTool,
@@ -221,9 +221,9 @@ export function GuidedStart({
   /** 年級／程度 goes in front of the request only while no class is chosen (#568). */
   const levelPrefix = classId === null ? levelLine(studentLevel) : "";
   /** The total a Bloom preset is worked out from: the 題數 chosen, else the tool's default. */
-  const bloomTotal = countValue ?? (genTool ? defaultCount(genTool) : 8);
+  const bloomTotal = countValue ?? DEFAULT_COUNT;
   /** Only the 題型 this tool offers. */
-  const pickedFormats = genTool ? formatChoices(genTool).filter((f) => formats.includes(f)) : [];
+  const pickedFormats = genTool ? FORMAT_CHOICES.filter((f) => formats.includes(f)) : [];
   const draftsOpen = drafts.state !== null;
 
   // 「要做什麼」 is always the first row while a tool is chosen, also while a later row is edited.

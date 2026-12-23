@@ -39,8 +39,8 @@ fn reply(ctx: &Value, attempt: i32, has: &dyn Fn(&str) -> bool, invalid: bool) -
         }
         // 閱讀理解題／分層練習 (see `worksheet::fake`).
         Some("worksheet_bloom_level") => crate::worksheet::fake::bloom_level(ctx, attempt, has),
-        // 差異化學習單 (see `worksheet::fake::tiered_level`).
-        Some("worksheet_tiered_level") => crate::worksheet::fake::tiered_level(ctx, attempt, has),
+        // 差異化學習單: the 基礎版 and 進階版 (see `worksheet::fake::differentiate`).
+        Some("worksheet_differentiate") => crate::worksheet::fake::differentiate(ctx, has),
         Some("worksheet_bloom_check") => crate::worksheet::fake::bloom_check(ctx, attempt, has),
         // 詞彙級別檢查：字義與換字 (see `worksheet::fake::vocab`).
         Some("worksheet_vocab_gloss") => crate::worksheet::fake::vocab::gloss(ctx, attempt, has),

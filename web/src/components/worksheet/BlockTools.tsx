@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import type { WsLevel } from "../../api/types";
 import { flushSync } from "react-dom";
 import { BLOCK_KIND_LABEL, moveBlock, type SheetBlock } from "../../lib/worksheet";
 import { InlineConfirm } from "../InlineConfirm";
@@ -17,11 +18,13 @@ import type { BlockPatch } from "./blockPatch";
 import type { BlockTarget } from "./BlockSection";
 
 export function BlockTools({
-  ws, view, name, locked, editorLocked, indexMoves, drag, revise, interactionId, ratingNo,
+  ws, view, level, name, locked, editorLocked, indexMoves, drag, revise, interactionId, ratingNo,
   blockTarget, targeted, reviseOpen, setReviseOpen, setDraft, patch, flash, onMoved,
 }: {
   ws: WorksheetController;
   view: SheetBlock;
+  /** The version shown: what 複製 copies. */
+  level: WsLevel;
   name: string;
   locked: boolean;
   editorLocked: boolean;
@@ -83,7 +86,7 @@ export function BlockTools({
       </span>
       <SectionTools
         name={`區塊 ${name}`}
-        text={editorBlockText(view)}
+        text={editorBlockText(view, level)}
         interactionId={interactionId}
         ratingTarget={{ itemIndex: ratingNo }}
         more={

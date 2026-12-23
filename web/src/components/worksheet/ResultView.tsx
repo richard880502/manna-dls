@@ -1,4 +1,3 @@
-import { SheetViewPicker } from "./SheetViewPicker";
 import { useAutoGrow } from "../../lib/useAutoGrow";
 import { useContext, useEffect, useId, useRef, useState } from "react";
 import { SheetScaleContext } from "../prep/useSheetScale";
@@ -7,6 +6,7 @@ import {
   AUDIENCE_LABEL,
   BLOCK_KIND_LABEL,
   editedOrigin,
+  firstShownLevel,
   levelWithCode,
   newBlock,
   newId,
@@ -31,6 +31,7 @@ import { LostNotes, useBlockRevise } from "./BlockRevise";
 import { LessonLinkControls } from "./LessonLink";
 import { RunOutcome, WorksheetRunProgress } from "./RunProgress";
 import { SopSyncNotice } from "./SopSync";
+import { VersionsRow } from "./VersionsRow";
 import type { WorksheetController } from "./useWorksheet";
 import { BlockSection, type BlockTarget } from "./BlockSection";
 import type { SupportMemory } from "./TierEditor";
@@ -81,7 +82,7 @@ const NO_INTERACTION = () => null;
 const FLASH_MS = 4000;
 
 /**
- * The generated worksheet, edited in place: the version tabs (when there are several), block tools,
+ * The generated worksheet, edited in place: the version tabs and 差異化學習單, block tools,
  * quiet saving. Answers exist in the page only in the teacher view. The toolbar above it (audience,
  * display, export, history…) is the workspace's.
  */
@@ -126,7 +127,7 @@ export function ResultView({
   const [supportMemory] = useState<SupportMemory>(() => new Map());
 
   // The selected tab must be one of this worksheet's versions (they can change after a new run).
-  const current: WsLevel = levels.includes(level) ? level : (levels[0] ?? "standard");
+  const current: WsLevel = levels.includes(level) ? level : firstShownLevel(levels);
 
   if (!state) return null;
   const { content } = state;
@@ -140,8 +141,10 @@ export function ResultView({
   const filterCount =
     bloomFilter === null ? 0 : bloomFilter === "none" ? bloomTally.none : bloomTally.counts[bloomFilter];
   const filter: BloomFilter = filterCount > 0 ? bloomFilter : null;
+  // A sheet made the old way, with support in three versions: a new question gets its part in each.
+  // One made by the 差異化學習單 button gets none, and prints the 一般版 in every version (#632).
   const tiered =
-    state.settings.output === "tiered" || content.blocks.some((b) => b.items.some((i) => (i.tiers ?? []).length > 0));
+    content.differentiated_from === undefined && content.blocks.some((b) => b.items.some((i) => (i.tiers ?? []).length > 0));
   // Keep switched-off lines, but omit blocks assigned to other versions. The reorder controls
   // move past the neighbouring block that is actually shown.
   const drawn = content.blocks
@@ -158,15 +161,7 @@ export function ResultView({
     <div className="ws-result">
       <SopSyncNotice ws={ws} />
 
-      {/* One version only: no tab that says 「一般版」 for nothing. */}
-      <SheetViewPicker
-        levels={levels}
-        level={current}
-        onLevel={onLevel}
-        panelId={sheetPanelId}
-        label="版本"
-        studentOrder={state?.content.student_order}
-      />
+      <VersionsRow ws={ws} level={current} onLevel={onLevel} panelId={sheetPanelId} locked={locked} />
 
       <WorksheetRunProgress state={state} onCancelled={() => void ws.refresh()} />
       {!state.running && <RunOutcome jobs={state.jobs} context={false} />}

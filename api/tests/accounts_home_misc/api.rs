@@ -1024,7 +1024,7 @@ async fn admin_prompts_imports_and_permissions() {
         .iter()
         .map(|p| p.key)
         .collect();
-    for retired in ["material_focuses", "plan_suggest"] {
+    for retired in ["material_focuses", "plan_suggest", "worksheet_tiered_level"] {
         assert!(
             manna_api::prompt_registry::find(retired).is_none(),
             "{retired}"

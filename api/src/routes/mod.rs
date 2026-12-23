@@ -354,6 +354,10 @@ pub fn api_router() -> Router<AppState> {
             put(worksheets::put_material_selection),
         )
         .route("/worksheets/{id}/generate", post(worksheets::generate))
+        .route(
+            "/worksheets/{id}/differentiate",
+            post(worksheets::differentiate),
+        )
         .route("/worksheets/{id}/jobs", get(worksheets::jobs))
         .route(
             "/worksheets/{id}/blocks/{block_id}/regenerate",

@@ -297,6 +297,7 @@ fn student_sheets_carry_a_neutral_code_and_teacher_sheets_the_level() {
         word_bank: bank.iter().map(|s| s.to_string()).collect(),
         answer: answer.into(),
         scoring: "片語即可".into(),
+        ..Default::default()
     };
     let content = Content {
         blocks: vec![Block {
@@ -376,7 +377,10 @@ fn student_sheets_carry_a_neutral_code_and_teacher_sheets_the_level() {
     assert!(xml.contains("Basic version (students' sheet: Version A)"));
     assert!(xml.contains(">Answer: <") && xml.contains(">umbrellas, gone<"));
     assert!(xml.contains(">Scoring: <") && xml.contains("片語即可"));
-    assert!(xml.contains("差異化學習單：三個版本"), "分層說明");
+    assert!(
+        xml.contains(crate::worksheet::tiered::OLD_TIERED_REASON),
+        "分層說明"
+    );
     // One version: nothing to tell apart, and still no level name for students.
     let mut single = content.clone();
     single.levels = vec![Level::Standard];

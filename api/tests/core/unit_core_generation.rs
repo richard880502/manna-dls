@@ -349,23 +349,23 @@ async fn a_unit_picked_for_a_conversation_reaches_its_worksheets_and_nobody_else
         );
     }
 
-    // The differentiated version made in the same conversation reads them too; the judge, who
+    // The questions made next in the same conversation read them too; the judge, who
     // only classifies the questions, does not.
     let before = last_interaction(&app).await;
     let (s, v) = app
         .post(
             &format!("/api/prep-sessions/{session}/turns"),
             Some(&a),
-            json!({ "kind": "tiered", "worksheet_id": sheet }),
+            json!({ "kind": "comprehension" }),
         )
         .await;
     assert_eq!(s, StatusCode::ACCEPTED, "{v}");
     let done = app.wait_session(&a, session).await;
     let turn = done["turns"].as_array().unwrap().last().unwrap();
     assert_eq!(turn["status"], "done", "{turn}");
-    let tiered = turn["worksheet"]["id"].as_i64().unwrap();
-    let calls = sent(&app, tiered, before).await;
-    let levels = of(&calls, "worksheet_tiered_level");
+    let second = turn["worksheet"]["id"].as_i64().unwrap();
+    let calls = sent(&app, second, before).await;
+    let levels = of(&calls, "worksheet_bloom_level");
     assert!(!levels.is_empty(), "{calls:?}");
     assert!(levels.iter().all(|t| t.contains(MARKER)), "{levels:?}");
     let judge = of(&calls, "worksheet_bloom_check");

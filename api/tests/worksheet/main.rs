@@ -12,6 +12,7 @@ mod thumbnails;
 mod worksheet;
 mod worksheet_application;
 mod worksheet_bloom;
+mod worksheet_differentiate;
 mod worksheet_history;
 mod worksheet_images;
 mod worksheet_organizers;

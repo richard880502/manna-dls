@@ -369,64 +369,6 @@ async fn watch_session(app: &common::TestApp, t: &str, id: i64, watch: &mut Watc
 }
 
 #[tokio::test]
-async fn a_differentiated_worksheet_turn_goes_level_by_level_then_the_judge_and_siop() {
-    let app = test_app!();
-    let t = app.teacher("T-PROG-4", "general").await;
-    let (s, session) = app
-        .post(
-            "/api/prep-sessions",
-            Some(&t),
-            json!({ "kind": "tiered", "request": "差異化學習單",
-                    "material": { "title": "The Umbrella Stand", "text": passage("FAKE_PACED") },
-                    "options": { "bloom": ["remember", "understand", "analyze"] } }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::CREATED, "{session}");
-    let first = last(&session);
-    let p = &first["progress"];
-    assert_eq!(
-        labels(p),
-        [
-            "讀教材",
-            "出『記憶』題與三版支持",
-            "出『理解』題與三版支持",
-            "出『分析』題與三版支持",
-            "判斷 Bloom 層次",
-            "SIOP 自我檢核"
-        ],
-        "{p}"
-    );
-    let steps = keys(p);
-    assert_eq!(
-        steps,
-        [
-            "read",
-            "bloom:remember",
-            "bloom:understand",
-            "bloom:analyze",
-            "bloom_check",
-            "siop"
-        ]
-    );
-    let mut watch = Watch::default();
-    watch.see(p);
-    let id = session["id"].as_i64().unwrap();
-    let done = watch_session(&app, &t, id, &mut watch).await;
-    // Five calls of 400 ms (three levels, the judge, the check): most of them seen, in order.
-    watch.assert_advanced(&steps, 3);
-    let turn = last(&done);
-    assert_eq!(turn["status"], "done");
-    assert_eq!(turn["siop_check"]["status"], "done");
-    let p = &turn["progress"];
-    assert_eq!(p["status"], "done", "{p}");
-    assert!(statuses(p).iter().all(|s| s == "done"));
-    // The worksheet page shows the same run, without the turn's SIOP 自我檢核.
-    let ws = turn["worksheet"]["id"].as_i64().unwrap();
-    let (_, state) = app.get(&format!("/api/worksheets/{ws}"), Some(&t)).await;
-    assert_eq!(keys(&state["progress"]), steps[..5].to_vec());
-}
-
-#[tokio::test]
 async fn an_activity_plan_reads_finds_curriculum_plans_and_is_checked() {
     let app = test_app!();
     let t = app.teacher("T-PROG-5", "general").await;
@@ -510,6 +452,7 @@ async fn a_kit_shows_its_plan_and_its_worksheet_in_one_list() {
             "bloom:remember",
             "bloom:create",
             "bloom_check",
+            "differentiate",
             "siop"
         ],
         "{p}"

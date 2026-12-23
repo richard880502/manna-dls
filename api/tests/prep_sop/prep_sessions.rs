@@ -108,7 +108,7 @@ async fn a_worksheet_turn_makes_an_ordinary_worksheet_and_waits_for_it() {
     assert_eq!(turn["worksheet"]["running"], false);
     assert_eq!(turn["worksheet"]["title"], "The Umbrella Stand: Worksheet");
     assert!(turn["worksheet"]["version_no"].as_i64().unwrap() >= 1);
-    assert_eq!(done["next"], json!(["tiered"]));
+    assert_eq!(done["next"], json!([]));
 
     // An ordinary worksheet: listed, generated from the session's material, linked back.
     let (s, list) = app.get("/api/worksheets", Some(&t)).await;
@@ -202,11 +202,7 @@ async fn an_assessment_has_its_own_title_and_settings() {
         .map(|b| b["kind"].as_str().unwrap())
         .collect();
     assert!(!kinds.contains(&"warmup"), "no warm-up: {kinds:?}");
-    assert_eq!(
-        done["next"],
-        json!(["tiered"]),
-        "assessment is no longer suggested"
-    );
+    assert_eq!(done["next"], json!([]), "nothing is suggested");
 }
 
 #[tokio::test]
@@ -521,7 +517,7 @@ async fn an_activity_plan_is_checked_and_feeds_the_warm_up() {
     );
     let done = app.wait_session(&t, id).await;
     assert_eq!(last(&done)["status"], "done");
-    assert_eq!(done["next"], json!(["tiered"]));
+    assert_eq!(done["next"], json!([]));
 
     let (_, options) = app
         .get(&format!("/api/worksheets/{ws_id}/export-options"), Some(&t))
@@ -556,38 +552,6 @@ async fn an_activity_plan_is_checked_and_feeds_the_warm_up() {
         )
         .await;
     assert_eq!(blocked.status, StatusCode::NOT_FOUND);
-
-    let (_, original) = app.get(&format!("/api/worksheets/{ws_id}"), Some(&t)).await;
-    let first_question = original["content"]["blocks"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find_map(|b| b["items"][0]["prompt"].as_str())
-        .unwrap();
-    let (s, started) = post_turn(
-        &app,
-        &t,
-        id,
-        json!({ "kind": "tiered", "worksheet_id": ws_id }),
-    )
-    .await;
-    assert_eq!(s, StatusCode::ACCEPTED, "{started}");
-    let done = app.wait_session(&t, id).await;
-    let differentiated = last(&done);
-    assert_eq!(differentiated["status"], "done", "{differentiated}");
-    let created_id = differentiated["worksheet"]["id"].as_i64().unwrap();
-    assert_ne!(created_id, ws_id);
-    let (_, created) = app
-        .get(&format!("/api/worksheets/{created_id}"), Some(&t))
-        .await;
-    assert_eq!(
-        created["content"]["levels"],
-        json!(["basic", "standard", "advanced"])
-    );
-    assert!(created["request"]
-        .as_str()
-        .unwrap()
-        .contains(first_question.trim()));
 }
 
 async fn turn_req(app: &common::TestApp, t: &str, id: i64, kind: &str) -> (StatusCode, Value) {
@@ -927,10 +891,15 @@ async fn needs_rules_are_enforced() {
         let m = bad(json!({ "kind": kind, "request": "x" })).await;
         assert!(m.contains("kind = chat"), "{kind}: {m}");
     }
+    // Made on a finished worksheet now.
+    assert_eq!(
+        bad(json!({ "kind": "tiered", "topic": "trust" })).await,
+        "差異化學習單改成在做好的學習單上按「差異化學習單」：先做一份一般版。"
+    );
     assert!(bad(json!({ "kind": "bogus", "request": "x" }))
         .await
         .contains("kind"));
-    for kind in ["comprehension", "tiered", "kit"] {
+    for kind in ["comprehension", "kit"] {
         let m = bad(json!({ "kind": kind, "topic": "trust" })).await;
         assert!(m.contains("需要教材"), "{kind}: {m}");
     }
@@ -973,7 +942,6 @@ async fn needs_rules_are_enforced() {
         "activity",
         "assessment",
         "comprehension",
-        "tiered",
         "kit",
     ] {
         let (s, v) = turn_req(&app, &t, id, kind).await;

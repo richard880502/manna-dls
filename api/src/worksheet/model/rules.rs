@@ -73,18 +73,8 @@ pub fn exit_count(minutes: Option<i32>) -> usize {
     }
 }
 
-const MIXED_ABILITY_HINTS: [&str; 6] = ["落差", "差異", "程度不一", "補救", "基礎較弱", "低成就"];
-
 /// Fills in every option block the teacher left empty (spec §4.6) and says what was chosen.
-/// `hard_share`: share of the material's listed words above the default target level, when a
-/// word list is available.
-pub fn resolve(
-    settings: &Settings,
-    material: &Material,
-    has_objectives: bool,
-    class_profile: &str,
-    hard_share: Option<f64>,
-) -> Chosen {
+pub fn resolve(settings: &Settings, material: &Material, has_objectives: bool) -> Chosen {
     let mut s = settings.clone();
     let mut auto = Vec::new();
     let mut reasons = Vec::new();
@@ -117,24 +107,12 @@ pub fn resolve(
             s.generation.join("、")
         ));
     }
+    // A generation makes the 一般版 only; the other two come from 「差異化學習單」 (#632).
     if s.levels.is_empty() {
-        s.levels = vec![Level::Standard];
-        let mixed = MIXED_ABILITY_HINTS
-            .iter()
-            .any(|h| class_profile.contains(h));
-        let hard = hard_share.is_some_and(|h| h >= 0.08);
-        if mixed || hard {
-            s.levels.insert(0, Level::Basic);
-        }
         auto.push("levels".to_string());
-        reasons.push(if mixed {
-            "版本：班級特性提到程度差異，所以產生基礎版與一般版。".to_string()
-        } else if hard {
-            "版本：教材中超出第 4 級的詞偏多，所以產生基礎版與一般版。".to_string()
-        } else {
-            "版本：預設產生一般版。".to_string()
-        });
+        reasons.push("版本：預設產生一般版。".to_string());
     }
+    s.levels = vec![Level::Standard];
     let warmup = s.wants(GEN_WARMUP);
     // 題數 the teacher gave is the exact number of core items (issue #288); without one the
     // time or the paragraphs decide, as before.

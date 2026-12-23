@@ -101,8 +101,7 @@
 //! | `FAKE_REVISE_CLAIM_NONE` | every question kept; the reply says the block has no word table (first call only: the retry removes the table) |
 //! | `FAKE_REVISE_CLAIM_NONE_ALWAYS` | the same in both calls                                      |
 //!
-//! 差異化學習單 (`worksheet_tiered_level`): see [`tiered_level`] (`FAKE_TIER_LOCATION`,
-//! `FAKE_TIER_FLAT`, `FAKE_BLOCK`).
+//! 差異化學習單 (`worksheet_differentiate`): see [`differentiate`] (`FAKE_DIFF_BAD`).
 //!
 //! 圖像組織: every 圖像組織 question (tasks, template blocks, 閱讀理解題, 差異化學習單) carries an
 //! organizer, the types in turn by question number ([`fake_organizer`]): labels for the type,
@@ -236,7 +235,7 @@ fn item(format: &str, label: &str, sentence: &str, k: usize, tier: &str) -> Valu
         "prompt_en": prompt, "options": options, "answer_en": answer, "evidence": evidence,
     });
     if format == FMT_ORGANIZER {
-        out["organizer"] = fake_organizer(k, label, sentence, false);
+        out["organizer"] = fake_organizer(k, label, sentence);
     }
     if format == FMT_TABLE {
         out["table"] = fake_table(label, false);
@@ -286,9 +285,8 @@ const FAKE_ORGANIZERS: [(&str, &[&str]); 8] = [
 ];
 
 /// The organizer of fake question `k` (from 1) about `label`: the type by `k`, answers made of
-/// the sentence's words, the first cell pre-filled (`tiered`: in every version, the second
-/// section's in 基礎版 only).
-pub fn fake_organizer(k: usize, label: &str, sentence: &str, tiered: bool) -> Value {
+/// the sentence's words, the first cell pre-filled.
+pub fn fake_organizer(k: usize, label: &str, sentence: &str) -> Value {
     let (kind, labels) = FAKE_ORGANIZERS[(k.max(1) - 1) % FAKE_ORGANIZERS.len()];
     let words: Vec<String> = sentence
         .split_whitespace()
@@ -317,16 +315,7 @@ pub fn fake_organizer(k: usize, label: &str, sentence: &str, tiered: bool) -> Va
                         format!("{} in {label}", word(i * per + j))
                     };
                     let first = i == 0 && j == 0 && !answer.is_empty();
-                    if tiered {
-                        let prefill = match (i, j) {
-                            _ if first => "all",
-                            (1, 0) => "basic",
-                            _ => "none",
-                        };
-                        json!({ "answer": answer, "prefill_in": prefill })
-                    } else {
-                        json!({ "answer": answer, "prefilled": first })
-                    }
+                    json!({ "answer": answer, "prefilled": first })
                 })
                 .collect();
             json!({ "label": l, "cells": cells })
@@ -1666,180 +1655,70 @@ fn kept_item(it: &Value) -> Value {
     })
 }
 
-// ---------------------------------------------------------------- 差異化學習單 (per Bloom level)
+// ---------------------------------------------------------------- 差異化學習單: the two versions
 
-/// The support forms per question, cycling: (基礎版, 一般版, 進階版), strictly less each time.
-const FAKE_FORMS: [(&str, &str, &str); 3] = [
-    ("sentence_frame", "sentence_starter", "none"),
-    ("cloze", "word_bank", "sentence_starter"),
-    ("word_bank", "sentence_frame", "none"),
-];
-
-/// The two longest words of a sentence (the words a frame takes out), in sentence order.
-fn key_words(sentence: &str) -> Vec<String> {
-    let words: Vec<String> = sentence
-        .split_whitespace()
-        .map(|w| w.trim_matches(|c: char| !c.is_alphanumeric()).to_string())
-        .filter(|w| w.len() > 2)
-        .collect();
-    let mut longest = words.clone();
-    longest.sort_by_key(|w| std::cmp::Reverse(w.len()));
-    longest.truncate(2);
-    words
-        .into_iter()
-        .filter(|w| longest.contains(w))
-        .take(2)
-        .collect()
-}
-
-/// `sentence` with `words` replaced by blanks.
-fn blanked(sentence: &str, words: &[String]) -> String {
-    sentence
-        .split_whitespace()
-        .map(|w| {
-            let bare = w.trim_matches(|c: char| !c.is_alphanumeric());
-            if words.iter().any(|k| k == bare) {
-                w.replace(bare, "___")
-            } else {
-                w.to_string()
-            }
-        })
-        .collect::<Vec<_>>()
-        .join(" ")
-}
-
-/// One version of a fake question.
-fn fake_version(kind: &str, sentence: &str, level: &str) -> Value {
-    let keys = key_words(sentence);
-    let full = format!("The text tells us this: {sentence}");
-    let (model, support, bank): (String, Vec<String>, Vec<String>) = match kind {
-        "cloze" => (
-            sentence.to_string(),
-            vec![blanked(sentence, &keys[..keys.len().min(1)])],
-            keys.iter().take(1).cloned().collect(),
-        ),
-        "sentence_frame" => (
-            sentence.to_string(),
-            vec![blanked(sentence, &keys)],
-            keys.clone(),
-        ),
-        "word_bank" => (
-            String::new(),
-            vec!["Use two of these words in your answer.".to_string()],
-            keys.iter()
-                .cloned()
-                .chain(["because".to_string(), "so".to_string()])
-                .collect(),
-        ),
-        "sentence_starter" => (
-            String::new(),
-            vec!["The text tells us that …".to_string()],
-            Vec::new(),
-        ),
-        _ => (String::new(), Vec::new(), Vec::new()),
-    };
-    let (answer, scoring) = match level {
-        "basic" => (
-            keys.join(" "),
-            "（測試）寫出關鍵片語即可給分，不要求完整句。",
-        ),
-        "standard" => (full, "（測試）一個完整句，內容正確即給分。"),
-        _ => (
-            format!("{full} I think this matters for the whole text."),
-            "（測試）1–2 個完整句，用自己的話說明。",
-        ),
-    };
-    json!({
-        "support_kind": kind, "model_sentence": model, "support": support,
-        "word_bank": bank, "answer": answer, "scoring_zh": scoring,
-    })
-}
-
-/// `count` questions of one level for a 差異化學習單, like [`bloom_level`] (formats and
-/// paragraphs in turn, remember / understand questions quote the paragraph's first sentence),
-/// each with its three versions in the forms of `FAKE_FORMS`; then three steps, an example and
-/// linking words (none for remember). Markers:
+/// The 基礎版 and 進階版 of the questions of one call: the question's own words with a short lead
+/// (so its names, numbers and blanks stay), reworded choices, two guiding questions, a share
+/// middle per version and three steps per block. Suggestions for the 一般版 too. Markers:
 ///
 /// | marker                | effect                                                              |
 /// |-----------------------|---------------------------------------------------------------------|
-/// | `FAKE_TIER_LOCATION`  | every call: the first question's 基礎版 support also says 「Look at paragraph 1 again.」 (the line is removed) |
-/// | `FAKE_TIER_FLAT`      | first attempt: the first question's 一般版 has as much support as its 基礎版 (repaired) |
-/// | `FAKE_BLOCK`          | only formats outside the level's (the level fails)                  |
-pub fn tiered_level(ctx: &Value, attempt: i32, has: &dyn Fn(&str) -> bool) -> Value {
-    let lv = LevelCtx::read(ctx);
-    let bloom = lv.bloom;
-    let steps = json!([
-        "Read the question first.",
-        "Read the text again and underline the words that help you.",
-        "Write your answer. Use the support under the question if you need it."
-    ]);
-    if lv.unusable(has) {
-        return json!({ "items": [{
-            "answer_format": "探究", "prompt": "請討論。", "evidence": "", "paragraph_ids": [],
-            "advanced": fake_version("none", "", "advanced"),
-            "standard": fake_version("none", "", "standard"),
-            "basic": fake_version("none", "", "basic"),
-        }], "steps": steps, "example": "",
-        "linking_words": { "function": "", "basic": [], "standard_more": [], "advanced_more": [] } });
-    }
-    let quotes = matches!(bloom, "remember" | "understand");
-    let tag = lv.tag();
-    let items: Vec<Value> = (0..lv.count)
-        .map(|k| {
-            let Row {
-                code,
-                sentence,
-                label,
-                format,
-                raw,
-            } = lv.row(k);
-            let (basic, standard, advanced) = FAKE_FORMS[k % FAKE_FORMS.len()];
-            let standard = if k == 0 && has("FAKE_TIER_FLAT") && attempt == 1 {
-                basic
-            } else {
-                standard
+/// | `FAKE_DIFF_BAD`       | every call: the first question's 基礎版 has a Chinese prompt, one choice, one guiding question and no blank to share (each falls back) |
+/// | `FAKE_BLOCK`          | no question (the call fails)                                        |
+pub fn differentiate(ctx: &Value, has: &dyn Fn(&str) -> bool) -> Value {
+    let none = Vec::new();
+    let questions = if has("FAKE_BLOCK") {
+        &none
+    } else {
+        ctx["questions"].as_array().unwrap_or(&none)
+    };
+    let items: Vec<Value> = questions
+        .iter()
+        .enumerate()
+        .map(|(k, q)| {
+            let prompt = q["prompt"].as_str().unwrap_or_default();
+            let options = |lead: &str| -> Vec<String> {
+                strings(&q["options"])
+                    .iter()
+                    .map(|o| format!("{lead} {o}"))
+                    .collect()
             };
-            let mut basic_v = fake_version(basic, &sentence, "basic");
-            if k == 0 && has("FAKE_TIER_LOCATION") {
-                if let Some(lines) = basic_v["support"].as_array_mut() {
-                    lines.push(json!("Look at paragraph 1 again."));
-                }
-            }
-            let mut out = json!({
-                "answer_format": format,
-                "prompt": format!("{} {tag}", raw["prompt_en"].as_str().unwrap_or_default()),
-                "evidence": if quotes { sentence.clone() } else { String::new() },
-                "paragraph_ids": [code],
-                "advanced": fake_version(advanced, &sentence, "advanced"),
-                "standard": fake_version(standard, &sentence, "standard"),
-                "basic": basic_v,
-            });
-            if format == FMT_ORGANIZER {
-                out["organizer"] = fake_organizer(k + 1, &label, &sentence, true);
-            }
-            if format == FMT_TABLE {
-                out["table"] = fake_table(&label, has("FAKE_TABLE_PLACEHOLDER"));
-            }
-            out
+            let bad = k == 0 && has("FAKE_DIFF_BAD");
+            json!({
+                "id": q["id"],
+                "basic": {
+                    "prompt": if bad { "請回答。".to_string() } else {
+                        format!("Think（想想看）: {prompt}")
+                    },
+                    "options": if bad { vec!["Yes".to_string()] } else { options("Simply,") },
+                    "start": if bad { vec!["Who is in the question?"] } else {
+                        vec!["Who is in the question?", "What do you already know?"]
+                    },
+                    "share_middle": if bad { "I know the answer." } else {
+                        "I think ___ because ___."
+                    },
+                    "answer": "I can say it in a few words.",
+                },
+                "advanced": {
+                    "prompt": format!("Consider this: {prompt}"),
+                    "options": options("Arguably,"),
+                    "share_middle": "Although others may disagree, I would argue that ___ because ___.",
+                    "answer": "A reader could argue this from the evidence in the text.",
+                },
+                "standard": {
+                    "start": "Think about who is in the question and why.",
+                    "share_middle": "I think ___ because ___, so ___.",
+                },
+            })
         })
         .collect();
-    let linking = match bloom {
-        "remember" => {
-            json!({ "function": "", "basic": [], "standard_more": [], "advanced_more": [] })
-        }
-        "analyze" | "evaluate" => json!({
-            "function": "giving reasons", "basic": ["because", "so"],
-            "standard_more": ["since", "as a result"], "advanced_more": ["consequently", "therefore"],
-        }),
-        _ => json!({
-            "function": "putting ideas in order", "basic": ["first", "next", "then"],
-            "standard_more": ["after that", "finally"], "advanced_more": ["subsequently"],
-        }),
-    };
-    json!({
-        "items": items,
-        "steps": steps,
-        "example": "Q: Who is the story about? A: It is about a shop owner and her neighbors.",
-        "linking_words": linking,
-    })
+    let steps: Vec<Value> = strings(&ctx["blocks"])
+        .iter()
+        .map(|b| {
+            json!({ "block": b, "lines": [
+                "Read the question.", "Write your answer.", "Share it with your partner."
+            ] })
+        })
+        .collect();
+    json!({ "items": items, "steps": steps })
 }

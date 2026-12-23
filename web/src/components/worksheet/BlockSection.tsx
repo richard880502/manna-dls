@@ -166,7 +166,7 @@ export function BlockSection({
       }}
     >
       <BlockTools
-        ws={ws} view={view} name={name} locked={locked} editorLocked={editorLocked}
+        ws={ws} view={view} level={level} name={name} locked={locked} editorLocked={editorLocked}
         indexMoves={{ upTo, downTo }} drag={{ setDragging, pointerClick }}
         revise={revise} interactionId={interactionOf(block)} ratingNo={ratingNo}
         blockTarget={blockTarget} targeted={targeted} reviseOpen={reviseOpen}
@@ -320,6 +320,7 @@ export function BlockSection({
           <ItemEditor
             key={row.item.id} row={row} blockId={block.id} level={level} levels={levels}
             locked={locked} editorLocked={editorLocked} showAnswers={showAnswers}
+            differentiated={ws.state?.content.differentiated_from !== undefined}
             supportMemory={supportMemory} edits={edits} promptPrintedAs={promptPrintedAs} setDraft={setDraft}
           />
         ))}

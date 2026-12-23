@@ -176,6 +176,7 @@ where
             "done_titles",
             "earlier_questions",
             "questions",
+            "block_context",
         ]
         .map(|key| (key, "由教材衍生的內容")),
     );

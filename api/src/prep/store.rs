@@ -12,8 +12,8 @@ use sqlx::PgPool;
 use super::run::Queued;
 use super::selfcheck::{self, SiopCheck};
 use super::{
-    kit_error, ActivityPlan, SessionOptions, TurnKind, KIND_KIT, KIND_TIERED, STATUS_DONE,
-    STATUS_FAILED, STATUS_RUNNING,
+    kit_error, ActivityPlan, SessionOptions, TurnKind, KIND_KIT, STATUS_DONE, STATUS_FAILED,
+    STATUS_RUNNING,
 };
 use crate::error::{AppError, AppResult};
 use crate::progress::{self, Progress, RunStatus, Step, StepStatus, Stored};
@@ -1575,20 +1575,8 @@ pub async fn session(state: &AppState, id: i64) -> AppResult<Session> {
         out.push(turn);
     }
     let running = out.iter().any(|t| t.status == STATUS_RUNNING);
-    let next = if summary.material.is_some()
-        && out.iter().any(|t| {
-            t.kind.is_differentiation_source()
-                && t.status == STATUS_DONE
-                && t.worksheet.as_ref().is_some_and(|w| !w.running)
-        })
-        && !out
-            .iter()
-            .any(|t| t.kind == TurnKind::Tiered && t.status == STATUS_DONE)
-    {
-        vec![KIND_TIERED]
-    } else {
-        Vec::new()
-    };
+    // No follow-up is suggested: 差異化學習單 is an action on the worksheet itself (#632).
+    let next = Vec::new();
     let options: Option<Json<SessionOptions>> =
         sqlx::query_scalar("SELECT options FROM prep_sessions WHERE id = $1")
             .bind(id)

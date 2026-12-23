@@ -5,6 +5,7 @@ use std::collections::HashMap;
 
 use crate::worksheet::frames::{without_own_number, FRAME_TASK};
 use crate::worksheet::schemas::RawScaffoldSet;
+use crate::worksheet::tiered;
 use crate::worksheet::AnswerFormat;
 use crate::worksheet::SupportKind;
 use crate::worksheet::{
@@ -795,6 +796,7 @@ fn differentiated() -> Content {
         word_bank: bank.iter().map(|s| s.to_string()).collect(),
         answer: answer.into(),
         scoring: format!("{} 評分", level.label()),
+        ..Default::default()
     };
     let all = Level::ALL.to_vec();
     Content {
@@ -908,7 +910,8 @@ fn the_three_versions_share_the_questions_and_differ_in_support() {
     );
     assert_eq!(t.blocks[0].items[0].scoring.as_deref(), Some("基礎版 評分"));
     assert_eq!(t.blocks[0].items[1].answer.as_deref(), Some("Old answer."));
-    assert!(t.tiering_note.is_some());
+    // Made before the 「差異化學習單」 button: its own 分層說明, not the new one.
+    assert_eq!(t.tiering_note.as_deref(), Some(tiered::OLD_TIERED_REASON));
     let t = sheet(Level::Advanced, Audience::Teacher);
     assert_eq!(
         t.blocks[0].items[0].answer.as_deref(),
@@ -924,6 +927,11 @@ fn the_three_versions_share_the_questions_and_differ_in_support() {
     assert!(text_lines(&basic)
         .iter()
         .any(|(place, text)| place.ends_with("題字庫") && text == "gone, umbrellas"));
+    // Made with the button: the note that says wording, start and share differ.
+    let mut made = differentiated();
+    made.differentiated_from = Some(1);
+    let t = project("T", &made, Level::Basic, Audience::Teacher);
+    assert_eq!(t.tiering_note.as_deref(), Some(tiered::TIERED_REASON));
     // One version only: no code, no note.
     let mut single = differentiated();
     single.levels = vec![Level::Standard];

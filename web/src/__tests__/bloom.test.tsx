@@ -419,7 +419,7 @@ describe("settings view: 要做什麼, Bloom presets, 題數, 學習目標, 給 
     expect(what.queryByRole("radio")).toBeNull();
   });
 
-  it("a 閱讀理解題 worksheet gets the Bloom picker, 作答方式 and 版本 instead of the four blocks", async () => {
+  it("a 閱讀理解題 worksheet gets the Bloom picker, 作答方式 instead of the four blocks", async () => {
     mockApi(routes(wsState({ settings: { ...emptySettings(), output: "comprehension" } })));
     renderApp("/worksheets/5");
     const presets = within(await screen.findByRole("radiogroup", { name: "出題比例" }));
@@ -434,7 +434,7 @@ describe("settings view: 要做什麼, Bloom presets, 題數, 學習目標, 給 
     expect(presets.getByRole("radio", { name: /均衡（預設）/ })).toBeChecked();
     expect(planItems()).toEqual(["8 題", "記憶 1、理解 2、應用 2、分析 1、評鑑 1、創造 1", "約 20 分鐘"]);
     expect(within(screen.getByRole("region", { name: "作答方式" })).getAllByRole("checkbox")).toHaveLength(8);
-    expect(within(screen.getByRole("region", { name: "版本" })).getAllByRole("checkbox")).toHaveLength(3);
+    expect(screen.queryByRole("region", { name: "版本" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "產生閱讀理解題" })).toBeEnabled();
   });
 
@@ -509,15 +509,10 @@ describe("settings view: 要做什麼, Bloom presets, 題數, 學習目標, 給 
     );
     const user = userEvent.setup();
     renderApp("/worksheets/5");
-    expect(
-      await screen.findByText(
-        "差異化學習單固定做基礎版、一般版、進階版三個版本：三個版本目標與題目相同，差在提示與支持的多寡。學生版只印 A、B、C 版，不印程度名稱。",
-      ),
-    ).toBeInTheDocument();
+    await screen.findByRole("button", { name: "產生差異化學習單" });
     expect(planItems()[0]).toBe("6 題");
-    // Only the open answer formats.
-    expect(screen.queryByRole("checkbox", { name: "選擇題" })).not.toBeInTheDocument();
-    expect(screen.getByRole("checkbox", { name: "簡答題" })).toBeInTheDocument();
+    // Every format: the versions keep the question's (#632).
+    expect(screen.getByRole("checkbox", { name: "選擇題" })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "產生差異化學習單" }));
     await waitFor(() => expect(api.callsTo("POST", `${WS}/generate`)).toHaveLength(1));
     expect(lastSave(api).settings).toMatchObject({

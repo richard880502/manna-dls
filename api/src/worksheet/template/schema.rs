@@ -104,7 +104,7 @@ pub fn section_out_schema(
         ("options", strings_max(ITEM_OPTIONS, ITEM_OPTION_CHARS)),
     ];
     if organizers {
-        item.push(("organizer", crate::worksheet::organizer::schema(false)));
+        item.push(("organizer", crate::worksheet::organizer::schema()));
     }
     if tables {
         item.push(("table", crate::worksheet::table::schema()));

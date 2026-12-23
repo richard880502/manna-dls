@@ -1170,19 +1170,10 @@ describe("備課對話 (session page)", () => {
 
     expect(screen.getByText("接下來可以：")).toBeInTheDocument();
     const next = within(screen.getByRole("group", { name: "接下來可以" }));
-    // 差異化學習單 says which version it continues (#538): the one the editor has (第 3 版), not
-    // the session's older count.
-    await waitFor(() =>
-      expect(next.getAllByRole("button").map((b) => b.textContent)).toEqual([
-        "差異化學習單以第 3 版為基礎",
-        "依這份學習單做課堂活動",
-      ]),
-    );
-    await user.click(next.getByRole("button", { name: /^差異化學習單/ }));
-    await waitFor(() => expect(api.callsTo("POST", `${S7}/turns`)).toHaveLength(2));
-    expect(api.lastBody("POST", `${S7}/turns`)).toEqual({ kind: "tiered", request: "差異化學習單", worksheet_id: 11 });
+    // 差異化學習單 is on the worksheet itself, not a chip here (#632).
+    expect(next.getAllByRole("button").map((b) => b.textContent)).toEqual(["依這份學習單做課堂活動"]);
     await user.click(next.getByRole("button", { name: "依這份學習單做課堂活動" }));
-    await waitFor(() => expect(api.callsTo("POST", `${S7}/turns`)).toHaveLength(3));
+    await waitFor(() => expect(api.callsTo("POST", `${S7}/turns`)).toHaveLength(2));
     expect(api.lastBody("POST", `${S7}/turns`)).toEqual({
       kind: "activity",
       request: "依這份學習單做課堂活動",

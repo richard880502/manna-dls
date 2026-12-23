@@ -1468,7 +1468,7 @@ mod tests {
         use crate::worksheet::bloom as ws_bloom;
         use crate::worksheet::revise::Extras;
         use crate::worksheet::template::WsTemplateSupport;
-        use crate::worksheet::{images, organizer, table, tiered, vocab_actions};
+        use crate::worksheet::{images, organizer, table, vocab_actions};
         let ids = vec!["p1".to_string(), "p2".to_string()];
         let id_refs = ["p1", "p2"];
         let formats = ["選擇題", "簡答題"];
@@ -1516,16 +1516,15 @@ mod tests {
             ),
             ("worksheet_exit", crate::worksheet::schemas::exit_schema()),
             ("worksheet_table", table::schema()),
-            ("worksheet_organizer", organizer::schema(false)),
-            ("worksheet_organizer_tiered", organizer::schema(true)),
+            ("worksheet_organizer", organizer::schema()),
             (
                 "worksheet_bloom_level",
                 ws_bloom::level_schema(&formats, &ids, 3),
             ),
             ("worksheet_bloom_check", ws_bloom::check_schema(&ids)),
             (
-                "worksheet_tiered_level",
-                tiered::level_schema(&formats, &ids, 3),
+                "worksheet_differentiate",
+                crate::worksheet::differentiate::schema(&ids, &ids),
             ),
             ("worksheet_vocab_gloss", vocab_actions::gloss_schema(&ids)),
             (

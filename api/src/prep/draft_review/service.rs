@@ -18,7 +18,7 @@ use crate::materials::store as materials;
 use crate::materials::PastedMaterial;
 use crate::prep::selfcheck::Rating;
 use crate::teaching_context::owned_unit;
-use crate::worksheet::{self, Block, Brief, Content, Material, Origin};
+use crate::worksheet::{self, from_text, Block, Brief, Content, Material, Origin};
 use crate::AppState;
 
 // ---------------------------------------------------------------- starting a review
@@ -428,18 +428,20 @@ pub(crate) async fn convert(
     }
     let settings = worksheet::suggest_direct(&material);
     let filename = worksheet::auto_filename(&material, None);
+    let tasks = blocks
+        .into_iter()
+        .enumerate()
+        .map(|(index, block)| Block {
+            id: format!("b{}", index + 1),
+            instructions: block.text,
+            origin: Origin::Teacher,
+            ..Block::default()
+        })
+        .collect();
     let content = Content {
         levels: settings.levels.clone(),
-        blocks: blocks
-            .into_iter()
-            .enumerate()
-            .map(|(index, block)| Block {
-                id: format!("b{}", index + 1),
-                instructions: block.text,
-                origin: Origin::Teacher,
-                ..Block::default()
-            })
-            .collect(),
+        // 「差異化學習單」 works on questions.
+        blocks: from_text::split(tasks, &settings.levels),
         ..Content::default()
     };
     let worksheet_id = worksheet::store::insert_in(

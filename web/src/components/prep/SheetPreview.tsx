@@ -233,6 +233,13 @@ export function SheetPreview({
                           </p>
                         </Added>
                       )}
+                      {(it.start ?? []).length > 0 && (
+                        <Added kind={addedOn(it, "start")}>
+                          <p className="ws-hint-print">
+                            <strong>Start:</strong> {it.start?.join(" ")}
+                          </p>
+                        </Added>
+                      )}
                       {it.frame?.trim() && (
                         <Added kind={addedOn(it, "frame")}>
                           <p className="ws-hint-print ws-frame-print" aria-label={`Sentence frame ${it.no}`}>
@@ -261,6 +268,13 @@ export function SheetPreview({
                             </p>
                           )}
                         </div>
+                        </Added>
+                      )}
+                      {it.share?.trim() && (
+                        <Added kind={addedOn(it, "share")}>
+                          <p className="ws-hint-print ws-frame-print" aria-label={`Share ${it.no}`}>
+                            <strong>Share:</strong> {it.share}
+                          </p>
                         </Added>
                       )}
                       {it.table && (

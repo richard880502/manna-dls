@@ -2,7 +2,7 @@ import { DRAFT_PREFIX, ORIGIN_PREFIX, readJson, writeJson } from "./storage";
 // 長課文與「回上一步」: the words and small rules shared by the home page, the conversation page
 // and the worksheet page when a material is long or generation fails because of it.
 import type { MaterialChoice, PrepSession, Sample } from "../api/types";
-import { TOOL_CHIP, type HomeTool, type ReadingMode, type Tool } from "./create";
+import { TIERED_NAME, TOOL_CHIP, type HomeTool, type ReadingMode, type Tool } from "./create";
 import type { FixedPresetId } from "./bloom";
 import type { ChatTool } from "./start";
 
@@ -221,7 +221,7 @@ export const loadOrigin = (sessionId: number): HomeDraft | null => asDraft(readJ
 export function draftFromSession(s: PrepSession): HomeDraft {
   const first = s.turns[0]?.request ?? "";
   const kind = s.turns[0]?.kind;
-  const labels: string[] = Object.values(TOOL_CHIP);
+  const labels: string[] = [...Object.values(TOOL_CHIP), TIERED_NAME];
   const selected = s.options?.paragraph_ids;
   return {
     ...emptyHomeDraft(),

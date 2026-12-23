@@ -741,13 +741,13 @@ describe("step 7: Exit ticket and 產生學習單", () => {
     await user.click(screen.getByRole("checkbox", { name: /顯示學習目標/ }));
     await goToStep(user, /逐段問題或任務/);
     await user.click(screen.getByRole("checkbox", { name: /提供句型框架/ }));
-    await user.click(screen.getByRole("checkbox", { name: "進階版" }));
+    // No versions to tick here either (#632).
+    expect(screen.queryByRole("checkbox", { name: "進階版" })).not.toBeInTheDocument();
     await goToStep(user, /暖身/);
     await user.click(screen.getByRole("checkbox", { name: /加入暖身活動/ }));
     await settleAutosave();
     const o = lastSaved(api).options;
     expect(o?.material_types).toEqual(["閱讀文本", "資料／數據"]);
-    expect(o?.levels).toEqual(["standard", "advanced"]);
     expect(o?.generation).toEqual(["顯示學習目標", "提供句型框架"]);
   });
 });

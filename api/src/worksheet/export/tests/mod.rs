@@ -46,6 +46,8 @@ fn sheet(audience: Audience) -> Sheet {
                     bloom: None,
                     hint: None,
                     frame: None,
+                    start: Vec::new(),
+                    share: None,
                     support: None,
                     scoring: None,
                     organizer: None,

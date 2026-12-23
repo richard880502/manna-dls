@@ -38,6 +38,8 @@ export interface WorksheetController {
   /** An action is being sent (not: the model is working; that is `state.running`). */
   busy: boolean;
   generate: () => Promise<boolean>;
+  /** 差異化學習單: saves first, then has the 基礎版 and 進階版 made from the 一般版. */
+  differentiate: () => Promise<boolean>;
   regenerate: (blockId: string) => Promise<void>;
   /** Hands a block the teacher's material; false when it could not start (the reason is in `actionError`). */
   supplyMaterial: (blockId: string, body: SuppliedMaterialBody) => Promise<boolean>;
@@ -227,6 +229,7 @@ export function useWorksheet(id: number): WorksheetController {
   );
 
   const generate = useCallback(() => act(() => api.generateWorksheet(id)), [act, id]);
+  const differentiate = useCallback(() => act(() => api.differentiateWorksheet(id)), [act, id]);
   const regenerate = useCallback(
     async (blockId: string) => {
       await act(() => api.regenerateWorksheetBlock(id, blockId));
@@ -359,6 +362,7 @@ export function useWorksheet(id: number): WorksheetController {
     actionError,
     busy,
     generate,
+    differentiate,
     regenerate,
     supplyMaterial,
     undo,

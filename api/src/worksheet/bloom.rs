@@ -220,7 +220,7 @@ pub fn level_schema(formats: &[&str], paragraph_codes: &[String], count: usize) 
         ("options", strings_max(OPTIONS, OPTION_CHARS)),
     ];
     if formats.contains(&FMT_ORGANIZER) {
-        item.push(("organizer", super::organizer::schema(false)));
+        item.push(("organizer", super::organizer::schema()));
     }
     if formats.contains(&super::FMT_TABLE) {
         item.push(("table", super::table::schema()));

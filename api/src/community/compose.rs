@@ -764,6 +764,8 @@ pub(super) fn build(
             vocabulary_at_end: first.content.vocabulary_at_end,
             vocabulary_language: first.content.vocabulary_language,
             chosen: None,
+            // A block of a 差異化學習單 keeps printing its 一般版 as written.
+            differentiated_from: sources.iter().find_map(|s| s.content.differentiated_from),
             notices: Vec::new(),
             class_design: None,
         };

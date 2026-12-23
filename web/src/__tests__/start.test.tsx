@@ -227,7 +227,7 @@ describe("逐步開始的一頁一題", () => {
     expect(startToolOf({ ...emptyHomeDraft(), sample })).toBe("mimic");
     expect(startToolOf({ ...emptyHomeDraft(), clicked: { tool: "worksheet" }, sample })).toBe("worksheet");
     expect(startToolOf(null)).toBe("worksheet");
-    expect(startToolOf({ ...emptyHomeDraft(), clicked: { tool: "tiered" } })).toBe("worksheet");
+    expect(startToolOf({ ...emptyHomeDraft(), clicked: { tool: "activity" } })).toBe("worksheet");
     expect(startToolOf(emptyHomeDraft())).toBe("worksheet");
   });
 

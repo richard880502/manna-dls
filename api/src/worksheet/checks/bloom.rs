@@ -15,12 +15,12 @@ use crate::worksheet::organizer::RawOrganizer;
 use crate::worksheet::table::RawTable;
 use crate::worksheet::Bloom;
 use crate::worksheet::{
-    ItemTier, Level, FMT_CHOICE, FMT_ORGANIZER, FMT_PARAGRAPH, FMT_SHORT, FMT_TABLE, FMT_TRUE_FALSE,
+    FMT_CHOICE, FMT_ORGANIZER, FMT_PARAGRAPH, FMT_SHORT, FMT_TABLE, FMT_TRUE_FALSE,
 };
 
 // ---------------------------------------------------------------- questions of one Bloom level
 
-/// One call of `worksheet_bloom_level` (or `worksheet_tiered_level`): the level, the formats it
+/// One call of `worksheet_bloom_level`: the level, the formats it
 /// may use, the material and how many questions were asked for.
 pub struct BloomCtx<'a> {
     pub bloom: Bloom,
@@ -37,35 +37,11 @@ pub struct BloomCtx<'a> {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct CleanBloomItem {
-    /// Format, prompt, options, answer and the verbatim evidence (if any). For a 差異化學習單
-    /// question the answer is 進階版's (the full one).
+    /// Format, prompt, options, answer and the verbatim evidence (if any).
     pub item: CleanSectionItem,
     /// 1-based paragraph numbers the question is about.
     pub paragraph_nos: Vec<usize>,
     pub hint: String,
-    /// 差異化學習單: the three versions, in level order; empty otherwise.
-    pub tiers: Vec<ItemTier>,
-}
-
-/// Linking words for one language function, cumulative per version (T5).
-#[derive(Debug, Clone, PartialEq, Default)]
-pub struct CleanLinking {
-    pub function: String,
-    pub basic: Vec<String>,
-    /// 基礎版's words and the ones 一般版 adds.
-    pub standard: Vec<String>,
-    /// 一般版's words and the more formal ones 進階版 adds.
-    pub advanced: Vec<String>,
-}
-
-impl CleanLinking {
-    pub fn words(&self, level: Level) -> &[String] {
-        match level {
-            Level::Basic => &self.basic,
-            Level::Standard => &self.standard,
-            Level::Advanced => &self.advanced,
-        }
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -80,8 +56,6 @@ pub struct CleanBloomLevel {
     pub steps_review: Vec<String>,
     /// A worked or partly worked example on a question that is not on the sheet ("" for none).
     pub example: String,
-    /// 差異化學習單 only.
-    pub linking: Option<CleanLinking>,
     pub items: Vec<CleanBloomItem>,
 }
 
@@ -100,15 +74,6 @@ pub(super) const BLOOM_CHECKS: [&str; 12] = [
     CHECK_STEPS_GROUNDED,
 ];
 
-/// What a tiered level checks besides [`BLOOM_CHECKS`].
-pub(super) const TIERED_EXTRA_CHECKS: [&str; 5] = [
-    "support_forms_by_version",
-    "support_wellformed",
-    "no_answer_location",
-    "answers_per_version",
-    "linking_words_graded",
-];
-
 /// The parts of a question that every version shares, as the model wrote them.
 pub(super) struct SharedRaw<'a> {
     pub(super) answer_format: &'a str,
@@ -119,8 +84,6 @@ pub(super) struct SharedRaw<'a> {
     pub(super) paragraph_ids: &'a [String],
     pub(super) organizer: Option<&'a RawOrganizer>,
     pub(super) table: Option<&'a RawTable>,
-    /// 差異化學習單: cells are pre-filled per version.
-    pub(super) tiered: bool,
 }
 
 /// The checks of a question's shared part, the way a template block is checked (the level's
@@ -189,7 +152,6 @@ pub(super) fn shared_item(
         raw.organizer,
         iname,
         (
-            raw.tiered,
             false,
             ctx.formats.contains(&crate::worksheet::FMT_ORGANIZER),
         ),
@@ -430,7 +392,6 @@ pub fn evaluate_bloom_level(raw: &RawBloomLevel, ctx: &BloomCtx<'_>) -> Eval<Cle
             paragraph_ids: &it.paragraph_ids,
             organizer: it.organizer.as_ref(),
             table: it.table.as_ref(),
-            tiered: false,
         };
         let Some((item, paragraph_nos)) = shared_item(shared, &iname, (ctx, &copy), &mut t) else {
             continue;
@@ -465,7 +426,6 @@ pub fn evaluate_bloom_level(raw: &RawBloomLevel, ctx: &BloomCtx<'_>) -> Eval<Cle
             item,
             paragraph_nos,
             hint,
-            tiers: Vec::new(),
         });
     }
     cut_to_count(&mut out, ctx, &mut t);

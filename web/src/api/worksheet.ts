@@ -39,6 +39,8 @@ export const worksheetApi = {
   deleteWorksheet: (id: number) => del<OkResponse>(`/worksheets/${id}`),
   /** 建立背景工作並立刻回來；之後用 worksheetJobs 輪詢 */
   generateWorksheet: (id: number) => post<WorksheetState>(`/worksheets/${id}/generate`),
+  /** 「差異化學習單」：以一般版為準做基礎版和進階版（背景工作，同 generate） */
+  differentiateWorksheet: (id: number) => post<WorksheetState>(`/worksheets/${id}/differentiate`),
   worksheetJobs: (id: number) => get<WsJobsState>(`/worksheets/${id}/jobs`),
   regenerateWorksheetBlock: (id: number, blockId: string) =>
     post<WorksheetState>(blockPath(id, blockId, "regenerate")),

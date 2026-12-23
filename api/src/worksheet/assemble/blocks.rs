@@ -101,7 +101,7 @@ pub fn activity_block(
                 organizer: it
                     .organizer
                     .as_ref()
-                    .map(|o| crate::worksheet::organizer::from_raw(o, false).0),
+                    .map(|o| crate::worksheet::organizer::from_raw(o).0),
                 ..Item::default()
             })
         })

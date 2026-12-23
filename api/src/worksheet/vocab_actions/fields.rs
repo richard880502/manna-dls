@@ -38,6 +38,10 @@ pub enum FieldPart {
     Frame,
     /// A line of this version's support under a question (`id` = item, `index`).
     TierSupport,
+    /// A line of this version's 怎麼開始 (`id` = item, `index`).
+    Start,
+    /// This version's 怎麼分享 (`id` = item).
+    Share,
 }
 
 /// Where a text 換字 may change is in the worksheet content.
@@ -64,6 +68,7 @@ pub fn field_mut<'a>(
     key: &FieldKey,
 ) -> Option<&'a mut String> {
     let levels = content.levels.clone();
+    let as_written = content.differentiated_from.is_some();
     let b = content
         .blocks
         .iter_mut()
@@ -94,8 +99,37 @@ pub fn field_mut<'a>(
                 .iter_mut()
                 .find(|i| Some(i.id.as_str()) == id && i.levels.contains(&level))?;
             match key.part {
-                FieldPart::Prompt => Some(&mut it.prompt),
-                FieldPart::Option => it.options.get_mut(key.index?),
+                // The wording this version prints: its own, else the question's.
+                FieldPart::Prompt => match it
+                    .tiers
+                    .iter()
+                    .position(|t| t.level == level && !t.prompt.trim().is_empty())
+                {
+                    Some(at) => Some(&mut it.tiers[at].prompt),
+                    None => Some(&mut it.prompt),
+                },
+                FieldPart::Option => {
+                    let count = it.options.len();
+                    match it
+                        .tiers
+                        .iter()
+                        .position(|t| t.level == level && t.options.len() == count)
+                    {
+                        Some(at) => it.tiers[at].options.get_mut(key.index?),
+                        None => it.options.get_mut(key.index?),
+                    }
+                }
+                FieldPart::Start => it
+                    .tiers
+                    .iter_mut()
+                    .find(|t| t.level == level)?
+                    .start
+                    .get_mut(key.index?),
+                FieldPart::Share => it
+                    .tiers
+                    .iter_mut()
+                    .find(|t| t.level == level)
+                    .map(|t| &mut t.share),
                 FieldPart::TableHeading => it.table.as_mut()?.columns.get_mut(key.index?),
                 // Only while the question prints its organizer (its format is 圖像組織).
                 FieldPart::OrganizerTitle | FieldPart::OrganizerLabel => {
@@ -107,10 +141,16 @@ pub fn field_mut<'a>(
                         org.sections.get_mut(key.index?).map(|s| &mut s.label)
                     }
                 }
-                FieldPart::Hint if it.tiers.is_empty() && hint_shown(level, &levels) => {
+                FieldPart::Hint
+                    if it.tier(level).is_none() && (as_written || hint_shown(level, &levels)) =>
+                {
                     Some(&mut it.hint)
                 }
-                FieldPart::Frame if frame_shown(level, &levels) => Some(&mut it.frame),
+                FieldPart::Frame
+                    if it.tier(level).is_none() && (as_written || frame_shown(level, &levels)) =>
+                {
+                    Some(&mut it.frame)
+                }
                 FieldPart::TierSupport => it
                     .tiers
                     .iter_mut()
@@ -155,8 +195,17 @@ pub fn changeable_fields(content: &Content, level: Level) -> Vec<(FieldKey, Stri
         }
         for it in b.items.iter().filter(|i| i.levels.contains(&level)) {
             let id = Some(it.id.as_str());
-            out.push((key(FieldPart::Prompt, id, None), it.prompt.clone()));
-            for (i, o) in it.options.iter().enumerate() {
+            let tier = it.tier(level);
+            let prompt = tier
+                .map(|t| &t.prompt)
+                .filter(|p| !p.trim().is_empty())
+                .unwrap_or(&it.prompt);
+            out.push((key(FieldPart::Prompt, id, None), prompt.clone()));
+            let options = tier
+                .map(|t| &t.options)
+                .filter(|o| o.len() == it.options.len())
+                .unwrap_or(&it.options);
+            for (i, o) in options.iter().enumerate() {
                 out.push((key(FieldPart::Option, id, Some(i)), o.clone()));
             }
             for (i, c) in it.table.iter().flat_map(|t| t.columns.iter()).enumerate() {
@@ -168,18 +217,25 @@ pub fn changeable_fields(content: &Content, level: Level) -> Vec<(FieldKey, Stri
                     out.push((key(FieldPart::OrganizerLabel, id, Some(i)), s.label.clone()));
                 }
             }
-            if it.tiers.is_empty() && hint_shown(level, &content.levels) {
+            let as_written = content.differentiated_from.is_some();
+            if it.tier(level).is_none() && (as_written || hint_shown(level, &content.levels)) {
                 out.push((key(FieldPart::Hint, id, None), it.hint.clone()));
             }
-            if it.tiers.is_empty()
-                && frame_shown(level, &content.levels)
+            if it.tier(level).is_none()
+                && (as_written || frame_shown(level, &content.levels))
                 && !it.frame.trim().is_empty()
             {
                 out.push((key(FieldPart::Frame, id, None), it.frame.clone()));
             }
             for t in it.tiers.iter().filter(|t| t.level == level) {
+                for (i, line) in t.start.iter().enumerate() {
+                    out.push((key(FieldPart::Start, id, Some(i)), line.clone()));
+                }
                 for (i, line) in t.support.iter().enumerate() {
                     out.push((key(FieldPart::TierSupport, id, Some(i)), line.clone()));
+                }
+                if !t.share.trim().is_empty() {
+                    out.push((key(FieldPart::Share, id, None), t.share.clone()));
                 }
             }
         }
@@ -222,6 +278,8 @@ pub(super) fn label_of(sheet: &Sheet, content: &Content, key: &FieldKey) -> Stri
         FieldPart::Hint => format!("第 {} 題提示", no()),
         FieldPart::Frame => format!("第 {} 題句型框架", no()),
         FieldPart::TierSupport => format!("第 {} 題支持", no()),
+        FieldPart::Start => format!("第 {} 題怎麼開始 {n}", no()),
+        FieldPart::Share => format!("第 {} 題怎麼分享", no()),
     };
     format!("{name} · {what}")
 }

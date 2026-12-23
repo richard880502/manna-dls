@@ -13,9 +13,11 @@ pub mod assemble;
 pub mod bloom;
 pub mod checks;
 pub mod comments;
+pub mod differentiate;
 pub mod export;
 pub mod fake;
 pub mod frames;
+pub mod from_text;
 pub mod history;
 pub mod images;
 pub mod key_vocab;
@@ -27,6 +29,7 @@ pub mod revise;
 pub mod schemas;
 pub mod store;
 pub mod table;
+pub mod task_marks;
 pub mod task_words;
 pub mod template;
 pub mod thumbnail;
@@ -41,20 +44,20 @@ pub use model::{
     auto_filename, auto_title, check_counts, columns_from_prompt, exit_count, exit_kind_from_label,
     exit_kind_label, info_function_from_label, info_function_label, item_budget,
     normalise_bloom_levels, parse_word_list, resolve, safe_filename, student_tasks, suggest_direct,
-    task_for_function, uses_choices, vocab_count, AnswerFormat, Audience, BankWord, BaseBlock,
-    BaseQuestion, BasedOn, Block, BlockKind, Bloom, Brief, Chosen, ClassDesign, Content, Family,
-    Gloss, Item, ItemTable, ItemTier, Level, Objective, OrganizerKind, Origin, Output, Practice,
-    Scaffold, ScaffoldType, SeedExit, SeedTask, Settings, SettingsPatch, SuppliedMaterial,
-    SupportKind, Vocab, VocabLang, WordBank, ANSWER_FORMATS, BASE_MAX_BLOCKS, BASE_MAX_QUESTIONS,
-    DEFAULT_COMPREHENSION_COUNT, DEFAULT_TIERED_COUNT, EXIT_PURPOSES, FMT_BLANK, FMT_CHOICE,
-    FMT_MATCHING, FMT_ORGANIZER, FMT_PARAGRAPH, FMT_SHORT, FMT_TABLE, FMT_TRUE_FALSE,
-    FORBIDDEN_LABELS, GENERATION_OPTIONS, GEN_EXAMPLE, GEN_FRAMES, GEN_GUIDING, GEN_OBJECTIVES,
-    GEN_WARMUP, GEN_WORD_LIST, GLOSS_DEFINITION_CHARS, GLOSS_MEANING_CHARS, GLOSS_POS_CHARS,
-    GLOSS_WORD_CHARS, INFO_FUNCTIONS, INSTRUCTIONAL_KINDS, KIND_EXAMPLE, KIND_FRAMES, KIND_GUIDING,
-    KIND_STEPS, KIND_WORD_LIST, MATERIAL_TYPES, MAX_BANK_WORDS, MAX_BLOCKS, MAX_CELLS, MAX_GLOSSES,
-    MAX_ITEMS, MAX_LEVEL_COUNT, MAX_LIST, MAX_REMOVED_SCAFFOLDS, MAX_SCAFFOLD_HEADING_CHARS,
-    MAX_TABLE_COLUMNS, MAX_TABLE_ROWS, MAX_TITLE_CHARS, MINUTES_RANGE, PROCEDURAL_KINDS,
-    QUESTION_COUNT_RANGE, STUDENT_TASK_GROUPS, TABLE_ROWS, VERBAL_KINDS,
+    task_for_function, uses_choices, vocab_count, AnswerFormat, Audience, BankWord, Block,
+    BlockKind, Bloom, Brief, Chosen, ClassDesign, Content, Family, Gloss, Item, ItemTable,
+    ItemTier, Level, Objective, OrganizerKind, Origin, Output, Practice, Scaffold, ScaffoldType,
+    SeedExit, SeedTask, Settings, SettingsPatch, SuppliedMaterial, SupportKind, Vocab, VocabLang,
+    WordBank, ANSWER_FORMATS, DEFAULT_COMPREHENSION_COUNT, DEFAULT_TIERED_COUNT, EXIT_PURPOSES,
+    FMT_BLANK, FMT_CHOICE, FMT_MATCHING, FMT_ORGANIZER, FMT_PARAGRAPH, FMT_SHORT, FMT_TABLE,
+    FMT_TRUE_FALSE, FORBIDDEN_LABELS, GENERATION_OPTIONS, GEN_EXAMPLE, GEN_FRAMES, GEN_GUIDING,
+    GEN_OBJECTIVES, GEN_WARMUP, GEN_WORD_LIST, GLOSS_DEFINITION_CHARS, GLOSS_MEANING_CHARS,
+    GLOSS_POS_CHARS, GLOSS_WORD_CHARS, INFO_FUNCTIONS, INSTRUCTIONAL_KINDS, KIND_EXAMPLE,
+    KIND_FRAMES, KIND_GUIDING, KIND_STEPS, KIND_WORD_LIST, MATERIAL_TYPES, MAX_BANK_WORDS,
+    MAX_BLOCKS, MAX_CELLS, MAX_GLOSSES, MAX_ITEMS, MAX_LEVEL_COUNT, MAX_LIST,
+    MAX_REMOVED_SCAFFOLDS, MAX_SCAFFOLD_HEADING_CHARS, MAX_TABLE_COLUMNS, MAX_TABLE_ROWS,
+    MAX_TITLE_CHARS, MINUTES_RANGE, PROCEDURAL_KINDS, QUESTION_COUNT_RANGE, STUDENT_TASK_GROUPS,
+    TABLE_ROWS, VERBAL_KINDS,
 };
 pub(crate) use model::{material_types_for, normalise_levels, pick_meaning};
 pub use organizer::Organizer;

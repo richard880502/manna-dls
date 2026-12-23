@@ -245,10 +245,13 @@ pub const MINUTES_RANGE: std::ops::RangeInclusive<i32> = 5..=240;
 
 // ---------------------------------------------------------------- enums
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(
+    Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash, PartialOrd, Ord, Default,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum Level {
     Basic,
+    #[default]
     Standard,
     Advanced,
 }
@@ -576,50 +579,6 @@ pub struct Brief {
     pub warmup: Vec<String>,
     pub vocabulary: Vec<String>,
     pub exit_ticket: Vec<SeedExit>,
-    /// A 差異化學習單 made from another worksheet: the version it continues (#538). Set by the
-    /// server only; not shown among the carried entries.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub based_on: Option<BasedOn>,
-}
-
-/// The version of a worksheet a 差異化學習單 continues (#538): its blocks as that version had
-/// them. Each Bloom level is written from the block of the same level (the same questions,
-/// asked the same way; closed formats rewritten as open ones) and keeps its instruction.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
-#[serde(default)]
-pub struct BasedOn {
-    pub worksheet_id: i64,
-    pub version_no: i32,
-    pub blocks: Vec<BaseBlock>,
-}
-
-/// One block of the version a 差異化學習單 continues.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
-#[serde(default)]
-pub struct BaseBlock {
-    /// `None` for a block not made per Bloom level.
-    pub bloom: Option<Bloom>,
-    pub title: String,
-    pub instructions: String,
-    pub questions: Vec<BaseQuestion>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
-#[serde(default)]
-pub struct BaseQuestion {
-    pub answer_format: String,
-    pub prompt: String,
-}
-
-/// Most blocks and questions per block a [`BasedOn`] keeps.
-pub const BASE_MAX_BLOCKS: usize = 60;
-pub const BASE_MAX_QUESTIONS: usize = 30;
-
-impl BasedOn {
-    /// The block of a Bloom level (the first, when the sheet has more than one).
-    pub fn block(&self, bloom: Bloom) -> Option<&BaseBlock> {
-        self.blocks.iter().find(|b| b.bloom == Some(bloom))
-    }
 }
 
 impl Brief {
@@ -640,16 +599,6 @@ impl Brief {
             .chain(self.exit_ticket.iter().map(|e| &e.text));
         for t in texts {
             max_chars("帶入的內容每一項", t, MAX_FIELD_CHARS)?;
-        }
-        if let Some(base) = &self.based_on {
-            if base.blocks.len() > BASE_MAX_BLOCKS
-                || base
-                    .blocks
-                    .iter()
-                    .any(|b| b.questions.len() > BASE_MAX_QUESTIONS)
-            {
-                return Err("延續的版本區塊或題目太多。".to_string());
-            }
         }
         Ok(())
     }

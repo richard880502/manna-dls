@@ -1024,60 +1024,6 @@ fn turn_kinds_match_the_database_constraint() {
 }
 
 #[test]
-fn what_each_turn_kind_is() {
-    // The kind, its chip label, whether it makes a worksheet, a worksheet only (no kit), a
-    // worksheet to differentiate from, and what that worksheet makes.
-    let table = [
-        (TurnKind::Worksheet, "做學習單", true, true, true, None),
-        (TurnKind::Assessment, "設計評量", true, true, true, None),
-        (
-            TurnKind::Activity,
-            "規劃教學活動",
-            false,
-            false,
-            false,
-            None,
-        ),
-        (TurnKind::Resources, "找教學資源", false, false, false, None),
-        (TurnKind::Ask, "直接問 AI", false, false, false, None),
-        (TurnKind::Revise, "修改學習單", false, false, false, None),
-        (
-            TurnKind::Comprehension,
-            "閱讀理解題",
-            true,
-            true,
-            true,
-            Some(Output::Comprehension),
-        ),
-        (
-            TurnKind::Tiered,
-            "差異化學習單",
-            true,
-            true,
-            false,
-            Some(Output::Tiered),
-        ),
-        (
-            TurnKind::Kit,
-            "教學套件",
-            true,
-            false,
-            false,
-            Some(Output::Tiered),
-        ),
-        (TurnKind::Chat, "和 Manna 對話", false, false, false, None),
-    ];
-    assert_eq!(table.map(|row| row.0), TurnKind::ALL);
-    for (kind, label, worksheet, worksheet_only, source, output) in table {
-        assert_eq!(kind.label(), label, "{kind:?}");
-        assert_eq!(kind.is_worksheet(), worksheet, "{kind:?}");
-        assert_eq!(kind.is_worksheet_only(), worksheet_only, "{kind:?}");
-        assert_eq!(kind.is_differentiation_source(), source, "{kind:?}");
-        assert_eq!(kind.output(), output, "{kind:?}");
-    }
-}
-
-#[test]
 fn answers_are_plain_text() {
     let a = clean_answer(&RawAnswer {
         paragraphs: vec![
@@ -1149,4 +1095,41 @@ fn every_string_and_array_has_a_cap() {
         caps(&schema, name, &mut problems);
     }
     assert!(problems.is_empty(), "{problems:#?}");
+}
+
+#[test]
+fn what_each_turn_kind_is() {
+    // The kind, its chip label, whether it makes a worksheet, a worksheet only (no kit), and
+    // what that worksheet makes.
+    let table = [
+        (TurnKind::Worksheet, "做學習單", true, true, None),
+        (TurnKind::Assessment, "設計評量", true, true, None),
+        (TurnKind::Activity, "規劃教學活動", false, false, None),
+        (TurnKind::Resources, "找教學資源", false, false, None),
+        (TurnKind::Ask, "直接問 AI", false, false, None),
+        (TurnKind::Revise, "修改學習單", false, false, None),
+        (
+            TurnKind::Comprehension,
+            "閱讀理解題",
+            true,
+            true,
+            Some(Output::Comprehension),
+        ),
+        (
+            TurnKind::Tiered,
+            "差異化學習單",
+            true,
+            true,
+            Some(Output::Tiered),
+        ),
+        (TurnKind::Kit, "教學套件", true, false, Some(Output::Tiered)),
+        (TurnKind::Chat, "和 Manna 對話", false, false, None),
+    ];
+    assert_eq!(table.map(|row| row.0), TurnKind::ALL);
+    for (kind, label, worksheet, worksheet_only, output) in table {
+        assert_eq!(kind.label(), label, "{kind:?}");
+        assert_eq!(kind.is_worksheet(), worksheet, "{kind:?}");
+        assert_eq!(kind.is_worksheet_only(), worksheet_only, "{kind:?}");
+        assert_eq!(kind.output(), output, "{kind:?}");
+    }
 }

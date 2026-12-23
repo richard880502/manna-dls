@@ -2,7 +2,7 @@ import { TextPolishButton, WorksheetPolish } from "./TextPolish";
 import { REQUEST_MAX } from "../../lib/create";
 import { useEffect, useId, useRef, useState } from "react";
 import { useNavigate } from "react-router";
-import type { WorksheetSettings, WsLevel, WsOutput } from "../../api/types";
+import type { WorksheetSettings, WsOutput } from "../../api/types";
 import {
   COMPREHENSION_NO_WORD_BANK,
   OUTPUT_LABEL,
@@ -18,14 +18,9 @@ import {
 import {
   ANSWER_FORMATS,
   GENERATION_SETTINGS,
-  LEVELS,
-  LEVEL_LABEL,
   MATERIAL_TYPES,
   STUDENT_TASKS,
   STUDENT_TASK_GROUPS,
-  TIERED_FORMATS,
-  TIERED_VERSIONS_NOTE,
-  VERSIONS_HEADING,
   toggleIn,
 } from "../../lib/worksheet";
 import { hasObjectives, syncedObjectives } from "../../lib/objectives";
@@ -48,7 +43,7 @@ type ListField = "material_types" | "student_tasks" | "answer_formats" | "genera
 const OUTPUT_HINT: Record<WsOutput, string> = {
   worksheet: "完整學習單，可以照你的版型",
   comprehension: "依 Bloom 六個層次出題，附答案與文本依據",
-  tiered: "同一篇文章做成基礎／一般／進階三個版本。三個版本目標相同，差在提示與支持的多寡。",
+  tiered: "同一篇文章做成基礎／一般／進階三個版本。三個版本目標相同，差在題目用字、怎麼開始和怎麼分享。",
 };
 
 const GENERATE_LABEL: Record<WsOutput, string> = {
@@ -124,18 +119,6 @@ export function OptionsView({
 
   const toggle = (field: ListField, value: string, order: readonly string[]) =>
     ws.setSettings((s) => ({ ...s, [field]: toggleIn(s[field], value, order) }) as WorksheetSettings);
-  const toggleLevel = (level: WsLevel) => ws.setSettings((s) => ({ ...s, levels: toggleIn(s.levels, level, LEVELS) }));
-  const versionChips = LEVELS.map((level) => (
-    <Chip
-      key={level}
-      label={LEVEL_LABEL[level]}
-      checked={settings.levels.includes(level)}
-      starred={suggested.levels.includes(level)}
-      disabled={locked}
-      onChange={() => toggleLevel(level)}
-    />
-  ));
-
   const chips = (field: ListField, labels: readonly string[], order: readonly string[]) => (
     <div className="ws-chips">
       {labels.map((label) => (
@@ -155,8 +138,7 @@ export function OptionsView({
     suggested.material_types.length +
       suggested.student_tasks.length +
       suggested.answer_formats.length +
-      suggested.generation.length +
-      suggested.levels.length >
+      suggested.generation.length >
     0;
 
   /**
@@ -245,26 +227,9 @@ export function OptionsView({
           <section className="ws-opt" aria-labelledby={`${ids}-fmt`}>
             <h2 id={`${ids}-fmt`}>作答方式</h2>
             <div>
-              {chips("answer_formats", output === "tiered" ? TIERED_FORMATS : ANSWER_FORMATS, ANSWER_FORMATS)}
-              <p className="field-hint">
-                {output === "tiered"
-                  ? "差異化學習單只用開放式作答，三個版本才能各給不同的支持與預期答案。不選：每個層次用適合它的。"
-                  : "不選：每個層次用適合它的作答方式。有選：只用選了的，而且適合那個層次的。"}
-              </p>
+              {chips("answer_formats", ANSWER_FORMATS, ANSWER_FORMATS)}
+              <p className="field-hint">不選：每個層次用適合它的作答方式。有選：只用選了的，而且適合那個層次的。</p>
             </div>
-          </section>
-          <section className="ws-opt" aria-labelledby={`${ids}-levels`}>
-            <h2 id={`${ids}-levels`}>版本</h2>
-            {output === "tiered" ? (
-              <p className="field-hint ws-opt-note">{TIERED_VERSIONS_NOTE}</p>
-            ) : (
-              <div role="group" aria-label={VERSIONS_HEADING}>
-                <div className="ws-chips">
-                  {versionChips}
-                </div>
-                <p className="field-hint">不選：只做一般版。</p>
-              </div>
-            )}
           </section>
         </>
       )}
@@ -307,12 +272,6 @@ export function OptionsView({
             <h2 id={`${ids}-o4`}>產生設定</h2>
             <div>
               {chips("generation", GENERATION_SETTINGS, GENERATION_SETTINGS)}
-              <div role="group" aria-label={VERSIONS_HEADING}>
-                <p className="ws-sub">{VERSIONS_HEADING}</p>
-                <div className="ws-chips">
-                  {versionChips}
-                </div>
-              </div>
             </div>
           </section>
         </>

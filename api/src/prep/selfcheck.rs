@@ -573,7 +573,10 @@ const BLOCK_KEYS: [&str; 18] = [
     "template_section_id",
     "bloom",
 ];
-const ITEM_KEYS: [&str; 13] = [
+const ITEM_KEYS: [&str; 15] = [
+    // Editor-only suggestions: not on the worksheet.
+    "suggested_start",
+    "suggested_share",
     "id",
     "answer_format",
     "prompt",

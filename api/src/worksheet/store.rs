@@ -536,6 +536,8 @@ pub async fn version_at(
 pub enum VersionSource {
     Created,
     Generate,
+    /// 「差異化學習單」: the 基礎版 and 進階版 were made from the 一般版.
+    Differentiate,
     /// A save from the editor (`action` for the word-list buttons).
     Edit {
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -630,6 +632,7 @@ impl VersionSource {
         match self {
             Self::Created => "created",
             Self::Generate => "generate",
+            Self::Differentiate => "differentiate",
             Self::Edit { .. } => "edit",
             Self::Regenerate { .. } => "regenerate",
             Self::PrepTurn { .. }
@@ -1086,6 +1089,11 @@ mod tests {
         let cases = [
             (S::Created, "created", json!({ "cause": "created" })),
             (S::Generate, "generate", json!({ "cause": "generate" })),
+            (
+                S::Differentiate,
+                "differentiate",
+                json!({ "cause": "differentiate" }),
+            ),
             (S::edit(), "edit", json!({ "cause": "edit" })),
             (
                 S::Edit {

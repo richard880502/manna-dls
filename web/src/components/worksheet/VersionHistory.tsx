@@ -28,6 +28,8 @@ export function versionLabel(
       return row.empty ? "建立（還沒有內容）" : "建立";
     case "generate":
       return oldest ? "Manna 產生" : "整份重新產生";
+    case "differentiate":
+      return "差異化學習單";
     case "regenerate":
       return "重新產生一區";
     case "block_proposal":

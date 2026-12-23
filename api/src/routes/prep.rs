@@ -27,7 +27,7 @@ use crate::prep::selfcheck::{self, SiopCheck};
 use crate::prep::store::{self, Session, SessionRow, Summary};
 use crate::prep::{
     ActivityPlan, SessionOptions, TurnKind, AUTO_TITLE_CHARS, MAX_REQUEST_CHARS, MAX_TITLE_CHARS,
-    MAX_TOPIC_CHARS, STATUS_DONE, STATUS_RUNNING,
+    MAX_TOPIC_CHARS, STATUS_RUNNING,
 };
 use crate::request_images as prep_images;
 use crate::routes::http::{download, sandboxed};
@@ -61,7 +61,8 @@ const MSG_NEEDS_MATERIAL: &str = "這個動作需要教材：請上傳檔案、�
 const MSG_NEEDS_MATERIAL_OR_TOPIC: &str = "找教學資源需要教材或主題。";
 const MSG_NEEDS_REQUEST: &str = "請寫下你想問或想改的內容。";
 const MSG_MATERIAL_DELETED: &str = "這個備課對話的教材已經刪除了，請開一個新的備課對話。";
-const MSG_WORKSHEET_RUNNING: &str = "Manna 正在產生這份學習單，好了之後再改。";
+const MSG_TIERED_MOVED: &str =
+    "差異化學習單改成在做好的學習單上按「差異化學習單」：先做一份一般版。";
 const MSG_SHEET_RUNNING_FOR_ACTIVITY: &str = "Manna 正在產生這份學習單，好了之後再做課堂活動。";
 const MSG_SAMPLE_KIND: &str = "範本只適用於完整學習單";
 const MSG_SAMPLE_DELETED: &str = "原本的學習單檔案已經刪除，無法重試；請重新上傳。";
@@ -88,6 +89,9 @@ fn check_kind(kind: &str) -> AppResult<TurnKind> {
     };
     if matches!(kind, TurnKind::Ask | TurnKind::Revise) {
         return Err(AppError::bad_request(MSG_LEGACY_KIND));
+    }
+    if kind == TurnKind::Tiered {
+        return Err(AppError::bad_request(MSG_TIERED_MOVED));
     }
     Ok(kind)
 }
@@ -834,7 +838,7 @@ pub struct CreateTurn {
     /// (at most 2; only a chat message takes them).
     #[serde(default)]
     pub image_ids: Vec<i64>,
-    /// `chat`: the target worksheet. `tiered`: the completed worksheet to differentiate.
+    /// `chat`: the target worksheet. `activity`: the worksheet the plan is made from.
     /// A worksheet of another session or teacher is a 404.
     pub worksheet_id: Option<i64>,
 }
@@ -859,11 +863,9 @@ pub async fn create_turn(
     if !req.image_ids.is_empty() && kind != TurnKind::Chat {
         return Err(AppError::bad_request("只有對話的訊息可以附上圖片。"));
     }
-    if req.worksheet_id.is_some()
-        && !matches!(kind, TurnKind::Chat | TurnKind::Tiered | TurnKind::Activity)
-    {
+    if req.worksheet_id.is_some() && !matches!(kind, TurnKind::Chat | TurnKind::Activity) {
         return Err(AppError::bad_request(
-            "只有對話、差異化學習單或課堂活動可以指定來源學習單。",
+            "只有對話或課堂活動可以指定來源學習單。",
         ));
     }
     let image_ids = prep_images::check_ids(db, teacher.id(), id, &req.image_ids).await?;
@@ -908,22 +910,6 @@ pub async fn create_turn(
                 MSG_NEEDS_MATERIAL
             }));
         }
-        TurnKind::Tiered => {
-            if let Some(wid) = req.worksheet_id {
-                if !turns.iter().any(|t| {
-                    t.worksheet_id == Some(wid)
-                        && t.status == STATUS_DONE
-                        && t.kind.is_differentiation_source()
-                }) {
-                    return Err(AppError::not_found("找不到可用來做差異化的學習單。"));
-                }
-                ws_store::owned(db, wid, teacher.id()).await?;
-                if ws_ai::is_running(&state, wid).await? {
-                    return Err(AppError::Conflict(MSG_WORKSHEET_RUNNING.to_string()));
-                }
-                worksheet_id = Some(wid);
-            }
-        }
         TurnKind::Chat => {
             // The worksheet asked for, which must be one of this session's; else the latest.
             worksheet_id = match req.worksheet_id {
@@ -938,6 +924,7 @@ pub async fn create_turn(
         | TurnKind::Ask
         | TurnKind::Revise
         | TurnKind::Comprehension
+        | TurnKind::Tiered
         | TurnKind::Kit => {}
     }
     if turns

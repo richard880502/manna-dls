@@ -87,7 +87,6 @@ pub(super) struct Run {
     /// (code sent to the model, objective)
     pub(super) objectives: Vec<(String, Objective)>,
     pub(super) candidates: Vec<Candidate>,
-    pub(super) hard_share: Option<f64>,
     /// The word list, for the levels of the task words (SIOP V2).
     pub(super) lexicon: Option<Arc<vocabulary::Lexicon>>,
     /// Annotations of the material the teacher marked 「提供給 AI」, as prompt text ("" if none).
@@ -145,7 +144,7 @@ impl Run {
             .map(|(i, o)| (format!("O{}", i + 1), o.clone()))
             .collect();
         let lexicon = crate::vocabulary::active(state).await?;
-        let (candidates, hard_share) = key_word_candidates(
+        let (candidates, _) = key_word_candidates(
             &paragraphs,
             lexicon.as_deref(),
             &input.worksheet.brief.vocabulary,
@@ -211,7 +210,6 @@ impl Run {
             paragraphs,
             objectives,
             candidates,
-            hard_share,
             lexicon,
             hold,
         })

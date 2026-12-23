@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import type { WsAudience, WsBlock, WsLevel } from "../../../api/types";
 import { interactionFor } from "../../../lib/blockRating";
-import { projectSheet } from "../../../lib/worksheet";
+import { firstShownLevel, projectSheet } from "../../../lib/worksheet";
 import { templateTitle } from "../../../lib/templates";
 import { ErrorText } from "../../common";
 import { AdaptBanner, useComposeAdaptation } from "../AdaptBanner";
@@ -63,7 +63,7 @@ export function WorksheetWorkspace({
   }, [refreshWs]);
   const adaptation = useComposeAdaptation(ws.state?.id ?? null, onAdaptProgress);
   const levels = state?.content.levels ?? [];
-  const level: WsLevel = levelPick && levels.includes(levelPick) ? levelPick : (levels[0] ?? "standard");
+  const level: WsLevel = levelPick && levels.includes(levelPick) ? levelPick : firstShownLevel(levels);
 
   const jobs = state?.jobs;
   const fallback = chat.interactionId;

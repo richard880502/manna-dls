@@ -50,6 +50,8 @@ pub const GLOSSARY: &str = "Glossary";
 pub(super) mod label {
     pub const HINT: &str = "Hint: ";
     pub const FRAME: &str = "Sentence frame: ";
+    pub const START: &str = "Start: ";
+    pub const SHARE: &str = "Share: ";
     pub const ANSWER: &str = "Answer: ";
     pub const SCORING: &str = "Scoring: ";
     pub const EVIDENCE: &str = "Evidence: ";

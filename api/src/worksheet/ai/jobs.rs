@@ -29,6 +29,7 @@ pub enum JobStep {
     Template,
     Bloom,
     BloomCheck,
+    Versions,
 }
 
 impl JobStep {
@@ -41,6 +42,7 @@ impl JobStep {
             Self::Template => "template",
             Self::Bloom => "bloom",
             Self::BloomCheck => "bloom_check",
+            Self::Versions => "differentiate",
         }
     }
 
@@ -53,6 +55,7 @@ impl JobStep {
             "template" => Some(Self::Template),
             "bloom" => Some(Self::Bloom),
             "bloom_check" => Some(Self::BloomCheck),
+            "differentiate" => Some(Self::Versions),
             _ => None,
         }
     }
@@ -651,12 +654,13 @@ mod job_step_tests {
             JobStep::Template,
             JobStep::Bloom,
             JobStep::BloomCheck,
+            JobStep::Versions,
         ];
         let values = steps.map(|step| {
             assert_eq!(JobStep::parse(step.as_str()), Some(step));
             format!("'{}'", step.as_str())
         });
-        let migration = include_str!("../../../migrations/0014_bloom.sql");
+        let migration = include_str!("../../../migrations/0120_differentiate.sql");
         assert!(migration.contains(&format!("CHECK (step IN ({}))", values.join(", "))));
         assert_eq!(JobStep::parse("unknown"), None);
     }

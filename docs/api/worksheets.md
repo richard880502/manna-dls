@@ -123,7 +123,7 @@ interface WsItem {
 - `Scaffold.review?: string[]`：Manna 寫的分步指示裡，用到這一區題目沒有的細節的那幾步。編輯器在每一步下面顯示「請老師確認：這一步用到的細節，這一區的題目裡沒有。」；不印出、不匯出。教師改過這一步，提示消失，存檔時伺服器也移除對應的項目（只保留還在步驟裡的項目）。
 - 產生後存檔時（`assemble::settle_review`，在 `save_generated`）：一組步驟拿掉被標記的幾步後還剩兩步以上，就拿掉它們、清空 `review`（#597）；其餘（剩不到兩步）每個有被標記步驟的（啟用）區塊在 `content.notices` 加一行「「{區塊標題}」的步驟用到這一區題目裡沒有的細節，請確認：「{第一個被標記的步驟}」等 N 步。」（超過一步才有「等 N 步」）；用量紀錄 `worksheet_generated` 多記 `steps_flagged`（留給教師確認的步數）。
 - 勾了某種作答方式，但產生的學習單（啟用的區塊）沒有一題是這種作答方式（`assemble::note_missing_formats`，#597）：`content.notices` 加一行「勾了「圖像組織」，這次的學習單沒有這種題型。可以在對話請 Manna 加一題，或自己把一題改成這種作答方式。」；用量紀錄多記 `missing_formats`（幾種）。
-- 提示詞（`0111_steps_match_questions.sql`）：`worksheet_bloom_level`、`worksheet_tiered_level`、`worksheet_scaffolds` 與 `worksheet_block_revise` 都多一段，說明分步指示與提示只做題目問的事、只用題目裡有的細節。
+- 提示詞（`0111_steps_match_questions.sql`）：`worksheet_bloom_level`、`worksheet_scaffolds` 與 `worksheet_block_revise` 都多一段，說明分步指示與提示只做題目問的事、只用題目裡有的細節。
 
 ```ts
 interface WsScaffold {
@@ -255,7 +255,7 @@ interface WsSheet {
 - **從課例**（`POST /api/worksheets { lesson_id }`）：伺服器讀最新的 SOP 版本，把教材（`source.kind = "lesson_sop"`，是當時的快照）、目標（`content.objectives`）、任務／暖身／Exit ticket（`brief`）帶進來，並依課例內容給 `suggested`：有教材→「閱讀文本」；SOP 任務的資訊處理功能依規格 §8 對應到學生任務（發現→理解內容、整理→整理／分析資料、分析→推論／預測、比較→比較／分類、創造→寫作）；有暖身→「加入暖身活動」；有目標→「顯示學習目標」；任務裡寫了語言鷹架→「提供句型框架」「提供引導問題」。全部只是建議：`settings` 以它起始，教師可以全部取消。課例不需要先完成任何一步。
 - **沒給標題的貼上教材**（`materials::store::title_from_text`）：用第一個非空白行，先拿掉註腳記號（黏在小寫字尾的 1–3 位數字，例如 theory1、上標數字、[3]）。80 字以內整行當標題；更長時用第一句（80 字以內）；再長才在 60 字內的字界截斷加「…」。以前一律截在 60 字，註腳數字也留著（issue #289）。
 - **直接使用**：貼上教材即可。`suggested` 只由教材判斷（素材類型：一般文字→「閱讀文本」，數字很多→再加「資料／數據」；其餘給常用的起始值）。學習單預設獨立（`lesson = null`），不會建立課例；之後可用 `link` 或 `save-as-lesson`。
-- **四個區塊完全不選也能產生**：每個空的區塊由系統決定（素材類型依教材；學生任務與作答方式由模型依教材設計後回報；產生設定預設「加入暖身活動、顯示學習目標、提供字詞表、提供句型框架」；版本預設一般版，班級特性提到程度落差或教材詞彙偏難時加基礎版）。實際用的設定寫在 `content.chosen`，`chosen.auto` 列出哪些是系統決定的。
+- **四個區塊完全不選也能產生**：每個空的區塊由系統決定（素材類型依教材；學生任務與作答方式由模型依教材設計後回報；產生設定預設「加入暖身活動、顯示學習目標、提供字詞表、提供句型框架」；版本一律是一般版）。實際用的設定寫在 `content.chosen`，`chosen.auto` 列出哪些是系統決定的。
 
 ## 產生流程
 
@@ -715,7 +715,7 @@ prompt key：`worksheet_template_outline`、`worksheet_template_details`、`work
 
 以下為**新增**；既有端點只多了選填欄位與回應欄位，舊的學習單照常讀寫。Migration `0014_bloom.sql`。
 
-學習單產生器多了兩種產出：**閱讀理解題**（`comprehension`）與**分層練習**（`tiered`）。兩者都依 Bloom 認知層次出題：每個層次一次模型呼叫，再由另一次呼叫獨立判斷每一題的層次。原本的完整學習單（`worksheet`）流程不變，只是 `tasks` 步驟的每一題也標上 Bloom 層次。
+學習單產生器多了兩種產出：**閱讀理解題**（`comprehension`）與**差異化學習單**（`tiered`）。兩者都依 Bloom 認知層次出題：每個層次一次模型呼叫，再由另一次呼叫獨立判斷每一題的層次。原本的完整學習單（`worksheet`）流程不變，只是 `tasks` 步驟的每一題也標上 Bloom 層次。
 
 ## Bloom（固定六個；伺服器只接受這些 id）
 
@@ -811,7 +811,7 @@ interface WsSheetBlock { /* …既有欄位… */
 
 **每個層次一次呼叫**（`worksheet_bloom_level`，鷹架 `SC-WS-BLOOM`），依 Bloom 順序一個接一個（同時跑時，「理解」會重問「記憶」剛出過的題目），`WsJob.phase` 例如「正在出『分析』層次的題目」。`max_tokens` = 400 + 300 × 題數（1500–6000）。
 
-- 輸入：用途（閱讀理解題；差異化學習單用自己的 prompt，見「差異化學習單」，兩者的請求因此不同，閘道不會拿快取的題目回應）、層次的定義、英文題幹、可用的作答方式、題數、學校類型、班級特性、學習目標、教師的要求、加了段落代號（`[P1]`…）的教材、較低層次已經出好的題目（不要重複），以及教師註記（有勾「提供給 AI」時）。
+- 輸入：用途（閱讀理解題）、層次的定義、英文題幹、可用的作答方式、題數、學校類型、班級特性、學習目標、教師的要求、加了段落代號（`[P1]`…）的教材、較低層次已經出好的題目（不要重複），以及教師註記（有勾「提供給 AI」時）。
 - 輸出 schema（第 1 版；第 2 版把 `instructions` 換成 `steps` 與 `example`，見「差異化學習單」一節的 R5）（欄位照撰寫順序，每個字串與陣列都有上限）：`{ instructions ≤200, items: [正好 n 題] { answer_format: 該層次可用的作答方式（enum）, prompt ≤500, options ≤6×150, answer ≤400, evidence ≤300, paragraph_ids: ["P1"…]（enum，≤3）, hint ≤150 } }`。`paragraph_ids` 由伺服器換成教材的段落 id，聯集成區塊的 `paragraph_ids`。
 - **檢查**（和照版型產生的 `evaluate_section` 同一套）：作答方式只能是這個層次可用的；選擇題至少 2 個不重複選項、答案必須是其中之一（只寫字母時換成該選項）；配對題至少 2 個選項；填空題要有 `___`；題幹不可含答案；音節題依字典修正；是非題沒給選項時補 True／False；超過題數由程式只留前面幾題。**記憶、理解**層次每一題都要有逐字依據：不是逐字的依據改成其中最長、至少 5 個字的逐字片段；找不到就算這一題沒通過。其他層次不需要依據，不是逐字的直接清空。
 - 沒通過 → **修復一次**（temperature +0.4，附上沒通過的項目）；還是沒通過的題目拿掉；一題都沒有時，這個層次的區塊留空並在 `message` 說明。
@@ -829,27 +829,11 @@ interface WsSheetBlock { /* …既有欄位… */
 - 題目：`origin = "ai"`，`bloom` = 層次（被改標的是判斷的層次），`hint` 照模型輸出，`levels` = 學習單的版本（`settings.levels`，沒有時是一般版）。
 - 一個新的學習單版本（`cause = "generate"`）。
 - `content.chosen`：`settings` 是實際用的（`levels`、`bloom` = 實際產生的層次、`question_count` = 總題數），`item_budget` = 總題數，`reasons` 第一條是「Bloom：記憶 2、理解 2、應用 1、分析 1、評鑑 1、創造 1」，再說明題數與版本怎麼決定。
-- **產生設定**：閱讀理解題沒有暖身、Word bank（字詞表鷹架）和句型框架，設定頁也不顯示「產生設定」；學習單的 `settings.generation` 裡若有「加入暖身活動」「提供字詞表」「提供句型框架」（建立學習單時的預設，或先前選完整學習單時勾的），產生時不理會，`content.chosen.settings.generation` 也不列（`Output::unused_generation`），只留「顯示學習目標」等有作用的。學習單的 `settings` 原樣保留，改回完整學習單時照舊。設定頁選「閱讀理解題」時說明這一點，需要 Word bank 請改做差異化學習單（各版本附轉折詞）或完整學習單。
+- **產生設定**：閱讀理解題沒有暖身、Word bank（字詞表鷹架）和句型框架，設定頁也不顯示「產生設定」；學習單的 `settings.generation` 裡若有「加入暖身活動」「提供字詞表」「提供句型框架」（建立學習單時的預設，或先前選完整學習單時勾的），產生時不理會，`content.chosen.settings.generation` 也不列（`Output::unused_generation`），只留「顯示學習目標」等有作用的。學習單的 `settings` 原樣保留，改回完整學習單時照舊。設定頁選「閱讀理解題」時說明這一點，需要 Word bank 請改做完整學習單。
 
-## 產生：分層練習（`output = "tiered"`）
+## 產生：`output = "tiered"`
 
-> **已由「差異化學習單」取代**（見下一個大節）：三個版本題目相同、只差在支持。以下是改版前的規則，改版前存下的學習單照這個規則顯示與匯出。
-
-和閱讀理解題相同，差別：
-
-- 版本一律是基礎版、一般版、進階版（不論 `settings.levels`）；預設 12 題。
-- 每一題的 `levels` 依它的 Bloom 層次（被改標的題目依判斷的層次）：
-
-  | Bloom | 出現在 |
-  |---|---|
-  | 記憶 | 基礎版 |
-  | 理解、應用 | 三個版本（核心） |
-  | 分析 | 一般版、進階版 |
-  | 評鑑、創造 | 進階版 |
-
-- 每一題都請模型給 `hint`，印在學習單最低的版本（有基礎版就只印在基礎版；只有一般版時印在一般版，不會寫了卻哪一版都不印）。
-- `content.chosen.reasons` 另加「基礎版：記憶＋理解＋應用（附提示）；一般版：理解到分析；進階版：理解、應用、分析到創造」。
-- 投影時，依 Bloom 層次產生的區塊在某個版本裡沒有任何題目，就不出現在那個版本（區塊字母依序遞補）。
+見下一個大節「差異化學習單」：先照閱讀理解題出題（一般版），同一次再做基礎版與進階版。
 
 ## 原本的完整學習單（`output = "worksheet"`）
 
@@ -895,109 +879,92 @@ interface WsSheetBlock { /* …既有欄位… */
 
 ## 試用真模型
 
-prompt key：`worksheet_bloom_level`、`worksheet_bloom_check`、`worksheet_tasks`（第 2 版）。程式進入點：`worksheet::ai::start_generation`（`settings.output` 是 `comprehension`／`tiered` 時走 `worksheet::ai::levels`）；題數分配、版本對應、不符的定義與 JSON schema 在 `worksheet::bloom`，檢查在 `worksheet::checks::evaluate_bloom_level`／`evaluate_bloom_check`。
+prompt key：`worksheet_bloom_level`、`worksheet_bloom_check`、`worksheet_tasks`（第 2 版）。程式進入點：`worksheet::ai::start_generation`（`settings.output` 是 `comprehension`／`tiered` 時走 `worksheet::ai::levels`；`tiered` 之後接 `worksheet::ai::differentiate`）；題數分配、版本對應、不符的定義與 JSON schema 在 `worksheet::bloom`，檢查在 `worksheet::checks::evaluate_bloom_level`／`evaluate_bloom_check`。
 
 ## 備課對話（`0015_prep_bloom.sql`）
 
 備課對話用上面的引擎做學習單，細節併入「Phase 2.6：備課對話」：
 
-- 新的輪次 `comprehension`、`tiered`（`settings.output` 為該值的學習單，不用對話的版型）與 `kit`（教學套件：活動規劃＋差異化學習單，兩者都結束才不是 `running`；任何一個失敗是 `failed`，成功的部分保留）。
+- 新的輪次 `comprehension`（`settings.output = "comprehension"` 的學習單，不用對話的版型）與 `kit`（教學套件：活動規劃＋差異化學習單，兩者都結束才不是 `running`；任何一個失敗是 `failed`，成功的部分保留）。
 - 對話的出題選項 `options: { bloom?, question_count?, bloom_counts?, answer_formats?, objective? }`（建立與 PATCH 都可以給，用本節的驗證規則），和對話的「教師的要求」一起帶進對話做的每一份學習單（`settings` 的同名欄位與 `request`）；`objective` 也送進活動規劃。
 - `prep_activity` 第 2 版：每一步多了 `bloom`（≤3，enum，依 Bloom 順序），prompt 多了 `{{teacher_objective}}`、`{{teacher_request}}`。
-- 「接下來可以」只建議 `tiered`。建立該輪可帶同一備課的 `worksheet_id`，以已完成的一般版題目為設計參考。
+- 「接下來可以」沒有建議（`next = []`）：差異化學習單改在做好的學習單上做；舊的 `tiered` 輪次照舊打開。
 - 教學套件下載：`GET /api/prep-sessions/:id/turns/:turn_id/kit?format=docx`，一份 DOCX：教學流程、每個版本的學生版、教師版（答案與 Bloom 標記）。
 - 對話（`chat`）適用最新一份任何種類的學習單；改過的題目保留原本的版本（改版前的分層練習不會變成三個版本都有）。
 - 資料：`prep_sessions.options`（JSONB，預設 `{}`）；`prep_turns.kind` 多三個值；`prompt_versions` 新增 `prep_activity` 第 2 版（第 1 版保留）。
 
 ---
 
-# 差異化學習單（原名分層練習）與分步作答指示
+# 差異化學習單
 
-依 `docs/SIOP_DESIGN_RULES.md` 第三節（T0–T9）與 R5 重新設計 `output = "tiered"`；`閱讀理解題` 的作答指示改成分步驟。Migration `0025_siop_differentiated.sql`。以下取代「Phase 2.7」中「產生：分層練習」一節；改版前存下的學習單照舊顯示與匯出（見最後「舊資料」）。
+依 `docs/SIOP_DESIGN_RULES.md` 第三節。老師做好的學習單就是**一般版**，內容不動；「差異化學習單」這個動作只做**基礎版**與**進階版**，題數、順序、作答方式都相同（選擇題仍是選擇題）。Migration `0120_differentiate.sql`。
 
-## 名稱
+新的產生一律只做一般版：`settings.levels` 仍收得下，但不再決定任何事（班級特性提到程度落差也不再多做基礎版）。已經有多個版本的學習單照舊，重新產生其中一區沿用 `content.levels`。
 
-- 介面名稱「分層練習」改為**差異化學習單**，頁面標題讀作「來做一份 差異化學習單」；網址 `/create/tiered`、`output = "tiered"`、輪次 `kind = "tiered"` 都不變。
-- 副標：「同一篇文章做成基礎／一般／進階三個版本。三個版本目標相同，差在提示與支持的多寡。」
-- 按鈕名稱（「教師的要求」不算的那些，見 Phase 2.6）同時接受「差異化學習單」與舊名「分層練習」。伺服器的按鈕名稱（`turn.request`）是「差異化學習單」。
-- 教學套件與錯誤訊息中的「分層學習單」改為「差異化學習單」（例如「教學套件的差異化學習單沒有完成：…」）。
+## `POST /api/worksheets/:id/differentiate`
 
-## 三個版本怎麼不同（T1–T6）
+沒有 body，202 回 `WorksheetState`。
 
-- 三個版本（基礎版／一般版／進階版）用**同一組學習目標**（`content.objectives`，三版頂端都印；差異化學習單產生後 `show_objectives = true`）、**同一組題目**、**同樣的 Bloom 分布**。每一題 `levels` 都是三個版本。
-- 差別只在每一題下方的**支持**與**預期的作答**，存在題目的 `tiers`（每個版本一份）。
-- 預設 **6 題**（每個層次 1 題；以前的 12 題是分散到三個版本，現在每題三版都有）。`question_count`、`bloom_counts` 規則不變。
-- 只用**開放式作答方式**：簡答題、段落寫作、表格整理、圖像組織（各層次適合的開放式作答方式 ∩ 教師勾的；交集是空的就用該層次適合的開放式全部）。教師勾的選擇題、是非題、配對題、填空題不用在差異化學習單。
+| 情況 | 回應 |
+|---|---|
+| 不是自己的學習單 | 404 |
+| 有工作正在跑，或還沒產生過 | 409（沒產生過：「先把一般版做好，再做差異化學習單。」） |
+| 一般版沒有任何題目 | 409「這份學習單還沒有題目。請先在任一區塊按「加一題」寫好題目，再做差異化學習單。」 |
+| 沒有教材 | 400（和產生相同的訊息） |
+
+- 工作步驟與進度的 key 是 `differentiate`，標籤「寫基礎版和進階版」，分批時有「第幾批／共幾批」。
+- 完成後存成新版本（`source.cause = "differentiate"`，版本紀錄顯示「差異化學習單」），舊版本都在；送一則「學習單做好了」通知，記 `worksheet_differentiated`。不做圖片、不改 `settings`。可以再按一次重做。
+- 模型呼叫全部失敗：工作是 `error`，不存版本。一部分失敗或檢查沒過：照樣存，沒做好的部分退回（題目與選項用一般版的、分享用通用句型），`content.notices` 各寫一行（例如「第 3 題的基礎版用字沒有做好，先照一般版。」）。
+
+整份學習單沒有任何題目時（這個改版前由初稿檢核轉入的，題目都在作答指示裡），做兩版前先從老師寫的區塊讀出題目，讀法和轉入時一樣（見 docs/api/prep.md「初稿檢核：留在學習單旁邊」）；讀出的題目存進新版本，一般版之後照題目排印。有任何一題的學習單不會動。
+
+## 三版差在哪裡
+
+| | 基礎版 | 一般版（老師的版本） | 進階版 |
+|---|---|---|---|
+| 題目用字 | 短句、常用字，難字附中文 | 照原本的 | 較學術的用字 |
+| 怎麼開始 | 2–3 個引導小問題 | 沒有提示時建議一個（只在編輯器） | 不提供 |
+| 怎麼分享 | 簡單句型 | 沒有句型時建議一個（只在編輯器） | 較複雜的句型 |
+
+三版問同一件事，不降低思考層次；開始與分享不透露答案；AI 不加克漏字與字庫（原有的填空題保留）。分享句型的開場與感謝詞由程式加上，同一版裡不重複。語言目標指定的字詞（引號裡的字，或 because、so、as a result 等連接詞）列在基礎版與進階版的字詞表。兩版的區塊步驟只寫操作（讀題、作答、和誰分享）。
+
+## 資料
 
 ```ts
-type WsSupportKind = "cloze" | "word_bank" | "sentence_frame" | "sentence_starter" | "none";
-
+interface WorksheetContent { /* … */ differentiated_from?: number }   // 做兩版時一般版的版本號
 interface WsItem {
   /* …既有欄位… */
-  tiers: WsItemTier[];   // 差異化學習單：每個版本一份，依版本順序；其他題目 []（舊資料沒有這個鍵＝[]）
+  suggested_start?: string;   // 一般版沒有提示時的建議；只在編輯器，不印
+  suggested_share?: string;   // 一般版沒有句型時的建議；只在編輯器，不印
+  tiers: WsItemTier[];        // 差異化後：基礎版與進階版各一份
 }
 interface WsItemTier {
   level: WsLevel;
-  support_kind: WsSupportKind;
-  model_sentence: string;   // 克漏字與句型框架挖空前的完整範句（T4）；只在編輯器與資料裡，不印
-  support: string[];        // 題目下方印的支持，一行一項；空格是 ___
-  word_bank: string[];      // 字庫（克漏字與句型框架：從範句挖掉的字詞）
-  answer: string;           // 這個版本預期的答案；只在教師版
-  scoring: string;          // 這個版本的評分說明（中文）；只在教師版
+  prompt?: string;            // 這個版本的題目；沒有就用題目本身的
+  options?: string[];         // 只有選擇題：數量、順序相同
+  start?: string[];           // 怎麼開始（基礎版）
+  share?: string;             // 怎麼分享
+  answer: string;             // 只在教師版
+  /* 改版前的三版學習單另有 support_kind、model_sentence、support、word_bank、scoring */
 }
+interface WsSheetItem { /* … */ start?: string[]; share?: string }
 ```
 
-- **支持形式**由多到少（T3）：`cloze` 預填大部分字詞的克漏字 → `word_bank` 字庫 → `sentence_frame` 句型框架 → `sentence_starter` 句首 → `none` 不給支持。各版本可用：
+投影（預覽、DOCX、PDF）每一版每一題：
 
-  | 版本 | 可用的形式 |
-  |---|---|
-  | 基礎版 | cloze、word_bank、sentence_frame |
-  | 一般版 | word_bank、sentence_frame、sentence_starter |
-  | 進階版 | sentence_starter、none |
+1. 有這一版的 tier：題目與選項用 tier 的（沒有就用題目本身的），印 tier 的開始與分享；舊的支持照舊印。
+2. 沒有 tier 而 `differentiated_from` 有值（例如之後才加的題目）：每一版都印題目自己的提示與句型。
+3. 其他：照原本的規則。
 
-  同一題由基礎版到進階版**嚴格遞減**。
-- 支持不可以**指出答案位置**（「Look at paragraph 2.」「Read the second paragraph again.」「The answer is in line 3.」、`[P2]`、「第 2 段」），也不可以把題目改簡單（題目三版共用，只寫一次）。一般版與進階版的支持不可以寫出完整答案。
-- **句型框架**（T4）：先寫範句（`model_sentence`），再把目標字詞換成 `___`，挖掉的字詞是 `word_bank`；程度越低句構越簡單。克漏字同樣從範句挖空。
-- **句首不印字庫**（T3：字庫比句首的支持多）：`support_kind = sentence_starter` 時投影的 `support.word_bank` 一律是 `[]`；版本裡的 `word_bank` 留著（換回別的形式時用得到）。
-- **編輯器換支持形式**：由這個版本的 `model_sentence` 與 `word_bank` 依固定規則做出新的支持（`web/src/lib/worksheet/support.ts` 的 `buildSupport`，同樣的輸入一定得到同樣的結果），寫進 `support`／`word_bank` 後照常自動儲存，所以預覽、列印與匯出印的都是存下來的這幾行；教師之後仍可以手改。預填克漏字＝範句挖掉字庫裡的字（字庫沒有範句裡的字時挖掉最長的 1–3 個實詞，加進字庫）；字庫＝只印字庫（沒有字庫時取範句的實詞）加作答線；句型框架＝範句保留代名詞、助動詞、連接詞、疑問詞、介系詞、think／feel 等框架字，其餘每一段換成一個 `___`（沒有字庫時挖掉的字詞成為字庫）；句首＝範句開頭幾個字加「…」。版本沒有範句（克漏字、句型框架、句首）或字庫與範句都沒有（字庫）時，形式照換、原本的支持不動，編輯器說明原因；教師可以在編輯器寫範句後按「依範句重做」。同一次編輯中換回先前用過的形式，會放回那個形式原本的那幾行。
-- **答案**（T6）：每個版本各有 `answer` 與 `scoring`。基礎版可接受片語；一般版與進階版要 1–2 個完整句。題目本身的 `answer` 是進階版的答案（給 Bloom 判斷與舊的流程用）。
-- **轉折詞**（T5）：每個層次的區塊依語言功能給轉折詞，基礎版最基本的幾個，一般版再加，進階版再加較正式的（例如 first, next, then → previously, subsequently）。印成各版本自己的字詞表鷹架（`kind = "字詞表"`，`levels` 只有那個版本），內容「Linking words for giving reasons: because, so, since」。
-- **改寫文本**（T8）：任何版本印出「調整文本」（Simplified text）鷹架時，同一區的原文段落也一起印（投影的 `original_text`，先印原文，再印簡化文本當輔助）。這條規則對所有學習單都適用；差異化學習單的產生本身不寫改寫文本。
+標籤是「Start: 」（各行用一個空格接起來）與「Share: 」；一般版仍是「Hint: 」「Sentence frame: 」。題目下方依序是選項、Start、舊的支持、Share、作答空間。老師可以修改三版的每個部分。對話修改換掉題幹的題目不再有 `tiers`。
 
-## 產生（`worksheet_tiered_level`）
+改版前的三版學習單再按一次：舊的一般版 tier 保留，基礎版與進階版換新的。
 
-流程與閱讀理解題相同（每個層次一次呼叫，依 Bloom 順序一個接一個，再一次判斷層次），差別：
+## 模型呼叫（`worksheet_differentiate`）
 
-- prompt key `worksheet_tiered_level`（第 1 版），鷹架 `SC-WS-TIERED`，`WsJob.phase` 例如「正在出『分析』層次的題目與三個版本的支持」。`max_tokens` = 800 + 900 × 題數（2500–8000）。
-- 輸入多了學習單的學習目標（`content.objectives` 的中英文，`{{objectives}}`）。
-- 輸出 schema（欄位照撰寫順序，字串與陣列都有上限）：
-
-  ```
-  { items: [正好 n 題] {
-      answer_format（enum，開放式）, prompt ≤500, evidence ≤300, paragraph_ids（enum，≤3）,
-      advanced: Version, standard: Version, basic: Version },   // 先寫進階版的完整答案
-    steps: [2–5 × ≤150], example ≤300,
-    linking_words: { function ≤80, basic ≤4×30, standard_more ≤4×30, advanced_more ≤4×30 } }
-  Version = { support_kind（該版本可用的 enum）, model_sentence ≤300, support ≤4×200,
-              word_bank ≤10×40, answer ≤400, scoring_zh ≤150 }
-  ```
-
-- **檢查**（`worksheet::checks::evaluate_tiered_level`）：題目本身照閱讀理解題的檢查（作答方式、題幹不含答案〔用進階版的答案比〕、記憶與理解的逐字依據…）；再檢查三個版本：
-  - 形式是該版本可用的，而且由基礎版到進階版嚴格遞減 → 否則拿掉這一題。
-  - 指出答案位置的那一行支持拿掉（並要求修復）。
-  - 克漏字／句型框架要有 `___`、範句與字庫；字庫裡不在範句的字詞拿掉；句首要有一行；`none` 的支持清空 → 不合格的拿掉這一題。
-  - 每個版本要有答案；一般版與進階版的答案不是完整句（簡答題、段落寫作）或沒有評分說明 → 要求修復，題目保留。
-  - 一般版、進階版的支持寫出了完整答案 → 拿掉這一題。
-  - 步驟少於 2 個 → 要求修復，之後仍不夠時由程式寫步驟；寫出答案的步驟或範例拿掉。轉折詞依版本累加，基礎版沒有時要求修復。
-  - 沒通過 → 修復一次；還是沒通過的題目拿掉（缺一個版本就不是差異化的題目）。
-- **判斷層次**：每一題只判斷一次（三版題目相同，Bloom 分布也相同）；重出用同一個 `worksheet_tiered_level` 呼叫。
-- **延續目前版本**（#538）：從一份依 Bloom 層次產生的學習單做差異化學習單時（`tiered` 輪次帶 `worksheet_id`，見 [prep.md](prep.md)），伺服器把那份學習單最新版本每一個使用中、有題目的區塊存進新學習單的 `brief.based_on`：`{ worksheet_id, version_no, blocks: [{ bloom, title, instructions, questions: [{ answer_format, prompt }] }] }`（最多 60 區、每區 30 題；只由伺服器設定，「帶入的內容」不列它）。
-  - 每個層次的 `worksheet_tiered_level` 呼叫，`teacher_request` 後面接上同一層次的那一區（同層次有兩區時用第一區）：「這一個層次延續第 N 版的「標題」那一區：題目照下面的原題寫，問法、順序和題數都照原本的；選擇題、是非題、配對題、填空題改寫成問同一件事的開放題。不要另外出新的題目。」、作答指示與編號的原題（附作答方式）。單一區塊重新產生也一樣。
-  - `bloom_counts` = 各層次那一區的題數，所以只做那些層次；不在允許範圍（每層 0–12、合計 3–30）時用備課的選項。
-  - 模型沒寫作答指示時，區塊沿用那一區的作答指示；那段指示提到新題目沒有的作答方式（例如「circle the best answer」而新題目都是簡答題，判斷同步驟的題型字詞）時不沿用，改用層次的固定介紹。
-- **組裝**：每個層次一個區塊；題目 `levels` = 三個版本、`tiers` = 三個版本、`hint = ""`；區塊 `instructions` 是模型寫的，沒寫時是延續的那一區的作答指示（見上）或層次的固定介紹（`Bloom::intro`，#533），作答步驟是程序鷹架（`steps`，三個版本都印，`auto = false`；模型沒給時程式寫，`auto = true`）；範例是「作答示例」鷹架（基礎版、一般版）；轉折詞見上。`content.chosen.reasons` 加分層說明：「差異化學習單：三個版本的學習目標、題目與 Bloom 分布相同，只差在支持的多寡。…」。
-- 單一區塊重新產生照舊（重跑 `worksheet_tiered_level`）。
-- **用對話修改學習單**：新加的題目出現在三個版本；改過的題目只有在題目文字沒變時保留各版本的支持，題目變了就沒有 `tiers`（三版印同樣的題目、沒有支持），可以重新產生那一區。
+- 只送一般版：教材、學習目標、班級特性、教師的要求、這幾題的區塊（標題、作答指示、步驟）與題目（含一般版的提示與句型）。每次最多 5 題、盡量整區一起，依序呼叫；`max_tokens` = 600 + 700 × 題數（1500–6000）。鷹架 `SC-WS-DIFFERENTIATE`。
+- 檢查（`worksheet::checks::evaluate_differentiate`）：每一題都有兩版；改寫保留人名、數字與空格、是英文（老師用中文寫的題目與選項要照樣是中文，翻譯題才不會寫出答案）；選項數相同；引導問題 2–3 個、不含空格、不寫答案位置與答案；分享句型有空格。沒過修復一次，仍不過的部分各自退回。
+- `output = "tiered"`（教學套件的學習單）：`bloom`、`bloom_check` 之後接 `differentiate`，同一次做完；一般版先存一版，兩版另存一版，通知只送一次。
 
 ## 學生版只印 A／B／C（T0、T9）
 
@@ -1035,22 +1002,12 @@ interface WsSheetBlock { /* …既有欄位… */
 
 ## 舊資料
 
-- 不需要資料 migration。改版前存的分層練習：題目沒有 `tiers`（讀成 `[]`），照舊依 `levels` 分到各版本、基礎版印 `hint`；學生版一樣只印 A／B／C；教學套件照舊印合併的教師版。
+- 改版前存的分層練習與三版差異化學習單照舊顯示、編輯與匯出（`support_kind`、`word_bank`、`scoring` 的支持）；教師版的分層說明也照舊印「只差在支持的多寡」，不印新的說明。
 - 改版前存的閱讀理解題：區塊照舊印一句 `instructions`。
 
 ## 測試用假模型
 
-`worksheet_tiered_level`：題目同閱讀理解題的假模型；三個版本依序輪流用（基礎版、一般版、進階版）＝（句型框架、句首、不給）、（克漏字、字庫、句首）、（字庫、句型框架、不給）；三個步驟、一個範例、轉折詞（記憶層次沒有）。`worksheet_bloom_level` 的假模型改成第 2 版的形狀（`steps`、`example`）。
-
-| 標記（寫在教材裡） | 效果 |
-|---|---|
-| `FAKE_TIER_LOCATION` | 每一次呼叫：第一題的基礎版支持多一行「Look at paragraph 1 again.」→ 要求修復，那一行被拿掉 |
-| `FAKE_TIER_FLAT` | 第 1 次：第一題的一般版和基礎版一樣多支持 → 修復呼叫改正 |
-| `FAKE_BLOCK` | 只用表外的作答方式 → 區塊留空並附說明 |
-
-## 試用真模型
-
-prompt key：`worksheet_tiered_level`（第 1 版）、`worksheet_bloom_level`（第 2 版）、`worksheet_bloom_check`（第 1 版，不變）。程式：`worksheet::tiered`（形式、代號、schema）、`worksheet::checks::evaluate_tiered_level`、`worksheet::assemble::project`（三個版本的投影）。
+`worksheet_differentiate`：兩版的題目是原題加一句開頭（人名、數字、空格不變），選項同樣加一個字；兩個引導問題、各版一段分享中段、一般版的建議、每區三個步驟。`FAKE_DIFF_BAD`：每一次呼叫第一題的基礎版題目是中文、只有一個選項與一個引導問題、分享沒有空格。`FAKE_BLOCK`：不回任何題目。
 
 ---
 
@@ -1144,7 +1101,6 @@ interface WsOrganizer {
 |---|---|---|
 | `worksheet_tasks` | 4 | 一律（模型可以選任何作答方式） |
 | `worksheet_bloom_level` | 3 | 這個層次能用的作答方式有圖像組織時 |
-| `worksheet_tiered_level` | 2 | 同上；格子用 `prefill_in` |
 | `worksheet_template_section` | 3 | 版型這一區的作答方式有圖像組織（或沒有指定）時 |
 
 （版本號是「目前最新版 + 1」，上表是 main 上的情形。新版本＝前一版全文＋一段圖像組織的規則。）
@@ -1152,7 +1108,6 @@ interface WsOrganizer {
 ```
 organizer: { type: enum(八種), title: ≤80, center: ≤60,
              sections: [2–6] { label: ≤40, cells: [1–6] { answer: ≤120, prefilled: boolean } } }
-差異化學習單的 cell：{ answer: ≤120, prefill_in: "none" | "basic" | "basic_standard" | "all" }
 ```
 
 伺服器的整理（都不會多花一次修正呼叫，記在 `check_results.repairs`，檢查名 `organizer_wellformed`）：
@@ -1178,7 +1133,7 @@ organizer: { type: enum(八種), title: ≤80, center: ≤60,
 
 ## 測試用假模型
 
-每一題圖像組織依題號輪流用八種類型（`fake_organizer`）：標題依類型、答案取自段落的字、第一格預填（差異化學習單：第一格三版都預填，第二格只有基礎版）。`FAKE_ORG_BAD`：完整學習單與閱讀理解題的圖表類型是 `fishbone`、8 格各 3 個空格、全部預填（伺服器改成順序鏈、6 格各 2 個空格、留一格給學生寫）。
+每一題圖像組織依題號輪流用八種類型（`fake_organizer`）：標題依類型、答案取自段落的字、第一格預填。`FAKE_ORG_BAD`：完整學習單與閱讀理解題的圖表類型是 `fishbone`、8 格各 3 個空格、全部預填（伺服器改成順序鏈、6 格各 2 個空格、留一格給學生寫）。
 
 ## 試用真模型
 
@@ -1580,7 +1535,7 @@ interface WsProposal {
 **伺服器怎麼組回去**（`worksheet::revise::merge`，從存著的區塊出發，只換模型改的地方）：
 
 - `keep: true` 的題目**原封不動**沿用存著的那一題（id、教師改過的字、`levels`、`hint`、`purpose`、`origin` 都不變），不採用模型抄回的文字。
-- 修改的題目保留 id、`levels`、`hint`、`purpose`，換掉作答方式、題幹、選項與 Bloom 層次；參考答案變了才換答案與依據。內容和原本一樣的不算修改。`origin` 改成 `ai`。差異化學習單的題目只有在題幹沒變時保留各版本的支持與答案（`tiers`），題幹變了就沒有 `tiers`。新題目有新 id（`<block>-p<proposal>n<k>`），出現在學習單的所有版本（差異化學習單每一題都在三個版本）。依 Bloom 層次產生的區塊，每一題都用那個層次。
+- 修改的題目保留 id、`levels`、`hint`、`purpose`，換掉作答方式、題幹、選項與 Bloom 層次；參考答案變了才換答案與依據。內容和原本一樣的不算修改。`origin` 改成 `ai`。差異化學習單的題目只有在題幹沒變時保留各版本的支持與答案（`tiers`），題幹變了就沒有 `tiers`。新題目有新 id（`<block>-p<proposal>n<k>`），出現在學習單的所有版本（差異化後的學習單每一題都在三個版本）。依 Bloom 層次產生的區塊，每一題都用那個層次。
 - 模型看不到的欄位（教師備註、`template_section_id`，以及之後加的欄位，例如圖片）全部沿用。
 - **鷹架、字詞表、Glossary 也是這一區的一部分**（Issue：教師說「不要單字表格」三次，Manna 三次回答「這一區沒有單字表格」，因為以前送給模型的只有標題、指示與題目，輸出也沒有放鷹架的欄位）。範圍開放（整區）時模型可以：
   - 鷹架（`worksheet::revise::merge_scaffolds`）：`remove` 刪除；`change` 程序鷹架換 `steps`（空白步驟拿掉，1–12 步）、其他鷹架換 `content`（不可為空），id、種類、`levels`、標題保留，`origin` 改成 `ai`，內容沒變不算修改；`new` 新增，`kind` 只能是句型框架、引導問題、作答示例或清楚的分步指示及完成順序，`levels` 是這份學習單的版本，id 是 `<block>-p<proposal>s<k>`，一次最多新增 5 個。
@@ -1751,7 +1706,7 @@ interface ObjectiveDraft {
 
 ### 學習目標不是題目
 
-- **提示詞**（`0060_objectives_not_items.sql`，各加一版：`worksheet_template_section`、`worksheet_tasks`、`worksheet_warmup`、`worksheet_exit_ticket`、`worksheet_bloom_level`、`worksheet_tiered_level`、`worksheet_block_revise`、`sop_paragraph_tasks`、`sop_warmup`、`sop_exit_ticket`）：學習目標只說明這一課要學生學會什麼，不可以寫成題目、空格、選項或答案（例如把「I can explain how …」挖空，或在前面加「Complete the self-assessment statement:」）；自我評量是學生自己檢查、沒有標準答案（勾 can-do 方框、1–4 分自評、寫出自己現在會做什麼），可以引用目標；照版型時 section 標「自我評量」但作答方式要標準答案（填空、選擇、是非、配對）→ 出新教材內容的題目。Exit ticket 的「檢核目標」是出能看出有沒有達成的題目，不是把目標句挖空。
+- **提示詞**（`0060_objectives_not_items.sql`，各加一版：`worksheet_template_section`、`worksheet_tasks`、`worksheet_warmup`、`worksheet_exit_ticket`、`worksheet_bloom_level`、`worksheet_block_revise`、`sop_paragraph_tasks`、`sop_warmup`、`sop_exit_ticket`）：學習目標只說明這一課要學生學會什麼，不可以寫成題目、空格、選項或答案（例如把「I can explain how …」挖空，或在前面加「Complete the self-assessment statement:」）；自我評量是學生自己檢查、沒有標準答案（勾 can-do 方框、1–4 分自評、寫出自己現在會做什麼），可以引用目標；照版型時 section 標「自我評量」但作答方式要標準答案（填空、選擇、是非、配對）→ 出新教材內容的題目。Exit ticket 的「檢核目標」是出能看出有沒有達成的題目，不是把目標句挖空。
 - **檢查** `not_a_copy_of_objective`（`checks::copied_objective`；照版型、完整學習單的任務與 Exit ticket 的形成性評量、閱讀理解題、差異化學習單、逐區修改、備課對話的修改、逐步設計第 5、7 步）：題目與任一個目標（教師的原文與 `student_facing_en`）有**連續 6 個字**相同（不分大小寫與標點；空格可以對應任一個字，也會用答案填回去再比；中文每 2 個字算 1 個字；整段也逐字在教材裡的不算，那是教材的克漏字），而且這個目標洩漏了答案：相同的那一段包含空格（空格挖掉的是目標裡的字，前面加了「Complete the … statement:」也一樣）、答案只是那個目標裡的幾個字（最多 4 個），或是非題的敘述大部分（三分之二）就是目標 → 修正呼叫一次，說明「第 N 題 照抄了學習目標（…）：學習目標只供理解教學重點，學生在學習單上方已看得到，請換成一題針對課文內容的題目。」；修正後仍是 → 拿掉這一題。沒有答案的題目（自評、反思，答案是空的或「Answers will vary.」）可以引用目標；和目標有共同字詞、但答案不在目標裡的課文題目（例如目標「I can explain why Mrs. Lin kept the umbrella stand.」底下的「Mrs. Lin kept the umbrella stand because ______.」）照常通過。
 - 已經讀好的版型不會自己改（「重試」只用在讀取失敗的版型；版型編輯頁的學生任務只能看、不能改）：要讓版型不再把學習目標讀成「自我評量」，請用同一份範例學習單再建立一個版型（`POST /api/worksheet-templates`，備課對話會用同一份範例最新的版型），或用 `PUT /api/worksheet-templates/:id` 改掉那一區的 `student_tasks`。在那之前，產生時的提示詞與檢查一樣會擋下照抄目標的題目。
 
@@ -2086,7 +2041,7 @@ Phase 1 的確認／修改／停止使用與不可覆寫歷程，以及 Phase 2 
 
 **帶什麼**：最新的課前版本裡、有寫內容的回答（「不知道」與空白不算；只有學習重點、沒有任何回答也不帶），每個學習重點一組，各題附題目。每則回答最多 240 字，合計最多 3600 字。前面附一句說明：這是老師的備課筆記，供設計時參考，不要抄進學生看到的內容。每次產生都讀當下的回答。
 
-**帶到哪些步驟**：一般學習單四步（`worksheet_tasks`、`worksheet_warmup`、`worksheet_scaffolds`、`worksheet_exit_ticket`）、Bloom／差異化各層次（`worksheet_bloom_level`、`worksheet_tiered_level`）、照我的學習單做各區（`worksheet_template_section`）。Bloom 層次檢查（評審）、讀範本、逐區修改與對話修改（`worksheet_block_revise`，含社群的改寫）**不**帶。逐步設計第 2–7 步的 AI（`sop_passage_analysis`、`sop_objectives`、`sop_objective_english`、`sop_paragraph_goals`、`sop_paragraph_tasks`、`sop_scaffolds`、`sop_warmup`、`sop_exit_ticket`、`sop_text_english`）目前也**不帶 CoRe**。
+**帶到哪些步驟**：一般學習單四步（`worksheet_tasks`、`worksheet_warmup`、`worksheet_scaffolds`、`worksheet_exit_ticket`）、Bloom 各層次（`worksheet_bloom_level`）、差異化學習單（`worksheet_differentiate`）、照我的學習單做各區（`worksheet_template_section`）。Bloom 層次檢查（評審）、讀範本、逐區修改與對話修改（`worksheet_block_revise`，含社群的改寫）**不**帶。逐步設計第 2–7 步的 AI（`sop_passage_analysis`、`sop_objectives`、`sop_objective_english`、`sop_paragraph_goals`、`sop_paragraph_tasks`、`sop_scaffolds`、`sop_warmup`、`sop_exit_ticket`、`sop_text_english`）目前也**不帶 CoRe**。
 
 **提示詞**：變數 `{{unit_core}}`（`auto`）：版本裡沒有這個佔位時，附在訊息最後「單元想法（CoRe）：…」，主持人改過的提示詞照樣收得到。
 

@@ -243,44 +243,6 @@ async fn an_unknown_type_and_too_many_boxes_are_cleaned() {
 }
 
 #[tokio::test]
-async fn the_basic_version_gets_more_pre_filled_cells() {
-    let app = test_app!();
-    let t = app.teacher("T-ORG-3", "general").await;
-    let id = made(
-        &app,
-        &t,
-        "",
-        json!({ "output": "tiered", "bloom": ["analyze"], "question_count": 3,
-                "answer_formats": ["圖像組織"] }),
-    )
-    .await;
-    let state = app.generate_and_wait(&t, id).await;
-    let items = all_items(&state);
-    assert!(
-        items.iter().all(|i| i["organizer"].is_object()),
-        "{items:?}"
-    );
-    let given = |s: &Value| {
-        sheet_items(s)
-            .iter()
-            .map(|i| {
-                cells(&i["organizer"])
-                    .iter()
-                    .filter(|c| c["given"] != "")
-                    .count()
-            })
-            .sum::<usize>()
-    };
-    let basic = given(&sheet(&app, &t, id, "basic", "student").await);
-    let standard = given(&sheet(&app, &t, id, "standard", "student").await);
-    let advanced = given(&sheet(&app, &t, id, "advanced", "student").await);
-    assert!(
-        basic > standard && standard >= advanced && advanced >= 1,
-        "{basic} {standard} {advanced}"
-    );
-}
-
-#[tokio::test]
 async fn the_full_worksheet_writes_organizers_and_the_teacher_edits_them() {
     let app = test_app!();
     let t = app.teacher("T-ORG-4", "general").await;
