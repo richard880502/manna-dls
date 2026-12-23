@@ -6,9 +6,9 @@ import { adminLibraryApi, errorMessage } from "../../api/client";
 import type { AdminLibraryTemplate, AdminLibraryTemplateRow } from "../../api/types";
 import { BulkUpload } from "./BulkUpload";
 import { PLATFORM_TEMPLATE_DELETE_NOTE } from "../library/PlatformDeleteDialog";
+import { SAMPLE_CATEGORIES } from "../library/labels";
 import { LibraryList, useAdminList, type ListFilters } from "./LibraryList";
 import {
-  SAMPLE_CATEGORIES,
   TEMPLATE_EXTENSIONS,
   guessTags,
   parseTags,

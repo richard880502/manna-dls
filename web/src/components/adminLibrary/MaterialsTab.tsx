@@ -8,9 +8,9 @@ import { formatBytes } from "../../lib/materials";
 import { ocrBadge, ocrFailed, ocrFailedLine, ocrOpen } from "../../lib/ocr";
 import { BulkUpload } from "./BulkUpload";
 import { PLATFORM_MATERIAL_DELETE_NOTE } from "../library/PlatformDeleteDialog";
+import { REFERENCE_CATEGORIES } from "../library/labels";
 import { LibraryList, useAdminList, type ListFilters } from "./LibraryList";
 import {
-  MATERIAL_CATEGORIES,
   MATERIAL_EXTENSIONS,
   guessMaterialCategory,
   guessTags,
@@ -127,7 +127,7 @@ export function MaterialsTab({ onBusy }: { onBusy?: (busy: boolean) => void }) {
       <BulkUpload
         queue={queue}
         label="知識庫教材"
-        categories={MATERIAL_CATEGORIES}
+        categories={REFERENCE_CATEGORIES}
         categoryRequired
         extensions={MATERIAL_EXTENSIONS}
         hint="文件（.txt、.docx、.pdf）、圖片與影音。標題、類別與標籤會依檔名和資料夾名稱先填好（例如「學測英文/114/…試題」→ 學測英文、114、試題），上傳前都可以改。"
@@ -135,7 +135,7 @@ export function MaterialsTab({ onBusy }: { onBusy?: (busy: boolean) => void }) {
       />
       <LibraryList<AdminLibraryMaterialRow>
         label="知識庫教材"
-        categories={MATERIAL_CATEGORIES}
+        categories={REFERENCE_CATEGORIES}
         allowAuto={false}
         list={list}
         filters={filters}

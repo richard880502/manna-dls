@@ -3,20 +3,7 @@ import { MATERIAL_TITLE_MAX } from "../../lib/materials";
 // 教材與範本管理: the fixed lists and what a bulk upload fills in from a file's name and the folders
 // it came from (docs/API.md「Phase 2.9」, "Frontend: admin side"). The server validates again.
 
-/** 知識庫教材 (平台教材) categories; one is required. */
-export const MATERIAL_CATEGORIES = ["學測英文", "統測英文", "課綱", "詞彙表", "考試說明", "其他"] as const;
-/** 平台範本 (worksheet sample) categories; optional, "" = 自動判斷 (the server suggests one). */
-export const SAMPLE_CATEGORIES = [
-  "字彙",
-  "文法句型",
-  "閱讀理解",
-  "課文講義",
-  "自學講義",
-  "寫作",
-  "聽說",
-  "學習反思",
-  "其他",
-] as const;
+/** A 平台範本 category of "" is 自動判斷 (the server suggests one). */
 export const AUTO_CATEGORY_LABEL = "自動判斷";
 
 export const MAX_TAGS = 12;
