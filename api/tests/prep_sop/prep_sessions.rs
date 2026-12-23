@@ -1052,6 +1052,26 @@ async fn a_turn_that_outlived_a_restart_fails_on_the_next_read() {
     assert!(turn["error"].as_str().unwrap().contains("中斷"));
 }
 
+#[tokio::test]
+async fn a_finished_worksheet_opened_late_is_done() {
+    let app = test_app!();
+    let t = app.teacher("T-PREP-LATE", "general").await;
+    let session = pasted(&app, &t, "worksheet", "").await;
+    let id = sid(&session);
+    let worksheet_id = session["turns"][0]["worksheet"]["id"].as_i64().unwrap();
+    app.wait_worksheet_jobs(&t, worksheet_id).await;
+    // Nobody opened the conversation for a day after the worksheet was made.
+    sqlx::query(
+        "UPDATE prep_turns SET created_at = now() - interval '1 day' WHERE session_id = $1",
+    )
+    .bind(id)
+    .execute(&app.db)
+    .await
+    .unwrap();
+    let (_, v) = app.get(&format!("/api/prep-sessions/{id}"), Some(&t)).await;
+    assert_eq!(last(&v)["status"], "done", "{v}");
+}
+
 // ---------------------------------------------------------------- ownership, PATCH, list, delete
 
 #[tokio::test]

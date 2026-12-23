@@ -572,10 +572,10 @@ pub fn stale_after(state: &AppState) -> f64 {
     (state.ai.longest_timeout_secs() * 8 + 60) as f64
 }
 
-/// Brings the turns of a session up to date: a turn that outlived a restart fails, a turn that
-/// only makes a worksheet is done once its worksheet's generation started and finished (even
-/// when a block failed: the block's `message` says so), and a kit is closed once both its parts
-/// are over ([`close_kit`]).
+/// Brings the turns of a session up to date: a turn that only makes a worksheet is done once its
+/// worksheet's generation started and finished (even when a block failed: the block's `message`
+/// says so), a kit is closed once both its parts are over ([`close_kit`]), and a turn left open
+/// by a restart fails, unless its work had already finished.
 pub async fn refresh(state: &AppState, session_id: i64) -> AppResult<()> {
     let db = &state.db;
     // An extraction that died with the server is reported as failed (its turn then fails too).
@@ -587,31 +587,6 @@ pub async fn refresh(state: &AppState, session_id: i64) -> AppResult<()> {
     if let Some(teacher_id) = teacher_id {
         tpl_extract::expire_stale(state, teacher_id).await?;
     }
-    // A turn that waited for its template's sample to be read by OCR counts from when the
-    // extraction proper started (the waiting template keeps `extract_started_at` current).
-    sqlx::query(&format!(
-        "UPDATE prep_turns p SET status = '{STATUS_FAILED}', error = $2, finished_at = now()
-          WHERE p.session_id = $1 AND p.status = '{STATUS_RUNNING}'
-            AND GREATEST(p.created_at,
-                         COALESCE((SELECT t.extract_started_at FROM worksheet_templates t
-                                    WHERE t.id = p.template_id), p.created_at))
-                < now() - make_interval(secs => $3)
-            -- A turn whose job waits in the AI queue (or runs) is not stale: the queue's
-            -- leases tell whether its server is alive.
-            -- (Only while the queue is on: jobs left in it by an earlier run do not count.)
-            AND NOT ($4 AND EXISTS (SELECT 1 FROM ai_jobs j
-                             WHERE j.status IN ('queued', 'running')
-                               AND ((j.ref_kind = '{REF_PREP_TURN}' AND j.ref_id = p.id)
-                                 OR (j.ref_kind = '{REF_WORKSHEET}' AND j.ref_id = p.worksheet_id)
-                                 OR (j.ref_kind = '{REF_WORKSHEET_TEMPLATE}'
-                                     AND j.ref_id = p.template_id))))"
-    ))
-    .bind(session_id)
-    .bind(MSG_STALE)
-    .bind(stale_after(state))
-    .bind(state.config.ai_queue_enabled)
-    .execute(db)
-    .await?;
     let open: Vec<(i64, i64)> = sqlx::query_as(&format!(
         "SELECT id, worksheet_id FROM prep_turns
           WHERE session_id = $1 AND status = '{STATUS_RUNNING}'
@@ -643,6 +618,32 @@ pub async fn refresh(state: &AppState, session_id: i64) -> AppResult<()> {
     for turn_id in kits {
         close_kit(state, turn_id).await?;
     }
+    // What is finished was closed above, however late it is read; only what is left can be stale.
+    // A turn that waited for its template's sample to be read by OCR counts from when the
+    // extraction proper started (the waiting template keeps `extract_started_at` current).
+    sqlx::query(&format!(
+        "UPDATE prep_turns p SET status = '{STATUS_FAILED}', error = $2, finished_at = now()
+          WHERE p.session_id = $1 AND p.status = '{STATUS_RUNNING}'
+            AND GREATEST(p.created_at,
+                         COALESCE((SELECT t.extract_started_at FROM worksheet_templates t
+                                    WHERE t.id = p.template_id), p.created_at))
+                < now() - make_interval(secs => $3)
+            -- A turn whose job waits in the AI queue (or runs) is not stale: the queue's
+            -- leases tell whether its server is alive.
+            -- (Only while the queue is on: jobs left in it by an earlier run do not count.)
+            AND NOT ($4 AND EXISTS (SELECT 1 FROM ai_jobs j
+                             WHERE j.status IN ('queued', 'running')
+                               AND ((j.ref_kind = '{REF_PREP_TURN}' AND j.ref_id = p.id)
+                                 OR (j.ref_kind = '{REF_WORKSHEET}' AND j.ref_id = p.worksheet_id)
+                                 OR (j.ref_kind = '{REF_WORKSHEET_TEMPLATE}'
+                                     AND j.ref_id = p.template_id))))"
+    ))
+    .bind(session_id)
+    .bind(MSG_STALE)
+    .bind(stale_after(state))
+    .bind(state.config.ai_queue_enabled)
+    .execute(db)
+    .await?;
     Ok(())
 }
 
