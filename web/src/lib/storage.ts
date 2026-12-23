@@ -12,6 +12,8 @@ export const PANE_WIDTH_KEY = "manna_dls_material_pane_width";
 export const MY_WORK_VIEW_KEY = "manna.mywork.view";
 export const FIRST_CLASS_SKIPPED_KEY = "manna.firstClassSkipped";
 export const REMOTE_KEY = "manna_dls_remote";
+/** The 「關於蔓娜」 pop-up was closed on this browser, so it no longer opens by itself. */
+export const ABOUT_SEEN_KEY = "manna.aboutSeen";
 /** Who is signed in on this device, and the lessons in progress as it last saw them (offline reopening). */
 export const TEACHER_STORAGE_KEY = "manna_dls_teacher";
 export const RUN_SNAPSHOT_PREFIX = "manna_dls_run:";
@@ -143,6 +145,17 @@ export function loadCurrentClass(): number | null {
 export function saveCurrentClass(classId: number | null): void {
   memoryClass = classId;
   writeStored(CURRENT_CLASS_STORAGE_KEY, classId === null ? null : String(classId), "session");
+}
+
+// Set only when the mark cannot be written, so the pop-up does not return within the same visit.
+let memoryAboutSeen = false;
+
+export function loadAboutSeen(): boolean {
+  return memoryAboutSeen || readFlag(ABOUT_SEEN_KEY) === true;
+}
+
+export function saveAboutSeen(): void {
+  if (!writeStored(ABOUT_SEEN_KEY, "1")) memoryAboutSeen = true;
 }
 
 /** What the teacher chose herself: true (folded), false (open), or null (never chose). */
