@@ -132,9 +132,10 @@ export const CLASS_NONE = "不指定";
 export const CLASS_NONE_HINT = "Manna 依文章決定難度";
 export const CLASS_HINT = "Manna 會照這個班級的程度和你寫的班級描述設計";
 
-/** 年級／程度 (#568): asked while no class is chosen, remembered on this browser. */
+/** 年級／程度 (#568): asked while no class is chosen, remembered on this browser. The level is CEFR
+ * (#631); the API reads it back from the line below (`api/src/cefr.rs`). */
 export const GRADES = ["國一", "國二", "國三", "高一", "高二", "高三"] as const;
-export const LEVELS = ["偏弱", "中等", "偏強"] as const;
+export const LEVELS = ["A1", "A2", "B1", "B2", "C1", "C2"] as const;
 export type Grade = (typeof GRADES)[number];
 export type Level = (typeof LEVELS)[number];
 export interface StudentLevel {
@@ -145,19 +146,19 @@ export const NO_LEVEL: StudentLevel = { grade: null, level: null };
 export const GRADE_LABEL = "年級";
 export const LEVEL_LABEL = "程度";
 export const LEVEL_UNSET = "不指定";
-export const LEVEL_HINT = "Manna 會照這個年級和程度出題；選了班級就改用班級的設定。";
+export const LEVEL_HINT = "程度用 CEFR 分級，A1 最淺，C2 最深。Manna 會照這個年級和程度出題；選了班級就改用班級的設定。";
 
-/** The row's value: 「國一・程度中等」, or 不指定. */
+/** The row's value: 「國一・CEFR A2」, or 不指定. */
 export function levelValue(s: StudentLevel): string {
-  const parts = [s.grade, s.level ? `程度${s.level}` : null].filter(Boolean);
+  const parts = [s.grade, s.level ? `CEFR ${s.level}` : null].filter(Boolean);
   return parts.length > 0 ? parts.join("・") : LEVEL_UNSET;
 }
 
 /** The line put before the teacher's request (empty when nothing is chosen). */
 export function levelLine(s: StudentLevel): string {
-  if (s.grade && s.level) return `學生：${s.grade}，程度${s.level}。`;
+  if (s.grade && s.level) return `學生：${s.grade}，英語程度 CEFR ${s.level}。`;
   if (s.grade) return `學生：${s.grade}。`;
-  if (s.level) return `學生程度${s.level}。`;
+  if (s.level) return `學生的英語程度 CEFR ${s.level}。`;
   return "";
 }
 

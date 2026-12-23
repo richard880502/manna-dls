@@ -1641,3 +1641,30 @@ async fn a_teacher_edit_clears_the_step_to_confirm() {
         "{scaffold}"
     );
 }
+
+/// #631: the level line of 新增備課 reaches the generation calls with what the level means.
+#[tokio::test]
+async fn the_stated_cefr_level_is_explained_to_the_generation_calls() {
+    let app = test_app!();
+    let t = app.teacher("T-BLOOM-CEFR", "general").await;
+    let request = "學生：國一，英語程度 CEFR A2。";
+    let guidance = "A2：用常見字和簡單句";
+    // 閱讀理解題 takes the request as its own input; a full worksheet's steps take it with the notes.
+    for (output, module, input) in [
+        ("comprehension", "worksheet_bloom_level", "teacher_request"),
+        ("worksheet", "worksheet_tasks", "teacher_notes_for_ai"),
+    ] {
+        let id = made(&app, &t, "", json!({ "output": output }), request).await;
+        let state = app.generate_and_wait(&t, id).await;
+        let made_calls = calls(&app, module).await;
+        assert!(!made_calls.is_empty(), "{module}");
+        for (_, _, snap) in &made_calls {
+            let sent = snap["inputs"][input].as_str().unwrap();
+            assert!(sent.contains(guidance), "{module}: {sent}");
+            assert!(snap["prompt"]["user"].as_str().unwrap().contains(guidance));
+        }
+        // The teacher sees their own words, not the guidance.
+        assert_eq!(state["request"], request);
+        assert!(!state.to_string().contains(guidance), "{state}");
+    }
+}

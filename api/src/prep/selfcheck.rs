@@ -1221,7 +1221,10 @@ async fn run(state: &AppState, check_id: i64) -> AppResult<Outcome> {
     let vars: HashMap<&'static str, String> = HashMap::from([
         ("output_kind", output.to_string()),
         ("class_profile", crate::text::or_blank(&profile)),
-        ("teacher_request", crate::text::or_none(&page.request)),
+        (
+            "teacher_request",
+            crate::text::or_none(&crate::cefr::for_prompt(&page.request)),
+        ),
         ("passage_numbered", page.passage),
         ("output_text", page.text),
         ("item_count", ids.len().to_string()),

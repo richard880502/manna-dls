@@ -725,7 +725,7 @@ async fn run(state: &AppState, job: Job) -> AppResult<()> {
         ("other_blocks", other_blocks(&content, &block.id, &labels)),
         ("objectives_summary", crate::objectives::summary_lines(&content.objectives)),
         ("class_profile", or_blank(&input.class_profile)),
-        ("teacher_request", or_none(&ws.request)),
+        ("teacher_request", or_none(&crate::cefr::for_prompt(&ws.request))),
         ("teacher_notes_for_ai", notes_for_ai.clone()),
         (
             "material_title",

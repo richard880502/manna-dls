@@ -88,7 +88,10 @@ pub(super) async fn activity(
     let request = teacher_request(db, input).await?;
     let mut vars: HashMap<&'static str, String> = HashMap::from([
         ("class_profile", or_blank(&profile)),
-        ("teacher_request", or_none(&request)),
+        (
+            "teacher_request",
+            or_none(&crate::cefr::for_prompt(&request)),
+        ),
         (
             "curriculum_items",
             curriculum::prompt_lines(
