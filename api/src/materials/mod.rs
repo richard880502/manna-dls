@@ -203,6 +203,11 @@ pub fn file_type_for_name(filename: &str) -> Option<FileType> {
     FILE_TYPES.iter().copied().find(|t| t.ext == ext)
 }
 
+/// The type of an attached photo's file name: PNG, JPEG or WebP (no GIF).
+pub fn picture_type_for_name(filename: &str) -> Option<FileType> {
+    file_type_for_name(filename).filter(|t| matches!(t.ext, "png" | "jpg" | "webp"))
+}
+
 /// Whether the bytes really are what the extension says (magic numbers; text must decode).
 /// A renamed executable or an HTML page called `.png` is refused here.
 pub fn content_matches(file_type: FileType, data: &[u8]) -> bool {
@@ -258,6 +263,16 @@ pub fn valid_link(url: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_png_jpeg_and_webp_are_accepted() {
+        assert!(picture_type_for_name("a.PNG").is_some());
+        assert!(picture_type_for_name("a.jpeg").is_some());
+        assert!(picture_type_for_name("a.webp").is_some());
+        assert!(picture_type_for_name("a.gif").is_none());
+        assert!(picture_type_for_name("a.pdf").is_none());
+        assert!(picture_type_for_name("noext").is_none());
+    }
 
     #[test]
     fn only_listed_extensions_are_accepted() {

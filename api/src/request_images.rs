@@ -67,12 +67,6 @@ pub struct Stored {
 const COLS: &str = "id, turn_id, proposal_id, storage_key, bytes, original_bytes,
     width, height, sha256";
 
-/// The extension of an accepted image upload: PNG, JPEG or WebP (no GIF).
-fn accepted(filename: &str) -> Option<crate::materials::FileType> {
-    crate::materials::file_type_for_name(filename)
-        .filter(|t| matches!(t.ext, "png" | "jpg" | "webp"))
-}
-
 /// Decodes, turns upright, scales down and writes JPEG (transparency on white). CPU-bound.
 pub fn normalize(data: &[u8]) -> Result<(Vec<u8>, u32, u32), String> {
     crate::materials::thumbnail::normalize_jpeg(data, MAX_SIDE, JPEG_QUALITY, MSG_UNREADABLE)
@@ -125,7 +119,8 @@ pub async fn upload(
     data: Bytes,
 ) -> AppResult<PrepImage> {
     let storage = state.storage()?;
-    let file_type = accepted(filename).ok_or_else(|| AppError::bad_request(MSG_TYPE))?;
+    let file_type = crate::materials::picture_type_for_name(filename)
+        .ok_or_else(|| AppError::bad_request(MSG_TYPE))?;
     if data.len() as u64 > MAX_BYTES {
         return Err(AppError::bad_request(MSG_TOO_BIG));
     }
@@ -445,15 +440,5 @@ mod tests {
         let (_, w, h) = normalize(&png(40, 30)).unwrap();
         assert_eq!((w, h), (40, 30));
         assert!(normalize(b"not an image").is_err());
-    }
-
-    #[test]
-    fn only_png_jpeg_and_webp_are_accepted() {
-        assert!(accepted("a.PNG").is_some());
-        assert!(accepted("a.jpeg").is_some());
-        assert!(accepted("a.webp").is_some());
-        assert!(accepted("a.gif").is_none());
-        assert!(accepted("a.pdf").is_none());
-        assert!(accepted("noext").is_none());
     }
 }

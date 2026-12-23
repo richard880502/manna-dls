@@ -815,11 +815,9 @@ pub async fn upload_image(
     // The type is checked before the body is read.
     let file = single_file(
         &mut form,
-        |name| match crate::materials::file_type_for_name(name).map(|t| t.ext) {
-            Some("png" | "jpg" | "webp") => {
-                Ok((prep_images::MAX_BYTES, prep_images::MSG_TOO_BIG.to_string()))
-            }
-            _ => Err(AppError::bad_request(prep_images::MSG_TYPE)),
+        |name| match crate::materials::picture_type_for_name(name) {
+            Some(_) => Ok((prep_images::MAX_BYTES, prep_images::MSG_TOO_BIG.to_string())),
+            None => Err(AppError::bad_request(prep_images::MSG_TYPE)),
         },
     )
     .await?;

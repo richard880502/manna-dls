@@ -114,14 +114,6 @@ pub async fn set_preset(
     })
 }
 
-/// Which uploads are accepted, checked before the body is read (as for community pictures).
-pub fn accept_upload(filename: &str) -> AppResult<(u64, String)> {
-    match crate::materials::file_type_for_name(filename).map(|t| t.ext) {
-        Some("png" | "jpg" | "webp") => Ok((MAX_IMAGE_BYTES, MSG_IMAGE_TOO_BIG.to_string())),
-        _ => Err(AppError::bad_request(MSG_IMAGE_TYPE)),
-    }
-}
-
 /// The middle square of the picture, [`SIDE`] px, as JPEG. Decoding and encoding again is what
 /// drops every metadata block; the orientation is applied first so a phone photo stands up.
 pub fn square_jpeg(data: &[u8]) -> Result<Vec<u8>, String> {
@@ -154,8 +146,7 @@ pub async fn upload(
     data: Bytes,
 ) -> AppResult<Changed> {
     let storage = state.storage()?;
-    let file_type = crate::materials::file_type_for_name(filename)
-        .filter(|t| matches!(t.ext, "png" | "jpg" | "webp"))
+    let file_type = crate::materials::picture_type_for_name(filename)
         .ok_or_else(|| AppError::bad_request(MSG_IMAGE_TYPE))?;
     if data.len() as u64 > MAX_IMAGE_BYTES {
         return Err(AppError::bad_request(MSG_IMAGE_TOO_BIG));

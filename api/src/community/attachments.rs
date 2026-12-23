@@ -327,9 +327,9 @@ pub async fn sweep_pending(conn: &mut PgConnection, teacher_id: i64) -> sqlx::Re
 /// What an uploaded file may be, checked before the body is read: the size limit and the
 /// message for a file that is too big.
 pub fn accept_upload(filename: &str) -> AppResult<(u64, String)> {
-    match crate::materials::file_type_for_name(filename).map(|t| t.ext) {
-        Some("png" | "jpg" | "webp") => Ok((MAX_IMAGE_BYTES, MSG_IMAGE_TOO_BIG.to_string())),
-        _ => Err(AppError::bad_request(MSG_IMAGE_TYPE)),
+    match crate::materials::picture_type_for_name(filename) {
+        Some(_) => Ok((MAX_IMAGE_BYTES, MSG_IMAGE_TOO_BIG.to_string())),
+        None => Err(AppError::bad_request(MSG_IMAGE_TYPE)),
     }
 }
 
@@ -343,8 +343,7 @@ pub async fn add_image(
     data: Bytes,
 ) -> AppResult<ImageRef> {
     let storage = state.storage()?;
-    let file_type = crate::materials::file_type_for_name(filename)
-        .filter(|t| matches!(t.ext, "png" | "jpg" | "webp"))
+    let file_type = crate::materials::picture_type_for_name(filename)
         .ok_or_else(|| AppError::bad_request(MSG_IMAGE_TYPE))?;
     if data.len() as u64 > MAX_IMAGE_BYTES {
         return Err(AppError::bad_request(MSG_IMAGE_TOO_BIG));
