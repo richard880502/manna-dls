@@ -14,6 +14,7 @@ use serde_json::{json, Value};
 use super::activity_outline;
 use super::plan::{part_schema, ActivityPlan};
 use super::plan_part::{apply_part, part_label, part_value, PartRef};
+use super::revision;
 use super::store::{SessionRow, TurnRow};
 use super::{TurnKind, STATUS_RUNNING};
 use crate::ai::interactions::Links;
@@ -23,9 +24,7 @@ use crate::error::{AppError, AppResult};
 use crate::generation::{call_in, nothing, prep_snapshot, Call, Checked};
 use crate::text::clean_text;
 use crate::validation::max_chars_400;
-use crate::worksheet::revise::sheet_index;
 use crate::worksheet::store as ws_store;
-use crate::worksheet::{Audience, Level};
 use crate::AppState;
 
 /// The prompt key, and the schema name the gateway is given.
@@ -120,13 +119,7 @@ pub async fn ask(
     let mut worksheet_outline = String::new();
     if let Some(ws) = &source {
         let latest = ws_store::latest(db, ws.id).await?;
-        let level = latest
-            .content
-            .levels
-            .first()
-            .copied()
-            .unwrap_or(Level::Standard);
-        let (labels, _) = sheet_index(&ws.title, &latest.content, level, Audience::Teacher);
+        let labels = revision::labels(ws, &latest.content);
         worksheet_outline = activity_outline::outline(&ws.title, &latest.content, &labels);
     }
     let (profile, _) = super::context::class_profile(state, session).await?;

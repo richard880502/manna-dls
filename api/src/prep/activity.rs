@@ -16,9 +16,7 @@ use crate::generation::{call, prep_snapshot, Attempted, Call, CallFailure, Check
 use crate::progress::{self, Tracker};
 use crate::retrieval::{self};
 use crate::text::{clip_chars, or_none};
-use crate::worksheet::revise::sheet_index;
 use crate::worksheet::store as ws_store;
-use crate::worksheet::{Audience, Level};
 use crate::AppState;
 
 pub const SCAFFOLD_ACTIVITY: &str = "SC-PREP-ACTIVITY";
@@ -33,6 +31,7 @@ const MSG_SOURCE_GONE: &str = "要搭配的學習單已經刪除了。";
 const OUTLINE_HEADING: &str = "這節課要搭配的學習單";
 use super::activity_outline;
 use super::context::{class_profile, curriculum_ref, logged_material_query, material};
+use super::revision;
 use super::run::{Outcome, TurnInput, BASE_TEMPERATURE, MSG_MATERIAL_GONE};
 
 pub(super) async fn activity(
@@ -112,13 +111,7 @@ pub(super) async fn activity(
         ("curriculum_items", "可對應的課綱條目（只能從這裡選代碼）"),
     ];
     if let Some((ws, latest)) = &source {
-        let level = latest
-            .content
-            .levels
-            .first()
-            .copied()
-            .unwrap_or(Level::Standard);
-        let (labels, _) = sheet_index(&ws.title, &latest.content, level, Audience::Teacher);
+        let labels = revision::labels(ws, &latest.content);
         vars.insert(
             "worksheet_outline",
             activity_outline::outline(&ws.title, &latest.content, &labels),
