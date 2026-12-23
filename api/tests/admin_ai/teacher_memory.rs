@@ -666,7 +666,7 @@ async fn a_worksheet_run_uses_confirmed_habits_only_with_the_switch_on() {
         .put(
             &format!("/api/worksheets/{id}"),
             Some(&t),
-            json!({"settings": {"material_types": [], "student_tasks": [],
+            json!({"settings": {"student_tasks": [],
                 "answer_formats": ["選擇題"], "generation": [], "levels": [], "minutes": null}}),
         )
         .await;

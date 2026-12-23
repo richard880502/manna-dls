@@ -240,7 +240,7 @@ impl<'a> WorksheetService<'a> {
                     .map(|v| v.content.clone())
                     .unwrap_or_default();
                 let (objectives, brief) = prefill_from_sop(&sop_content);
-                let settings = suggest_from_sop(&material, &sop_content);
+                let settings = suggest_from_sop(&sop_content);
                 (
                     material,
                     seq,
@@ -253,7 +253,7 @@ impl<'a> WorksheetService<'a> {
             }
             None => {
                 let (material, seq) = pasted_material;
-                let settings = suggest_direct(&material);
+                let settings = suggest_direct();
                 (
                     material,
                     seq,
@@ -359,7 +359,6 @@ impl<'a> WorksheetService<'a> {
                 // lesson's SOP choices (spec §7) rather than the generator's own defaults.
                 "from_sop": req.lesson_id.is_some(),
                 "settings": {
-                    "material_types": settings.material_types,
                     "student_tasks": settings.student_tasks,
                     "answer_formats": settings.answer_formats,
                     "generation": settings.generation,

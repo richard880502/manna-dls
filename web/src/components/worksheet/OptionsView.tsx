@@ -18,7 +18,6 @@ import {
 import {
   ANSWER_FORMATS,
   GENERATION_SETTINGS,
-  MATERIAL_TYPES,
   STUDENT_TASKS,
   STUDENT_TASK_GROUPS,
   toggleIn,
@@ -39,7 +38,7 @@ import { TemplateOption } from "./TemplateOption";
 import type { WorksheetController } from "./useWorksheet";
 import { MetaList } from "../MetaList";
 
-type ListField = "material_types" | "student_tasks" | "answer_formats" | "generation";
+type ListField = "student_tasks" | "answer_formats" | "generation";
 
 /** What each output makes (the contract's explore-card lines). */
 const OUTPUT_HINT: Record<WsOutput, string> = {
@@ -165,8 +164,7 @@ export function OptionsView({
   );
 
   const anySuggested =
-    suggested.material_types.length +
-      suggested.student_tasks.length +
+    suggested.student_tasks.length +
       suggested.answer_formats.length +
       suggested.generation.length >
     0;
@@ -278,12 +276,7 @@ export function OptionsView({
           </p>
 
           <section className="ws-opt" aria-labelledby={`${ids}-o1`}>
-            <h2 id={`${ids}-o1`}>素材類型</h2>
-            {chips("material_types", MATERIAL_TYPES, MATERIAL_TYPES)}
-          </section>
-
-          <section className="ws-opt" aria-labelledby={`${ids}-o2`}>
-            <h2 id={`${ids}-o2`}>學生任務</h2>
+            <h2 id={`${ids}-o1`}>學生任務</h2>
             <div>
               {STUDENT_TASK_GROUPS.map((group) => (
                 <div key={group.title} role="group" aria-label={group.title}>
@@ -294,13 +287,13 @@ export function OptionsView({
             </div>
           </section>
 
-          <section className="ws-opt" aria-labelledby={`${ids}-o3`}>
-            <h2 id={`${ids}-o3`}>作答方式</h2>
+          <section className="ws-opt" aria-labelledby={`${ids}-o2`}>
+            <h2 id={`${ids}-o2`}>作答方式</h2>
             {chips("answer_formats", ANSWER_FORMATS, ANSWER_FORMATS)}
           </section>
 
-          <section className="ws-opt" aria-labelledby={`${ids}-o4`}>
-            <h2 id={`${ids}-o4`}>產生設定</h2>
+          <section className="ws-opt" aria-labelledby={`${ids}-o3`}>
+            <h2 id={`${ids}-o3`}>產生設定</h2>
             <div>
               {chips("generation", GENERATION_SETTINGS, GENERATION_SETTINGS)}
             </div>

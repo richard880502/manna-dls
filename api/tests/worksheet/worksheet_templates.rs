@@ -1111,7 +1111,7 @@ async fn a_worksheet_follows_the_template_on_a_library_material() {
             &path,
             Some(&t),
             json!({ "template_id": null, "settings": {
-            "material_types": [], "student_tasks": ["寫作"], "answer_formats": [], "generation": [],
+            "student_tasks": ["寫作"], "answer_formats": [], "generation": [],
             "levels": ["standard"], "minutes": null } }),
         )
         .await;

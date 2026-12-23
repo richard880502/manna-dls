@@ -423,7 +423,7 @@ describe("settings view: 要做什麼, Bloom presets, 題數, 學習目標, 給 
     mockApi(routes(wsState({ settings: { ...emptySettings(), output: "comprehension" } })));
     renderApp("/worksheets/5");
     const presets = within(await screen.findByRole("radiogroup", { name: "出題比例" }));
-    expect(screen.queryByRole("region", { name: "素材類型" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "學生任務" })).not.toBeInTheDocument();
     expect(presets.getAllByRole("radio").map((r) => (r as HTMLInputElement).labels?.[0]?.querySelector(".bloom-preset-name")?.textContent)).toEqual([
       "基礎鞏固",
       "均衡（預設）",

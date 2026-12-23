@@ -426,7 +426,7 @@ pub(crate) async fn convert(
         material.source.material_id =
             materials::lock_readable_id(&mut *tx, material_id, teacher_id).await?;
     }
-    let settings = worksheet::suggest_direct(&material);
+    let settings = worksheet::suggest_direct();
     let filename = worksheet::auto_filename(&material, None);
     let tasks = blocks
         .into_iter()

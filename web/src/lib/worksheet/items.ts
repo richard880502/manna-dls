@@ -9,7 +9,6 @@ import type {
 } from "../../api/types";
 
 export const emptySettings = (): WorksheetSettings => ({
-  material_types: [],
   student_tasks: [],
   answer_formats: [],
   generation: [],

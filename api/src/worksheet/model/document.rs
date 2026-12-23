@@ -814,14 +814,38 @@ impl Default for Block {
 
 /// What the system actually used for a generation (spec §4.6: shown to the teacher).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
-#[serde(default)]
+#[serde(from = "ChosenWire")]
 pub struct Chosen {
     pub settings: Settings,
-    /// Which parts the system decided: `material_types`, `student_tasks`, `answer_formats`,
-    /// `generation`, `levels`, `minutes`.
+    /// Which parts the system decided: `student_tasks`, `answer_formats`, `generation`,
+    /// `levels`, `minutes`.
     pub auto: Vec<String>,
     pub item_budget: usize,
     pub reasons: Vec<String>,
+}
+
+/// What is stored: [`Chosen`] before the parts about a setting that no longer exists are left
+/// out, so no page shows them.
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct ChosenWire {
+    settings: Settings,
+    auto: Vec<String>,
+    item_budget: usize,
+    reasons: Vec<String>,
+}
+
+impl From<ChosenWire> for Chosen {
+    fn from(mut w: ChosenWire) -> Self {
+        w.auto.retain(|a| a != "material_types");
+        w.reasons.retain(|r| !r.starts_with("素材類型："));
+        Self {
+            settings: w.settings,
+            auto: w.auto,
+            item_budget: w.item_budget,
+            reasons: w.reasons,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

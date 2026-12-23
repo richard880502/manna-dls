@@ -33,8 +33,6 @@ export function WorksheetPlan({
       <div className="worksheet-summary">
         <p className="quiet-note">這些是你在各個步驟選的，產生時不會再問一次。</p>
         <dl>
-          <dt>素材類型</dt>
-          <dd>{list(settings?.material_types)}</dd>
           <dt>學生任務</dt>
           <dd>{list(settings?.student_tasks)}</dd>
           <dt>作答方式</dt>

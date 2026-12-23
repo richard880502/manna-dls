@@ -1,23 +1,23 @@
 //! Worksheet settings derived from a lesson SOP.
 
 use crate::worksheet::{
-    material_types_for, task_for_function, Level, Material, Settings, GEN_FRAMES, GEN_GUIDING,
-    GEN_OBJECTIVES, GEN_WARMUP, GEN_WORD_LIST,
+    task_for_function, Level, Settings, GEN_FRAMES, GEN_GUIDING, GEN_OBJECTIVES, GEN_WARMUP,
+    GEN_WORD_LIST,
 };
 
 /// The starting selections for a worksheet made from a lesson: derived from what the SOP
 /// already contains (spec §4.1, §7, §8).
-pub fn suggest_from_sop(material: &Material, sop: &crate::sop::SopContent) -> Settings {
-    derive_from_sop(material, sop, true)
+pub fn suggest_from_sop(sop: &crate::sop::SopContent) -> Settings {
+    derive_from_sop(sop, true)
 }
 
 /// What the SOP's content alone suggests, ignoring what the teacher chose in the steps
 /// (`SopContent.options` and the labels on the task blocks): the starred (✦) defaults.
-pub fn defaults_from_sop(material: &Material, sop: &crate::sop::SopContent) -> Settings {
-    derive_from_sop(material, sop, false)
+pub fn defaults_from_sop(sop: &crate::sop::SopContent) -> Settings {
+    derive_from_sop(sop, false)
 }
 
-fn derive_from_sop(material: &Material, sop: &crate::sop::SopContent, chosen: bool) -> Settings {
+fn derive_from_sop(sop: &crate::sop::SopContent, chosen: bool) -> Settings {
     let mut tasks: Vec<String> = Vec::new();
     let mut verbal = false;
     for t in sop.task_blocks.iter().flat_map(|b| &b.tasks) {
@@ -64,7 +64,6 @@ fn derive_from_sop(material: &Material, sop: &crate::sop::SopContent, chosen: bo
         generation.push(GEN_WORD_LIST.to_string());
     }
     let mut settings = Settings {
-        material_types: material_types_for(material),
         student_tasks: tasks,
         answer_formats: Vec::new(),
         generation,
@@ -92,9 +91,6 @@ fn derive_from_sop(material: &Material, sop: &crate::sop::SopContent, chosen: bo
             })
             .filter(|f| !f.is_empty())
             .collect();
-        if let Some(v) = &o.material_types {
-            settings.material_types = v.clone();
-        }
         if let Some(v) = &o.generation {
             settings.generation = v.clone();
         }

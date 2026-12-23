@@ -323,8 +323,7 @@ pub fn clamp_paging(limit: Option<i64>, offset: Option<i64>) -> (i64, i64) {
 /// The searched fields of a worksheet card (docs/SEARCH.md). `w` is the worksheet; only its
 /// short descriptive fields, never the document text.
 pub(super) const LABELS: &str = "ARRAY(SELECT jsonb_array_elements_text(
-        COALESCE(w.settings -> 'material_types', '[]'::jsonb)
-        || COALESCE(w.settings -> 'student_tasks', '[]'::jsonb)))";
+        COALESCE(w.settings -> 'student_tasks', '[]'::jsonb)))";
 pub(super) const OBJECTIVES: &str = "concat_ws(' ', COALESCE(w.settings ->> 'content_objective',
                                      w.settings ->> 'objective'),
                           w.settings ->> 'language_objective')";

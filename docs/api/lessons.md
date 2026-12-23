@@ -560,7 +560,7 @@ interface SopTaskBlock { …;
 interface SopVocabularyItem { …; level: number | null }                  // 儲存時一律由伺服器依詞彙表帶入
 interface SopExitItem { …; objective_id: string; answer: string }        // 形成性評量檢核的目標與參考答案
 interface SopOptions {                                                    // null＝沒選，用 SOP 內容推出的預設
-  material_types: string[] | null; generation: string[] | null; levels: ("basic"|"standard"|"advanced")[] | null;
+  generation: string[] | null; levels: ("basic"|"standard"|"advanced")[] | null;
   minutes: number | null; exit_ticket: boolean | null;                   // false＝學習單不要 Exit ticket
 }
 interface SopContent { …; options: SopOptions }
@@ -606,7 +606,6 @@ interface SopContent { …; options: SopOptions }
 
 | 選項 | 在哪裡選（SOP 文件欄位） |
 |---|---|
-| 素材類型 | 第 1 步（`options.material_types`） |
 | 提供引導問題 | 第 2 步；第 5 步的「鷹架在學習單上的呈現」（`options.generation`） |
 | 顯示學習目標 | 第 3 步（`options.generation`） |
 | 逐段整合目標 | 不是學習單選項，只是產生的依據 |

@@ -1,37 +1,15 @@
 use super::{
-    Chosen, Level, Settings, GEN_FRAMES, GEN_OBJECTIVES, GEN_WARMUP, GEN_WORD_LIST, MATERIAL_TYPES,
+    Chosen, Level, Settings, GEN_FRAMES, GEN_OBJECTIVES, GEN_WARMUP, GEN_WORD_LIST,
     QUESTION_COUNT_RANGE,
 };
 use crate::worksheet::Material;
 
 // ---------------------------------------------------------------- suggestions and system choices
 
-/// Share of digit characters above which a pasted text is also suggested as 資料／數據.
-const DATA_DIGIT_SHARE: f64 = 0.06;
-
-fn looks_like_data(material: &Material) -> bool {
-    let text = material.text();
-    let total = text.chars().filter(|c| !c.is_whitespace()).count();
-    let digits = text.chars().filter(char::is_ascii_digit).count();
-    total >= 80 && digits as f64 / total as f64 >= DATA_DIGIT_SHARE
-}
-
-pub(crate) fn material_types_for(material: &Material) -> Vec<String> {
-    if material.paragraphs.is_empty() {
-        return Vec::new();
-    }
-    let mut types = vec![MATERIAL_TYPES[0].to_string()];
-    if looks_like_data(material) {
-        types.push(MATERIAL_TYPES[4].to_string());
-    }
-    types
-}
-
-/// The starting selections for a worksheet made directly from pasted material: the material
-/// type judged from the text, plus the common settings. All of it can be unticked.
-pub fn suggest_direct(material: &Material) -> Settings {
+/// The starting selections for a worksheet made directly from pasted material: the common
+/// settings. All of it can be unticked.
+pub fn suggest_direct() -> Settings {
     Settings {
-        material_types: material_types_for(material),
         student_tasks: vec!["理解內容".to_string()],
         answer_formats: Vec::new(),
         generation: vec![
@@ -78,14 +56,6 @@ pub fn resolve(settings: &Settings, material: &Material, has_objectives: bool) -
     let mut s = settings.clone();
     let mut auto = Vec::new();
     let mut reasons = Vec::new();
-    if s.material_types.is_empty() {
-        s.material_types = material_types_for(material);
-        auto.push("material_types".to_string());
-        reasons.push(format!(
-            "素材類型：依教材內容判斷為「{}」。",
-            s.material_types.join("、")
-        ));
-    }
     if s.student_tasks.is_empty() {
         auto.push("student_tasks".to_string());
         reasons.push("學生任務：由 Manna 依各段內容設計，實際用到的列在這裡。".to_string());

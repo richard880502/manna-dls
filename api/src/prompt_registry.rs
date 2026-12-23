@@ -210,7 +210,6 @@ pub static REGISTRY: &[PromptInfo] = &[
         description: "一般學習單產生的第 1 步：依教材分段設計各區的任務與題目；單獨重做某一區時也用這個。",
         uses_user_template: true,
         vars: vars![ws_common;
-            opt("material_types", "老師勾選的教材類型"),
             opt("minutes", "預計完成時間"),
             req("item_budget", "題數上限"),
             opt("selected_student_tasks", "老師勾選的學生任務"),
@@ -690,7 +689,6 @@ pub static REGISTRY: &[PromptInfo] = &[
             opt("student_task_labels", "學生任務的可選種類"),
             opt("answer_format_labels", "作答方式的可選種類"),
             auto("teacher_notes_for_ai", "老師給 AI 的教材註記（有才附上）"),
-            opt("material_types", "老師勾選的教材類型"),
             opt("minutes", "預計完成時間"),
             req("item_budget", "題數上限"),
             opt("selected_student_tasks", "老師勾選的學生任務"),

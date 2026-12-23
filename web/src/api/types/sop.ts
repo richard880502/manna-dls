@@ -191,7 +191,6 @@ export interface SopExitItem {
 
 /** 老師在各步驟為學習單做的選擇；null＝沒選，用 SOP 內容推出的預設 */
 export interface SopOptions {
-  material_types: string[] | null;
   generation: string[] | null;
   levels: WsLevel[] | null;
   minutes: number | null;

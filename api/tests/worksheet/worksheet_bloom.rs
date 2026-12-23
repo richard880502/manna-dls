@@ -154,7 +154,7 @@ async fn comprehension_end_to_end() {
     assert_eq!(v["settings"]["objective"], Value::Null);
     assert_eq!(v["request"], request);
     // Today's suggestions are kept under the partial settings.
-    assert_eq!(v["settings"]["material_types"], json!(["閱讀文本"]));
+    assert_eq!(v["settings"]["student_tasks"], json!(["理解內容"]));
     let id = v["id"].as_i64().unwrap();
 
     let state = app.generate_and_wait(&t, id).await;
@@ -747,7 +747,7 @@ async fn invalid_bloom_settings_and_templates_with_other_outputs_are_400s() {
         v["settings"]["content_objective"],
         "Students compare the two views."
     );
-    assert_eq!(v["settings"]["material_types"], json!(["閱讀文本"]));
+    assert_eq!(v["settings"]["student_tasks"], json!(["理解內容"]));
     assert_eq!(v["request"], "多一點選擇題");
     let (_, v) = app
         .put(

@@ -9,15 +9,12 @@ fn labels(list: &[&str]) -> Vec<String> {
 
 #[test]
 fn label_sets_match_the_spec() {
-    assert_eq!(MATERIAL_TYPES.len(), 5);
     assert_eq!(student_tasks().len(), 16);
     assert_eq!(STUDENT_TASK_GROUPS.len(), 5);
     assert_eq!(ANSWER_FORMATS.len(), 8);
     assert_eq!(GENERATION_OPTIONS.len(), 6);
-    let all: Vec<&str> = MATERIAL_TYPES
-        .iter()
-        .copied()
-        .chain(student_tasks())
+    let all: Vec<&str> = student_tasks()
+        .into_iter()
         .chain(ANSWER_FORMATS)
         .chain(GENERATION_OPTIONS)
         .collect();
@@ -192,11 +189,9 @@ fn amount_follows_the_time() {
 fn empty_selections_are_filled_in_and_reported() {
     let material = Material::pasted(None, 0, "T", "One paragraph here.\n\nAnother one.", "").0;
     let c = resolve(&Settings::default(), &material, false);
-    assert_eq!(c.settings.material_types, labels(&["閱讀文本"]));
     assert!(c.settings.wants(GEN_WARMUP) && !c.settings.wants(GEN_OBJECTIVES));
     assert_eq!(c.settings.levels, vec![Level::Standard]);
     for part in [
-        "material_types",
         "student_tasks",
         "answer_formats",
         "generation",
@@ -602,4 +597,28 @@ fn picture_asks_are_checked_and_put_in_order() {
         serde_json::from_value(serde_json::json!({ "pictures": [] })).unwrap();
     assert!(patch.apply(&ok).pictures.is_empty());
     assert_eq!(Settings::default().with_focus_of(&ok).pictures, ok.pictures);
+}
+
+#[test]
+fn an_old_worksheet_reads_without_the_setting_that_is_gone() {
+    let c: Chosen = serde_json::from_value(serde_json::json!({
+        "settings": { "material_types": ["閱讀文本"], "student_tasks": ["寫作"], "minutes": 40 },
+        "auto": ["material_types", "levels"],
+        "item_budget": 6,
+        "reasons": ["素材類型：依教材內容判斷為「閱讀文本」。", "版本：預設產生一般版。"],
+    }))
+    .unwrap();
+    assert_eq!(
+        c,
+        Chosen {
+            settings: Settings {
+                student_tasks: labels(&["寫作"]),
+                minutes: Some(40),
+                ..Settings::default()
+            },
+            auto: labels(&["levels"]),
+            item_budget: 6,
+            reasons: labels(&["版本：預設產生一般版。"]),
+        }
+    );
 }

@@ -24,7 +24,7 @@ const FORBIDDEN: [&str; 7] = [
 const SHA: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 
 fn empty_settings() -> Value {
-    json!({ "material_types": [], "student_tasks": [], "answer_formats": [], "generation": [],
+    json!({ "student_tasks": [], "answer_formats": [], "generation": [],
             "levels": [], "minutes": null })
 }
 
@@ -182,7 +182,7 @@ async fn nothing_selected_still_generates_and_says_what_was_chosen() {
     );
     assert_eq!(ws["material"]["source"]["kind"], "pasted");
     assert_eq!(ws["material"]["paragraphs"].as_array().unwrap().len(), 4);
-    assert_eq!(ws["suggested"]["material_types"], json!(["閱讀文本"]));
+    assert_eq!(ws["suggested"]["student_tasks"], json!(["理解內容"]));
     assert_eq!(ws["generated"], false);
     assert_eq!(ws["title"], "The Umbrella Stand: Worksheet");
     assert!(ws["filename"]
@@ -218,7 +218,6 @@ async fn nothing_selected_still_generates_and_says_what_was_chosen() {
     }
     let chosen = &state["content"]["chosen"];
     for part in [
-        "material_types",
         "student_tasks",
         "answer_formats",
         "generation",
@@ -230,7 +229,6 @@ async fn nothing_selected_still_generates_and_says_what_was_chosen() {
             "{part}"
         );
     }
-    assert_eq!(chosen["settings"]["material_types"], json!(["閱讀文本"]));
     assert!(
         !chosen["settings"]["student_tasks"]
             .as_array()
@@ -370,16 +368,57 @@ async fn nothing_selected_still_generates_and_says_what_was_chosen() {
 }
 
 #[tokio::test]
+async fn a_setting_that_no_longer_exists_is_ignored_where_it_is_stored_or_sent() {
+    let app = test_app!();
+    let t = app.teacher("T-001", "general").await;
+    let id = direct(&app, &t, &passage("")).await["id"].as_i64().unwrap();
+    sqlx::query(
+        "UPDATE worksheets SET settings = settings || $1, suggested = suggested || $1
+          WHERE id = $2",
+    )
+    .bind(json!({ "material_types": ["閱讀文本"] }))
+    .bind(id)
+    .execute(&app.db)
+    .await
+    .unwrap();
+    let (s, v) = app.get(&format!("/api/worksheets/{id}"), Some(&t)).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert!(!v.to_string().contains("material_types"), "{v}");
+
+    let mut sent = empty_settings();
+    sent["material_types"] = json!(["閱讀文本"]);
+    sent["student_tasks"] = json!(["寫作"]);
+    let (s, v) = put_settings(&app, &t, id, sent).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["settings"]["student_tasks"], json!(["寫作"]));
+    assert!(!v.to_string().contains("material_types"), "{v}");
+    let state = app.generate_and_wait(&t, id).await;
+    assert_eq!(state["generated"], true);
+    assert!(!state.to_string().contains("素材類型"), "{state}");
+    // Neither prompt that sent it still asks for it.
+    let asking: Vec<String> = sqlx::query_scalar(
+        "SELECT DISTINCT ON (prompt_key) system_text || user_template FROM prompt_versions
+          WHERE prompt_key IN ('worksheet_tasks', 'sop_paragraph_tasks')
+          ORDER BY prompt_key, version_no DESC",
+    )
+    .fetch_all(&app.db)
+    .await
+    .unwrap();
+    assert_eq!(asking.len(), 2);
+    assert!(
+        asking
+            .iter()
+            .all(|p| !p.contains("material_types") && !p.contains("素材類型")),
+        "{asking:?}"
+    );
+}
+
+#[tokio::test]
 async fn labels_outside_the_spec_sets_are_rejected() {
     let app = test_app!();
     let t = app.teacher("T-001", "general").await;
     let id = direct(&app, &t, &passage("")).await["id"].as_i64().unwrap();
-    for field in [
-        "material_types",
-        "student_tasks",
-        "answer_formats",
-        "generation",
-    ] {
+    for field in ["student_tasks", "answer_formats", "generation"] {
         for label in FORBIDDEN {
             let mut s = empty_settings();
             s[field] = json!([label]);
@@ -397,7 +436,6 @@ async fn labels_outside_the_spec_sets_are_rejected() {
     assert_eq!(status, StatusCode::BAD_REQUEST);
     // Every exact label is accepted, multi-select across all groups.
     let all = json!({
-        "material_types": ["閱讀文本", "聽力素材", "影片素材", "圖像素材", "資料／數據"],
         "student_tasks": ["理解內容", "字彙練習", "文法／句型練習", "比較／分類", "推論／預測", "評估／提出理由",
                           "蒐集資料", "整理／分析資料", "討論／分享", "小組共同完成", "寫作", "製作成果", "成果發表",
                           "學習反思", "自我評量", "同儕互評"],
@@ -1103,7 +1141,6 @@ async fn from_a_lesson_everything_is_prefilled_and_the_sop_is_only_changed_on_co
     assert_eq!(ws["brief"]["exit_ticket"][0]["text"], "What surprised you?");
     // Suggested options come from the SOP: 分析資訊 → 推論／預測 (spec §8), warm-up, objectives, frames.
     let suggested = &ws["suggested"];
-    assert_eq!(suggested["material_types"], json!(["閱讀文本"]));
     assert_eq!(suggested["student_tasks"], json!(["推論／預測"]));
     for g in [
         "加入暖身活動",

@@ -934,7 +934,7 @@ async fn adopted_items_keep_their_origin_and_older_documents_still_read() {
     assert_eq!(c["exit_ticket"]["items"][0]["objective_id"], "");
     assert_eq!(
         c["options"],
-        json!({ "material_types": null, "generation": null,
+        json!({ "generation": null,
         "levels": null, "minutes": null, "exit_ticket": null })
     );
 }
@@ -961,8 +961,7 @@ async fn a_worksheet_from_the_sop_uses_the_choices_made_in_the_steps_and_asks_no
                   "tasks": [{ "id": "t2", "function": "analyze", "text": "What will happen?",
                              "answer_format": "選擇題" }] }
             ],
-            "options": { "material_types": ["閱讀文本"],
-                         "generation": ["顯示學習目標", "提供字詞表"],
+            "options": { "generation": ["顯示學習目標", "提供字詞表"],
                          "levels": ["basic", "standard"], "minutes": 40, "exit_ticket": false }
         }),
     )
@@ -1003,7 +1002,6 @@ async fn a_worksheet_from_the_sop_uses_the_choices_made_in_the_steps_and_asks_no
         "levels",
         "minutes",
         "skip_exit_ticket",
-        "material_types",
     ] {
         assert_eq!(ws["settings"][key], settings[key], "{key}");
     }
