@@ -72,6 +72,8 @@ export function notificationLine(item: NotificationItem): NotificationLine {
         // The worksheet's address opens its conversation with this worksheet shown.
         to: p.worksheet_id ? `/worksheets/${p.worksheet_id}` : p.prep_session_id ? `/prep/${p.prep_session_id}` : null,
       };
+    case "announcement":
+      return { text: `更新公告：${p.title ?? ""}`, to: p.announcement_id ? `/?announcement=${p.announcement_id}` : null };
     default:
       // A newer server may send a kind this client does not know yet.
       return { text: "有一則新通知", to: null };

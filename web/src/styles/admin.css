@@ -512,7 +512,7 @@
 /* 更新公告 (admin) */
 .announcement-way {
   min-width: 0;
-  margin: 0;
+  margin: var(--space-sm) 0 0;
   padding: 0;
   border: 0;
 }
