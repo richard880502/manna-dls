@@ -836,6 +836,12 @@ summary {
   white-space: nowrap;
 }
 
+/* A finished step's note (配圖: why there is no picture) is a sentence: its own line, wrapping. */
+.run-progress-step.is-done .run-progress-note {
+  grid-column: 2 / -1;
+  white-space: normal;
+}
+
 .run-progress-step.is-failed {
   color: var(--color-error);
 }

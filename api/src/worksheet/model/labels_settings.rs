@@ -353,6 +353,50 @@ impl ScaffoldType {
 
 // ---------------------------------------------------------------- settings
 
+/// Longest description of a picture the teacher asks for.
+pub const PICTURE_WHAT_CHARS: usize = 120;
+
+/// Where the teacher may ask for a picture (issue #655), in the order they are stored.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
+#[serde(rename_all = "snake_case")]
+pub enum PicturePlace {
+    Warmup,
+    /// The task blocks (閱讀理解題: the questions): one picture, in the block it suits best.
+    Tasks,
+    ExitTicket,
+}
+
+/// 「需要配圖」: the teacher wants a picture in this place.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct PictureAsk {
+    pub place: PicturePlace,
+    /// What to draw, in the teacher's words; empty: Manna decides.
+    #[serde(default)]
+    pub what: String,
+}
+
+/// The asks checked (one per place, a short description without a web address) and put in
+/// the order of the places.
+pub fn normalise_pictures(asks: &[PictureAsk]) -> Result<Vec<PictureAsk>, String> {
+    let mut out: Vec<PictureAsk> = Vec::new();
+    for ask in asks {
+        if out.iter().any(|a| a.place == ask.place) {
+            return Err("同一個位置只能指定一張圖。".to_string());
+        }
+        let what = crate::text::collapse_ws(&ask.what);
+        max_chars("要畫什麼", &what, PICTURE_WHAT_CHARS)?;
+        if crate::worksheet::images::names_a_resource(&what) {
+            return Err("要畫什麼不能有網址。".to_string());
+        }
+        out.push(PictureAsk {
+            place: ask.place,
+            what,
+        });
+    }
+    out.sort_by_key(|a| a.place);
+    Ok(out)
+}
+
 /// The teacher's selections in the four option blocks (all multi-select, all optional), the
 /// selected versions and the optional 預計完成時間; what to make (`output`) and, for the outputs
 /// made per Bloom level, the target levels and how many questions.
@@ -382,6 +426,9 @@ pub struct Settings {
     pub language_objective: Option<String>,
     /// The sheet has no exit ticket (a lesson's SOP turned it off). False: it ends with one.
     pub skip_exit_ticket: bool,
+    /// The places the teacher asked for a picture in; none: Manna decides.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub pictures: Vec<PictureAsk>,
 }
 
 /// A partial `Settings` (`POST /api/worksheets { settings }`, `PUT …/:id { settings }`): the
@@ -407,6 +454,7 @@ pub struct SettingsPatch {
     #[serde(deserialize_with = "crate::serde_support::double_option")]
     pub language_objective: Option<Option<String>>,
     pub skip_exit_ticket: Option<bool>,
+    pub pictures: Option<Vec<PictureAsk>>,
 }
 
 impl SettingsPatch {
@@ -448,6 +496,9 @@ impl SettingsPatch {
         }
         if let Some(v) = self.skip_exit_ticket {
             s.skip_exit_ticket = v;
+        }
+        if let Some(v) = &self.pictures {
+            s.pictures = v.clone();
         }
         s
     }
@@ -522,11 +573,12 @@ impl Settings {
             content_objective,
             language_objective,
             skip_exit_ticket: self.skip_exit_ticket,
+            pictures: normalise_pictures(&self.pictures)?,
         })
     }
 
     /// The same settings with what says what to make (`output`, `bloom`, `question_count`,
-    /// `bloom_counts`, the two objectives) taken from `other`.
+    /// `bloom_counts`, the two objectives) and the pictures asked for taken from `other`.
     pub fn with_focus_of(mut self, other: &Settings) -> Settings {
         self.output = other.output;
         self.bloom = other.bloom.clone();
@@ -534,6 +586,7 @@ impl Settings {
         self.bloom_counts = other.bloom_counts.clone();
         self.content_objective = other.content_objective.clone();
         self.language_objective = other.language_objective.clone();
+        self.pictures = other.pictures.clone();
         self
     }
 

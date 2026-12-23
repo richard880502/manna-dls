@@ -1811,3 +1811,57 @@ async fn the_summary_follows_the_switch() {
     let (s, _) = app.get("/api/community/mine/summary", None).await;
     assert_eq!(s, StatusCode::UNAUTHORIZED);
 }
+
+/// What the author typed under 「需要配圖」 does not go with a copy (拿來改).
+#[tokio::test]
+async fn a_copy_does_not_carry_the_pictures_the_author_asked_for() {
+    let app = test_app!();
+    switch(&app, true).await;
+    let owner = app.teacher("T-OWNER", "general").await;
+    let other = app.teacher("T-OTHER", "general").await;
+    let (s, v) = app
+        .post(
+            "/api/worksheets",
+            Some(&owner),
+            json!({
+                "material": {"title": "Asked Pictures", "text": P.join("\n\n")},
+                "settings": {"pictures": [{"place": "warmup", "what": "SECRET-PICTURE-WORDS"}]},
+            }),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    let ws = v["id"].as_i64().unwrap();
+    let (s, v) = app
+        .post(
+            &format!("/api/worksheets/{ws}/generate"),
+            Some(&owner),
+            json!({}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
+    app.wait_worksheet_jobs(&owner, ws).await;
+    let (_, v) = app
+        .get(&format!("/api/worksheets/{ws}"), Some(&owner))
+        .await;
+    assert_eq!(
+        v["content"]["chosen"]["settings"]["pictures"][0]["what"],
+        "SECRET-PICTURE-WORDS"
+    );
+    share(&app, &owner, ws, "name", true).await;
+    let (s, v) = app
+        .post(
+            &format!("/api/community/worksheets/{ws}/remix"),
+            Some(&other),
+            json!({}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    let copy = v["worksheet_id"].as_i64().unwrap();
+    let (s, v) = app
+        .get(&format!("/api/worksheets/{copy}"), Some(&other))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert!(v["settings"].get("pictures").is_none(), "{}", v["settings"]);
+    let chosen = &v["content"]["chosen"]["settings"];
+    assert!(chosen.is_object() && chosen.get("pictures").is_none());
+}

@@ -848,3 +848,258 @@ async fn open_pictures_are_resumed_or_failed_after_a_restart() {
         .unwrap()
         .contains("系統更新後"));
 }
+
+// ---------------------------------------------------------------- 需要配圖
+
+/// A worksheet whose teacher asked for these pictures, generated.
+async fn asked(app: &common::TestApp, t: &str, text: &str, settings: Value) -> (i64, Value) {
+    let (s, v) = app
+        .post(
+            "/api/worksheets",
+            Some(t),
+            json!({ "material": { "title": "The Umbrella Stand", "text": text }, "settings": settings }),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    let id = v["id"].as_i64().unwrap();
+    let state = app.generate_and_wait(t, id).await;
+    (id, state)
+}
+
+fn block_of_kind<'a>(state: &'a Value, kind: &str) -> &'a Value {
+    state["content"]["blocks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|b| b["kind"] == kind)
+        .unwrap_or_else(|| panic!("no {kind} block in {state}"))
+}
+
+fn image_slots(block: &Value) -> Vec<Value> {
+    block["image_slots"].as_array().cloned().unwrap_or_default()
+}
+
+/// The pictures step once nothing is being drawn any more.
+async fn pictures_step(app: &common::TestApp, t: &str, id: i64) -> Option<Value> {
+    app.wait_images(t, id).await;
+    let (s, v) = app.get(&format!("/api/worksheets/{id}"), Some(t)).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    v["progress"]["steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["key"] == "pictures")
+        .cloned()
+}
+
+/// What the text model got at the first call of a module.
+async fn first_snapshot(app: &common::TestApp, module: &str) -> String {
+    interactions(app, module).await[0]
+        .input_snapshot
+        .to_string()
+}
+
+async fn regenerate_block(app: &common::TestApp, t: &str, id: i64, block: &str) -> Value {
+    let (s, v) = app
+        .post(
+            &format!("/api/worksheets/{id}/blocks/{block}/regenerate"),
+            Some(t),
+            json!({}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
+    app.wait_worksheet(t, id).await
+}
+
+#[tokio::test]
+async fn an_asked_warmup_picture_is_asked_of_the_model_and_drawn() {
+    let dir = TempDir::new();
+    let app = test_app!(dir.configure(Some(ImageConfig::fake()), None));
+    let t = app.teacher("T-IMG-ASK-1", "general").await;
+    let what = "一把放在店門口的雨傘";
+    let settings = json!({ "pictures": [{ "place": "warmup", "what": what }] });
+    let (id, state) = asked(&app, &t, &passage(""), settings).await;
+    let slots = image_slots(block_of_kind(&state, "warmup"));
+    assert_eq!(slots.len(), 1, "{slots:?}");
+    let slot_id = slots[0]["id"].as_str().unwrap();
+    assert!(slot_id.starts_with("warmup-r"), "{slot_id}");
+    let images = app.wait_images(&t, id).await;
+    assert_eq!(slot(&images, slot_id)["status"], "done", "{images}");
+    let printed = sheet(&app, &t, id, "student").await;
+    let warmup = &printed["blocks"][0];
+    assert_eq!(warmup["images"][0]["slot_id"], slot_id, "{warmup}");
+    let step = pictures_step(&app, &t, id).await.unwrap();
+    assert_eq!(
+        (step["status"].as_str(), step["label"].as_str()),
+        (Some("done"), Some("配圖"))
+    );
+    assert!(step.get("note").is_none(), "{step}");
+    let request = first_snapshot(&app, "worksheet_warmup").await;
+    assert!(
+        request.contains("圖片位置") && request.contains(what),
+        "{request}"
+    );
+    // The exit ticket was not asked for: its request is as before.
+    let request = first_snapshot(&app, "worksheet_exit_ticket").await;
+    assert!(!request.contains("image_slots"), "{request}");
+
+    // Made again, it asks again: a new slot with a new picture.
+    let block = block_of_kind(&state, "warmup")["id"].as_str().unwrap();
+    let again = regenerate_block(&app, &t, id, block).await;
+    let slots = image_slots(block_of_kind(&again, "warmup"));
+    assert_eq!(slots.len(), 1, "{slots:?}");
+    let new_id = slots[0]["id"].as_str().unwrap();
+    assert_ne!(new_id, slot_id);
+    let images = app.wait_images(&t, id).await;
+    assert_eq!(slot(&images, new_id)["status"], "done", "{images}");
+}
+
+#[tokio::test]
+async fn an_asked_picture_the_model_leaves_out_is_added() {
+    let dir = TempDir::new();
+    let app = test_app!(dir.configure(Some(ImageConfig::fake()), None));
+    let t = app.teacher("T-IMG-ASK-2", "general").await;
+    let settings = json!({ "pictures": [
+        { "place": "exit_ticket" },
+        { "place": "warmup", "what": "一把放在店門口的雨傘" },
+    ] });
+    let (id, state) = asked(&app, &t, &passage("FAKE_WS_NO_SLOTS"), settings).await;
+    let warmup = image_slots(block_of_kind(&state, "warmup"));
+    assert_eq!(warmup.len(), 1, "{warmup:?}");
+    assert_eq!(warmup[0]["prompt_en"], "一把放在店門口的雨傘");
+    let exit = image_slots(block_of_kind(&state, "exit_ticket"));
+    assert_eq!(exit.len(), 1, "{exit:?}");
+    assert_eq!(exit[0]["purpose_zh"], "老師指定這一區要配圖");
+    assert!(exit[0]["prompt_en"]
+        .as_str()
+        .unwrap()
+        .starts_with("An illustration that goes with this classroom activity: "));
+    let images = app.wait_images(&t, id).await;
+    for s in [&warmup[0], &exit[0]] {
+        assert_eq!(slot(&images, s["id"].as_str().unwrap())["status"], "done");
+    }
+    let payload: Value =
+        sqlx::query_scalar("SELECT payload FROM usage_logs WHERE event = 'worksheet_generated'")
+            .fetch_one(&app.db)
+            .await
+            .unwrap();
+    assert_eq!(
+        (
+            payload["pictures_asked"].as_i64(),
+            payload["pictures_added"].as_i64()
+        ),
+        (Some(2), Some(2))
+    );
+    // Made again with the model still writing none, the old slot and its picture stay.
+    let block = block_of_kind(&state, "exit_ticket")["id"].as_str().unwrap();
+    let again = regenerate_block(&app, &t, id, block).await;
+    assert_eq!(image_slots(block_of_kind(&again, "exit_ticket")), exit);
+    assert!(pictures_step(&app, &t, id).await.is_none());
+}
+
+#[tokio::test]
+async fn a_sheet_without_a_picture_says_so_on_the_step() {
+    let dir = TempDir::new();
+    let app = test_app!(dir.configure(Some(ImageConfig::fake()), None));
+    let t = app.teacher("T-IMG-ASK-3", "general").await;
+    let (id, state) = asked(&app, &t, &passage("FAKE_WS_NO_SLOTS"), json!({})).await;
+    assert!(slots_of(&state).is_empty());
+    let step = pictures_step(&app, &t, id).await.unwrap();
+    assert_eq!(
+        (step["status"].as_str(), step["note"].as_str()),
+        (Some("done"), Some("這次沒有安排圖片")),
+        "{step}"
+    );
+    // Nothing asked, nothing mentioned: the warm-up's request has no picture slots.
+    let request = first_snapshot(&app, "worksheet_warmup").await;
+    assert!(
+        !request.contains("image_slots") && !request.contains("圖片位置"),
+        "{request}"
+    );
+}
+
+#[tokio::test]
+async fn a_picture_that_fails_is_counted_and_the_teacher_can_add_hers() {
+    let dir = TempDir::new();
+    let app = test_app!(dir.configure(Some(ImageConfig::fake()), None));
+    let t = app.teacher("T-IMG-ASK-4", "general").await;
+    let settings =
+        json!({ "pictures": [{ "place": "warmup", "what": "FAKE_IMG_FAIL an umbrella" }] });
+    let (id, state) = asked(&app, &t, &passage("FAKE_WS_NO_SLOTS"), settings).await;
+    let slot_id = image_slots(block_of_kind(&state, "warmup"))[0]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let step = pictures_step(&app, &t, id).await.unwrap();
+    assert_eq!(
+        (step["status"].as_str(), step["note"].as_str()),
+        (Some("done"), Some("1 張沒有畫成功")),
+        "{step}"
+    );
+    let images = app.wait_images(&t, id).await;
+    let failed = slot(&images, &slot_id);
+    assert_eq!(failed["status"], "failed");
+    assert!(!failed["message"].as_str().unwrap().is_empty());
+    let (s, v) = app
+        .post_multipart(
+            &format!("/api/worksheets/{id}/image-slots/{slot_id}/upload"),
+            Some(&t),
+            &[Part::File("file", "mine.png", &png(20, 20))],
+        )
+        .await;
+    assert!(s.is_success(), "{s} {v}");
+    let images = app.wait_images(&t, id).await;
+    assert_eq!(slot(&images, &slot_id)["status"], "done", "{images}");
+    let step = pictures_step(&app, &t, id).await.unwrap();
+    assert!(step.get("note").is_none(), "{step}");
+}
+
+#[tokio::test]
+async fn an_asked_picture_is_drawn_before_the_cap_drops_any() {
+    let dir = TempDir::new();
+    let app = test_app!(dir.configure(Some(fake_images(|c| c.max_per_worksheet = 1)), None));
+    let t = app.teacher("T-IMG-ASK-5", "general").await;
+    let settings = json!({ "pictures": [{ "place": "exit_ticket" }] });
+    let (id, state) = asked(&app, &t, &passage(""), settings).await;
+    let slots = slots_of(&state);
+    assert_eq!(slots.len(), 2, "{slots:?}");
+    let exit = image_slots(block_of_kind(&state, "exit_ticket"))[0]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let images = app.wait_images(&t, id).await;
+    assert_eq!(slot(&images, &exit)["status"], "done", "{images}");
+    let task = slots[0].1["id"].as_str().unwrap();
+    assert_ne!(task, exit);
+    assert_eq!(slot(&images, task)["status"], "skipped", "{images}");
+}
+
+#[tokio::test]
+async fn comprehension_questions_get_the_asked_picture() {
+    let dir = TempDir::new();
+    let app = test_app!(dir.configure(Some(ImageConfig::fake()), None));
+    let t = app.teacher("T-IMG-ASK-6", "general").await;
+    let settings = json!({ "output": "comprehension", "pictures": [
+        { "place": "tasks", "what": "一把雨傘" },
+        { "place": "warmup" },
+    ] });
+    let (id, state) = asked(&app, &t, &passage(""), settings).await;
+    let slots = slots_of(&state);
+    assert_eq!(slots.len(), 1, "{slots:?}");
+    assert_eq!(slots[0].1["prompt_en"], "一把雨傘");
+    let images = app.wait_images(&t, id).await;
+    assert_eq!(
+        slot(&images, slots[0].1["id"].as_str().unwrap())["status"],
+        "done"
+    );
+    assert!(state["content"]["notices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|n| n == "你要放在暖身活動的圖沒有放：這份學習單沒有暖身活動。"));
+    assert!(pictures_step(&app, &t, id).await.is_some());
+
+    // Made again, the block keeps its picture.
+    let again = regenerate_block(&app, &t, id, &slots[0].0).await;
+    assert_eq!(slots_of(&again), slots);
+}

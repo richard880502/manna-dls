@@ -30,7 +30,14 @@ type WsScaffoldType = "verbal" | "instructional" | "procedural";   // 語言／�
 interface WorksheetSettings {
   material_types: string[]; student_tasks: string[]; answer_formats: string[]; generation: string[];
   levels: WsLevel[]; minutes: number | null;
+  pictures?: WsPictureAsk[];   // 「需要配圖」（#655）；沒有指定時 JSON 裡沒有這個欄位（由 Manna 決定）。PUT { settings: { pictures: [] } } 清掉
 }
+type WsPicturePlace = "warmup" | "tasks" | "exit_ticket";
+interface WsPictureAsk { place: WsPicturePlace; what: string }
+// place：tasks＝任務區塊（完整學習單的閱讀任務、閱讀理解題的題目），整份只要一張，放在最適合的那一區。
+// what：≤120 字（空白先合併），""＝由 Manna 決定畫什麼。每個位置最多一筆，依 warmup、tasks、exit_ticket 的順序存。
+// 400：同一個位置兩次「同一個位置只能指定一張圖。」、超過字數「要畫什麼最多 120 字。」、寫了網址「要畫什麼不能有網址。」
+// 換教材時 suggested 重算，pictures 保留。分享出去的學習單被「拿來改」或「挑大題合成」時不帶走（settings 與 content.chosen 都拿掉）。
 
 // 教材接縫：產生器只認這個形狀。目前的來源是「貼上的文字」與「課例 SOP 的教材」。
 interface WorksheetMaterial {
@@ -1233,7 +1240,7 @@ interface PrepTurn {
 | `IMAGE_SIZE` | 預設 `1536x1024`；`auto` 或 `寬x高`，兩邊都是 16 的倍數、16–3840、長寬比 1:3 到 3:1 |
 | `IMAGE_TIMEOUT_SECS` | 預設 180 |
 | `IMAGE_CONCURRENCY` | 全站同時產圖的張數（全域 semaphore），預設 2 |
-| `IMAGE_MAX_PER_WORKSHEET` | 每份學習單自動產生的圖最多幾張（依學習單順序），預設 6；`0` 表示一律不自動產圖 |
+| `IMAGE_MAX_PER_WORKSHEET` | 每份學習單自動產生的圖最多幾張（老師指定的先，其餘依學習單順序），預設 6；`0` 表示一律不自動產圖 |
 | `IMAGE_MAX_REGENERATIONS` | 每份學習單「重畫」的次數上限（所有圖合計），預設 10 |
 
 設定有誤只會關掉圖片並在啟動日誌警告。`ImageConfig` 的 `Debug` 不印金鑰；錯誤只帶 HTTP 狀態（被擋下時另帶 OpenAI 的固定錯誤碼 `moderation_blocked`），不帶回應內容或網址。
@@ -1273,17 +1280,20 @@ interface WsImageSlot {
 - **誰寫**：圖片開啟時，
   - 一般學習單的逐段任務步驟（`worksheet_tasks`）：每個區塊最多 1 個（一次呼叫寫全部區塊，輸出預算有限），schema 放在 `items` 之後；
   - 照版型產生（`worksheet_template_section`，「照我的學習單做」）：每個區塊最多 2 個，放在最後（先寫區塊，再寫需要的圖）。版型的來源範例是掃描檔、OCR 數到圖（`materials.ocr_pages[].pictures`）時，規則多一行告訴模型範例裡有幾張圖。需要教師自己素材的區塊（`needs_external_material`）通常不會要圖，假模型也不給；
-  - 暖身、Exit ticket、閱讀理解題／分層練習、備課對話的「改學習單」不寫圖片位置（改學習單會保留區塊原本的圖片位置）。
+  - 暖身與 Exit ticket（`worksheet_warmup`、`worksheet_exit_ticket`）：最多 1 個，而且**只有**老師為那個位置指定了圖，或「教師的要求」提到圖（圖、照片、插畫，或 picture／image／photo／illustration，不分大小寫）時才問；否則送給模型的請求和以前一模一樣；
+  - 閱讀理解題／分層練習、備課對話的「改學習單」不寫圖片位置（改學習單會保留區塊原本的圖片位置）。
+- **老師指定的圖**（`settings.pictures`，`images::asked`）：圖片規則後面多一行。逐段任務步驟：至少一個區塊要寫圖片位置（老師的話，或「選最能幫助學生理解這一區的畫面」）；暖身、Exit ticket：這一區一定要寫 1 個。只有提到圖時：說的是這一區才寫。照版型產生時，暖身與 Exit ticket 的區塊、以及第一個任務區塊也帶這一行。
+- **保證**（`images::asked::settle`，整份產生存檔前）：指定的位置沒有任何圖片位置時，伺服器自己加一個（`tasks` 加在第一個任務區塊；id `{區塊}-r{輪次}-ask`）。有寫要畫什麼：同「加一張圖」的「請 Manna 畫」；沒寫：`purpose_zh`「老師指定這一區要配圖」、`prompt_en` 由這一區第一題寫成（清理後沒東西就用一句通用的描述）。產生失敗的空區塊照樣加。圖片關閉或沒有儲存空間時也加，圖片紀錄是 `skipped`，老師可以上傳自己的圖。學習單上沒有那一區時寫進 `content.notices`，例如「你要放在暖身活動的圖沒有放：這份學習單沒有暖身活動。」（「閱讀任務／題目」「Exit ticket」同樣寫法）。閱讀理解題只有指定了圖才排圖。
 - **schema**：每個字串有 `maxLength`、陣列有 `maxItems`，屬性依寫出順序，`kind` 是 enum（scene／object／icon）。圖片規則（prompt key `worksheet_image_slots`，可在管理頁改）以「圖片位置：…」附在 user 訊息後。
 - **伺服器清理**（`images::clean_slots`，不會因此多一次修正呼叫）：字串截到上限；寫了網址或 e-mail 的拿掉；模型仍寫出 `photo_needed` 時改成 `scene` 照常產圖（沒有畫面描述就用替代文字）；沒有畫面描述也沒有替代文字的拿掉；重複的拿掉；超過上限的只留前面；`alt_en`／`purpose_zh` 空的由其他欄位補。**需要真實照片的改成 `photo_needed`**：提到地圖、國旗、肖像、名人、總統、國王、歷史、戰爭、地標、紀念碑、商標、品牌、照片，或出現連續兩個大寫開頭的字（`Eiffel Tower`、`Taylor Swift`；`Mrs. Lin` 這種有句點的稱謂不算）。`photo_needed` **從不產圖**，只留空框請老師放。
 - **存檔**：`PUT /api/worksheets/:id` 送回的 `image_slots` 照樣檢查：每區最多 2 個、id 1–40 字元且整份唯一、各欄位不超過上限、`kind` 只能是四個值之一，否則 400。編輯器的存檔會原樣送回；老師改區塊、搬移、逐區修改都會保留。
-- **重新產生區塊**：圖片開啟時，新區塊用模型新寫的位置（新 id，所以會產新圖；舊圖還在，按「復原上一版」就回來）；圖片關閉時保留原本的位置與圖。
+- **重新產生區塊**：這次有問模型要圖片位置時，新區塊用模型新寫的位置（新 id，所以會產新圖；舊圖還在，按「復原上一版」就回來）；沒有問時（圖片關閉、沒有指定也沒有提到的暖身與 Exit ticket、閱讀理解題）保留原本的位置與圖。暖身、Exit ticket 或指定了圖的任務區塊，模型一個都沒寫時也保留原本的。照「產生時的設定」（`content.chosen`）指定了圖、而那個位置還是沒有圖片位置時，照上面的保證補一個（任務區塊：其他任務區塊都沒有圖時才補，也才要求模型寫）。
 
 ## 產圖
 
 **所有圖片位置都會產圖**（主持人 2026-11-17 決定）：以前地圖、國旗、真實人物、地標、歷史這類「需要真實照片」的位置會跳過、留給老師；現在一律由 AI 畫成插圖，畫得不對由老師重畫、換圖或拿掉（`0026_images_always_drawn.sql`：`worksheet_image_slots` 第 2 版拿掉 `photo_needed`）。舊學習單裡已經被跳過的位置可以直接按「重畫」。
 
-1. 學習單或單一區塊產生完、存檔後（`cause = generate`／`regenerate`），伺服器依學習單順序看每個啟用區塊的圖片位置；從沒有圖片紀錄的位置各新增一筆（`images::enqueue`）：
+1. 學習單或單一區塊產生完、存檔後（`cause = generate`／`regenerate`），伺服器依學習單順序看每個啟用區塊的圖片位置（老師指定的那幾個排在最前面，所以每份的張數上限不會先丟掉它們）；從沒有圖片紀錄的位置各新增一筆（`images::enqueue`）：
    - 圖片關閉 → `skipped`；沒有檔案儲存 → `skipped`；
    - 這份學習單自動產生的圖已達 `IMAGE_MAX_PER_WORKSHEET` → `skipped`（「…已經到上限；這一張可以按「重畫」，或上傳自己的圖。」）；
    - 其他 → `queued`，開一個背景工作。

@@ -156,9 +156,15 @@ pub(super) fn may_draw(state: &AppState) -> bool {
     state.images.enabled() && state.storage.is_some()
 }
 
-/// The pictures step, when the run may draw pictures.
-pub(super) fn pictures_step(state: &AppState) -> Option<Step> {
-    may_draw(state).then(|| Step::new(progress::PICTURES, progress::L_PICTURES))
+/// The pictures step, when the run may draw pictures; `asked`: the teacher asked for one, so
+/// the step does not say it may come to nothing.
+pub(super) fn pictures_step(state: &AppState, asked: bool) -> Option<Step> {
+    let label = if asked {
+        progress::L_PICTURES
+    } else {
+        progress::L_PICTURES_MAYBE
+    };
+    may_draw(state).then(|| Step::new(progress::PICTURES, label))
 }
 
 /// Starts the progress of run `run_no` of a worksheet: reading the material, then `steps`.
@@ -243,19 +249,24 @@ pub async fn runs_steps(
     // The pictures of finished runs still queued or being drawn, by worksheet. A row open for
     // longer than the picture jobs' stale limit (and held by no job here) died with the server:
     // it counts as over (the pictures' own reads mark it failed), so nothing is written here.
+    // The same query counts the run's pictures that failed and are still the slot's current one.
     let pictures: Vec<i64> = runs
         .iter()
         .filter(|(_, s)| s.finished)
         .flat_map(|(_, s)| s.pictures.iter().copied())
         .collect();
-    let drawing: HashMap<i64, i64> = if pictures.is_empty() {
+    let counts: HashMap<i64, (i64, i64)> = if pictures.is_empty() {
         HashMap::new()
     } else {
-        sqlx::query_as::<_, (i64, i64)>(
-            "SELECT worksheet_id, COUNT(*) FROM worksheet_images
-              WHERE id = ANY($1) AND status IN ('queued', 'running')
-                AND (COALESCE(started_at, created_at) >= now() - make_interval(secs => $2::float8)
-                     OR id = ANY($3))
+        sqlx::query_as::<_, (i64, i64, i64)>(
+            "SELECT worksheet_id,
+                    COUNT(*) FILTER (WHERE status IN ('queued', 'running')
+                       AND (COALESCE(started_at, created_at)
+                              >= now() - make_interval(secs => $2::float8)
+                            OR id = ANY($3))),
+                    COUNT(*) FILTER (WHERE status = 'failed' AND current)
+               FROM worksheet_images
+              WHERE id = ANY($1)
               GROUP BY worksheet_id",
         )
         .bind(&pictures)
@@ -264,13 +275,14 @@ pub async fn runs_steps(
         .fetch_all(db)
         .await?
         .into_iter()
+        .map(|(id, left, failed)| (id, (left, failed)))
         .collect()
     };
     for (want, mut stored) in runs {
         let mut open = want.running;
         if stored.finished && !stored.pictures.is_empty() {
             let total = stored.pictures.len();
-            let left = drawing.get(&want.worksheet_id).copied().unwrap_or(0);
+            let (left, failed) = counts.get(&want.worksheet_id).copied().unwrap_or_default();
             let done = total.saturating_sub(usize::try_from(left).unwrap_or(0));
             if let Some(step) = stored
                 .steps
@@ -285,6 +297,7 @@ pub async fn runs_steps(
                 } else {
                     step.status = progress::StepStatus::Done;
                     step.label = progress::L_PICTURES.to_string();
+                    step.note = (failed > 0).then(|| format!("{failed} 張沒有畫成功"));
                 }
             }
         }

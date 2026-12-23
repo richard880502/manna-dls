@@ -1,7 +1,8 @@
 import { DRAFT_PREFIX, ORIGIN_PREFIX, readJson, writeJson } from "./storage";
 // 長課文與「回上一步」: the words and small rules shared by the home page, the conversation page
 // and the worksheet page when a material is long or generation fails because of it.
-import type { MaterialChoice, PrepSession, Sample } from "../api/types";
+import type { MaterialChoice, PrepSession, Sample, WsPictureAsk } from "../api/types";
+import { readAsks } from "./pictureAsks";
 import { TIERED_NAME, TOOL_CHIP, type HomeTool, type ReadingMode, type Tool } from "./create";
 import type { FixedPresetId } from "./bloom";
 import type { ChatTool } from "./start";
@@ -159,6 +160,8 @@ export interface HomeDraft {
   classId?: number | null;
   bloom?: FixedPresetId | null;
   formats?: string[];
+  /** 這次的設定 → 需要配圖 (empty or absent: Manna decides). */
+  pictures?: WsPictureAsk[];
 }
 
 export const emptyHomeDraft = (): HomeDraft => ({
@@ -186,6 +189,7 @@ function asDraft(value: unknown): HomeDraft | null {
     count: typeof v.count === "string" ? v.count : "",
     modeDone: v.modeDone === true,
     later: v.later === true,
+    pictures: readAsks(v.pictures),
   };
 }
 
@@ -239,6 +243,7 @@ export function draftFromSession(s: PrepSession): HomeDraft {
         }
       : null,
     selection: selected && selected.length > 0 ? selected : null,
+    pictures: readAsks(s.options?.pictures),
     // The session was made with this material, so its long-material notice is already answered.
     longOk: s.material ? s.material.id : null,
     // 邊讀邊做／讀完再做 is told by the first turn's kind; any other kind leaves it unanswered.

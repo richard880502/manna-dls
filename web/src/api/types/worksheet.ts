@@ -29,6 +29,15 @@ export type WsOutput = "worksheet" | "comprehension" | "tiered";
 /** 每個層次的題數（0–12，合計 3–30）；有值時取代 `bloom` 與 `question_count` */
 export type BloomCounts = Partial<Record<Bloom, number>>;
 
+/** 需要配圖的位置：暖身活動、任務（閱讀任務或閱讀理解題的題目）、Exit ticket。 */
+export type WsPicturePlace = "warmup" | "tasks" | "exit_ticket";
+
+/** 老師要求某一區一定要有圖；`what` 是要畫什麼（≤120 字，""＝Manna 決定）。 */
+export interface WsPictureAsk {
+  place: WsPicturePlace;
+  what: string;
+}
+
 /** 四個區塊的選取（規格 §5 的標籤，逐字）；都可以是空陣列。 */
 export interface WorksheetSettings {
   material_types: string[];
@@ -52,6 +61,8 @@ export interface WorksheetSettings {
   content_objective?: string | null;
   /** 語言目標（≤300，一行一項） */
   language_objective?: string | null;
+  /** 需要配圖的位置（一個位置最多一筆，依 warmup、tasks、exit_ticket）；沒有要求時沒有這一欄 */
+  pictures?: WsPictureAsk[];
 }
 
 /** 教材接縫：產生器只認這個形狀。 */

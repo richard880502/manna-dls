@@ -307,3 +307,120 @@ describe("「加一張圖」", () => {
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "在 B 區 加一張圖" })).not.toBeInTheDocument());
   });
 });
+
+/** One block with no picture slot, and no pictures on the worksheet. */
+const bare = (overrides: Partial<WorksheetState> = {}): WorksheetState =>
+  wsState({
+    content: worksheetContent([block("b1", { title: "Paragraph 1: Find" })], {
+      show_objectives: false,
+      levels: ["standard"],
+    }),
+    images: images([]),
+    ...overrides,
+  });
+
+const open = (state: WorksheetState, extra: Record<string, unknown> = {}) => {
+  const api = mockApi({ ...baseRoutes(), "GET /api/worksheets": [], [`GET ${WS}`]: state, ...extra });
+  stubPictures();
+  renderApp("/worksheets/5");
+  return api;
+};
+
+describe("加一張圖 beside a block (#652)", () => {
+  it("is a button on a block without a picture, and not also in 更多…", async () => {
+    open(bare());
+    const user = userEvent.setup();
+    const area = await region("A");
+    const button = area.getByRole("button", { name: "加一張圖（區塊 A）" });
+    await user.click(area.getByRole("button", { name: /更多/ }));
+    expect(screen.getAllByRole("button", { name: /加一張圖/ })).toEqual([button]);
+  });
+
+  it("is only in 更多… on a block that has a picture", async () => {
+    open(wsState());
+    const user = userEvent.setup();
+    const area = await region("A");
+    expect(area.queryByRole("button", { name: /加一張圖/ })).not.toBeInTheDocument();
+    await user.click(area.getByRole("button", { name: /更多/ }));
+    expect(screen.getByRole("button", { name: "加一張圖" })).toBeInTheDocument();
+  });
+
+  it("gives the focus back to the button on cancel, and to 更多… once the picture is added", async () => {
+    open(bare(), { [`POST ${UPLOAD}`]: () => withNewSlot(bare(), "b1", { source: "upload" }) });
+    const user = userEvent.setup();
+    const area = await region("A");
+    const button = area.getByRole("button", { name: "加一張圖（區塊 A）" });
+    await user.click(button);
+    let dialog = await screen.findByRole("dialog", { name: "在 A 區 加一張圖" });
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(button).toHaveFocus();
+
+    await user.click(button);
+    dialog = await screen.findByRole("dialog", { name: "在 A 區 加一張圖" });
+    const file = new File([new Uint8Array([137, 80, 78, 71])], "map.png", { type: "image/png" });
+    await user.upload(within(dialog).getByLabelText("選擇圖片"), file);
+    await user.click(within(dialog).getByRole("button", { name: "加上去" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(area.queryByRole("button", { name: /加一張圖/ })).not.toBeInTheDocument();
+    expect(area.getByRole("button", { name: /更多/ })).toHaveFocus();
+  });
+});
+
+describe("what became of the pictures, under a finished sheet (#652)", () => {
+  const NONE = "這次沒有安排圖片。想要圖的話，可以在那一區按「加一張圖」。";
+  const planned = (note?: string): WorksheetState["progress"] => ({
+    steps: [{ key: "pictures", label: "配圖", status: "done", ...(note ? { note } : {}) }],
+    current: null,
+    status: "done",
+  });
+
+  it("says no picture was planned, until a block has one", async () => {
+    open(bare({ progress: planned("這次沒有安排圖片") }), {
+      [`POST ${UPLOAD}`]: () => withNewSlot(bare({ progress: planned("這次沒有安排圖片") }), "b1", { source: "upload" }),
+    });
+    const user = userEvent.setup();
+    expect(await screen.findByText(NONE)).toBeInTheDocument();
+    await user.click((await region("A")).getByRole("button", { name: "加一張圖（區塊 A）" }));
+    const dialog = await screen.findByRole("dialog", { name: "在 A 區 加一張圖" });
+    const file = new File([new Uint8Array([137, 80, 78, 71])], "map.png", { type: "image/png" });
+    await user.upload(within(dialog).getByLabelText("選擇圖片"), file);
+    await user.click(within(dialog).getByRole("button", { name: "加上去" }));
+    await waitFor(() => expect(screen.queryByText(NONE)).not.toBeInTheDocument());
+  });
+
+  it("says nothing of it when the step has no note", async () => {
+    open(bare({ progress: planned() }));
+    await region("A");
+    expect(screen.queryByText(NONE)).not.toBeInTheDocument();
+    expect(screen.queryByText(/的圖還沒有畫好/)).not.toBeInTheDocument();
+  });
+
+  it("names the blocks whose pictures were not drawn", async () => {
+    open(wsState({ progress: planned("2 張沒有畫成功") }));
+    expect(await screen.findByText("B 區的圖還沒有畫好；可以在圖片的位置按「重畫」或「換成我的圖」。")).toBeInTheDocument();
+    expect(screen.queryByText(NONE)).not.toBeInTheDocument();
+  });
+
+  it("does not offer 重畫 where pictures are not drawn", async () => {
+    open(wsState({ progress: planned(), images: { ...wsState().images, enabled: false } }));
+    expect(await screen.findByText("B 區的圖還沒有畫好；可以在圖片的位置按「換成我的圖」，放上自己的圖。")).toBeInTheDocument();
+  });
+
+  it("names the exit ticket by its name, and leaves out a switched-off block", async () => {
+    const slot = (id: string) => ({ id, kind: "scene" as const, purpose_zh: "圖", prompt_en: "A.", alt_en: "A", caption: "" });
+    open(wsState({
+      content: worksheetContent([
+        block("b1", { enabled: false, image_slots: [slot("b1-p1")] }),
+        block("x", { kind: "exit_ticket", image_slots: [slot("x-p1")] }),
+      ], { show_objectives: false, levels: ["standard"] }),
+      images: images([
+        slotImage("b1-p1", "b1", { status: "failed", source: "none" }),
+        slotImage("x-p1", "x", { status: "skipped", source: "none" }),
+      ]),
+    }));
+    expect(
+      await screen.findByText("Exit ticket 的圖還沒有畫好；可以在圖片的位置按「重畫」或「換成我的圖」。"),
+    ).toBeInTheDocument();
+  });
+});

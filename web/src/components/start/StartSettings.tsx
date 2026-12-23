@@ -1,5 +1,7 @@
 import { useState, type Dispatch, type ReactNode, type RefObject, type SetStateAction } from "react";
-import type { SchoolClass, Unit } from "../../api/types";
+import type { SchoolClass, Unit, WsOutput, WsPictureAsk } from "../../api/types";
+import { MANNA_DECIDES, MANNA_DECIDES_HINT } from "../../lib/pictureAsks";
+import { PictureAsks } from "../worksheet/PictureAsks";
 import { ErrorText } from "../common";
 import { UNIT_PICK_HINT, byActivity } from "../home/UnitPick";
 import { BLOOM_PRESETS, countsFor, countsLine } from "../bloom/presets";
@@ -81,6 +83,11 @@ export interface StartSettingsProps {
   formatsDraft: string[];
   setFormatsDraft: Dispatch<SetStateAction<string[]>>;
   setFormats: (formats: string[]) => void;
+  /** 需要配圖: the output it asks about, and the card's ticks, kept apart until 好了. */
+  pictureOutput: WsOutput;
+  picturesDraft: WsPictureAsk[];
+  setPicturesDraft: (pictures: WsPictureAsk[]) => void;
+  setPictures: (pictures: WsPictureAsk[]) => void;
   units: Unit[] | null;
   setUnitPick: (unitId: number | null) => void;
 }
@@ -148,8 +155,8 @@ function LevelCard({
 }
 
 /**
- * 這次的設定 (#328): the card of one setting (班級, 年級／程度, 題數, Bloom, 題型, 單元), asked on
- * 最後確認 when its 改 is pressed. One component for the six (#396), with what each needs passed in.
+ * 這次的設定 (#328): the card of one setting (班級, 年級／程度, 題數, Bloom, 題型, 需要配圖, 單元), asked on
+ * 最後確認 when its 改 is pressed. One component for them all (#396), with what each needs passed in.
  */
 export function StartSettings({
   setting,
@@ -177,6 +184,10 @@ export function StartSettings({
   formatsDraft,
   setFormatsDraft,
   setFormats,
+  pictureOutput,
+  picturesDraft,
+  setPicturesDraft,
+  setPictures,
   units,
   setUnitPick,
 }: StartSettingsProps) {
@@ -362,6 +373,39 @@ export function StartSettings({
     );
   }
 
+  function picturesCard() {
+    return (
+      <StartCard step={STEP_CONFIRM} title={SETTING_Q.pictures} headingRef={headingRef}>
+        <StartOptions label={SETTING_Q.pictures}>
+          <StartOption
+            title={MANNA_DECIDES}
+            hint={MANNA_DECIDES_HINT}
+            disabled={busy}
+            onClick={() => {
+              setPictures([]);
+              settled();
+            }}
+          />
+        </StartOptions>
+        <PictureAsks output={pictureOutput} value={picturesDraft} onChange={setPicturesDraft} disabled={busy} />
+        <div className="start-go">
+          <button
+            type="button"
+            className="primary-button"
+            disabled={busy}
+            onClick={() => {
+              setPictures(picturesDraft);
+              settled();
+            }}
+          >
+            {FORMATS_DONE}
+          </button>
+        </div>
+        {settingQuiet}
+      </StartCard>
+    );
+  }
+
   function unitCard() {
     return (
       <StartCard step={STEP_CONFIRM} title={SETTING_Q.unit} headingRef={headingRef}>
@@ -410,6 +454,8 @@ export function StartSettings({
     bloomCard()
   ) : setting === "formats" ? (
     formatsCard()
+  ) : setting === "pictures" ? (
+    picturesCard()
   ) : (
     unitCard()
   );

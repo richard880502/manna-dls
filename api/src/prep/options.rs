@@ -6,7 +6,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::objectives::TeacherObjectives;
 use crate::worksheet::{Bloom, Output};
-use crate::worksheet::{Settings, SettingsPatch};
+use crate::worksheet::{PictureAsk, Settings, SettingsPatch};
 
 /// A list that may also be sent as `null` (taken as empty).
 fn null_as_empty<'de, D, T>(d: D) -> Result<Vec<T>, D::Error>
@@ -52,6 +52,12 @@ pub struct SessionOptions {
         deserialize_with = "null_as_empty"
     )]
     pub paragraph_ids: Vec<String>,
+    /// 「需要配圖」: the places of the session's worksheets that need a picture.
+    #[serde(
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "null_as_empty"
+    )]
+    pub pictures: Vec<PictureAsk>,
 }
 
 impl SessionOptions {
@@ -67,6 +73,7 @@ impl SessionOptions {
             bloom_counts: self.bloom_counts.clone(),
             content_objective: self.content_objective.clone(),
             language_objective: self.language_objective.clone(),
+            pictures: self.pictures.clone(),
             ..Settings::default()
         }
         .normalised()?;
@@ -79,6 +86,7 @@ impl SessionOptions {
             language_objective: s.language_objective,
             paragraph_ids: crate::worksheet::material::clean_selection(&self.paragraph_ids)?
                 .unwrap_or_default(),
+            pictures: s.pictures,
         })
     }
 
@@ -107,6 +115,7 @@ impl SessionOptions {
                 .then(|| self.answer_formats.clone()),
             content_objective: self.content_objective.clone().map(Some),
             language_objective: self.language_objective.clone().map(Some),
+            pictures: (!self.pictures.is_empty()).then(|| self.pictures.clone()),
             ..SettingsPatch::default()
         };
         (patch != SettingsPatch::default()).then_some(patch)

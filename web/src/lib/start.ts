@@ -109,7 +109,7 @@ export const ANSWERS_LABEL = "已經決定的";
  * (the full form `/create/:tool` is no longer linked from here). Not changing one sends what the
  * home page always sent: nothing for it.
  */
-export type SettingKey = "class" | "level" | "count" | "bloom" | "formats" | "unit";
+export type SettingKey = "class" | "level" | "count" | "bloom" | "formats" | "pictures" | "unit";
 
 export const SETTINGS_LABEL = "這次的設定";
 export const SETTING_LABEL: Record<SettingKey, string> = {
@@ -118,6 +118,7 @@ export const SETTING_LABEL: Record<SettingKey, string> = {
   count: "題數",
   bloom: "思考層次（Bloom）",
   formats: "題型",
+  pictures: "需要配圖",
   unit: "單元",
 };
 export const SETTING_Q: Record<SettingKey, string> = {
@@ -126,6 +127,7 @@ export const SETTING_Q: Record<SettingKey, string> = {
   count: "要幾題？",
   bloom: "題目的思考層次要怎麼分配？",
   formats: "要哪些題型？（可以複選）",
+  pictures: "哪裡需要配圖？（可以複選）",
   unit: "這是哪個單元的？",
 };
 export const CLASS_NONE = "不指定";

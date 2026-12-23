@@ -27,7 +27,7 @@ use crate::worksheet::assemble::{self, scaffold_levels};
 use crate::worksheet::checks::{
     evaluate_template_section, CleanSupport, Eval, SectionCtx, SupportsCtx, TemplateSection,
 };
-use crate::worksheet::images::{self, ImageSlot, WithSlots, MAX_SLOTS_PER_BLOCK};
+use crate::worksheet::images::{self, asked, ImageSlot, WithSlots, MAX_SLOTS_PER_BLOCK};
 use crate::worksheet::schemas::RawSectionOut;
 use crate::worksheet::store::Worksheet;
 use crate::worksheet::template::store::{self as tpl_store, STATUS_READY};
@@ -37,8 +37,8 @@ use crate::worksheet::template::{
 };
 use crate::worksheet::AnswerFormat;
 use crate::worksheet::{
-    resolve, Block, Item, Level, Material, Origin, Scaffold, ScaffoldType, SuppliedMaterial,
-    KIND_GUIDING,
+    resolve, Block, BlockKind, Item, Level, Material, Origin, PictureAsk, Scaffold, ScaffoldType,
+    SuppliedMaterial, KIND_GUIDING,
 };
 use crate::AppState;
 
@@ -240,6 +240,8 @@ struct SectionRequest<'a> {
     sample_pictures: i64,
     /// The teacher's own material this block is written from, when it has one.
     supplied: Option<&'a Supplied>,
+    /// The picture the teacher asked this block for.
+    ask: Option<&'a PictureAsk>,
 }
 
 /// A checked block and the picture slots the model wrote for it (cleaned, without ids).
@@ -308,10 +310,12 @@ async fn section_call(
     // pictures she supplies herself.
     let slots = !run.slot_rules.is_empty();
     if slots {
-        vars.insert(
-            "image_slot_rules",
-            images::rules_with_sample_hint(&run.slot_rules, r.sample_pictures),
-        );
+        let mut rules = images::rules_with_sample_hint(&run.slot_rules, r.sample_pictures);
+        if let Some(ask) = r.ask {
+            let one = std::slice::from_ref(ask);
+            rules = asked::block_rules(&rules, one, ask.place, "").unwrap_or(rules);
+        }
+        vars.insert("image_slot_rules", rules);
     }
     let objectives = run.objective_texts();
     let (fake_paragraph, fake_paragraphs) = match r.supplied {
@@ -571,7 +575,7 @@ pub(super) async fn begin_generation(
     let job_id = ids[&JobStep::Template];
     let steps = [
         Some(Step::new(JobStep::Template.as_str(), L_TEMPLATE)),
-        pictures_step(state),
+        pictures_step(state, !input.worksheet.settings.pictures.is_empty()),
     ];
     let tracker = open_progress(state, worksheet_id, run_no, steps.into_iter().flatten()).await;
     let state2 = state.clone();
@@ -596,6 +600,7 @@ async fn make_block(
     total: usize,
     levels: &[Level],
     done: &Mutex<Vec<(usize, String)>>,
+    ask: Option<&PictureAsk>,
 ) -> AppResult<(Block, BlockOutcome)> {
     let section = &tpl.content.sections[target.section];
     let material = &run.input.worksheet.material;
@@ -619,6 +624,7 @@ async fn make_block(
             finished_titles: &finished,
             sample_pictures: tpl.sample_pictures,
             supplied: None,
+            ask,
         },
     )
     .await?;
@@ -687,8 +693,20 @@ async fn generate(run: &Run, job_id: i64, tpl: &TemplateUse) -> AppResult<()> {
     let done: Mutex<Vec<(usize, String)>> = Mutex::new(Vec::new());
     let levels = &levels;
     let done = &done;
+    // What the teacher asked for goes to the sections of that place; the one picture of the
+    // task blocks to the first of them.
+    let kinds: Vec<BlockKind> = targets
+        .iter()
+        .map(|t| tpl.content.sections[t.section].block_kind)
+        .collect();
+    let first_task = kinds.iter().position(|k| *k == BlockKind::Activity);
+    let pictures = &ws.settings.pictures;
     let made: Vec<(Block, BlockOutcome)> = stream::iter(targets.into_iter().enumerate())
-        .map(move |(j, target)| make_block(run, job_id, tpl, target, j, total, levels, done))
+        .map(move |(j, target)| {
+            let ask = asked::ask_for(pictures, asked::place_of(kinds[j]))
+                .filter(|_| kinds[j] != BlockKind::Activity || first_task == Some(j));
+            make_block(run, job_id, tpl, target, j, total, levels, done, ask)
+        })
         .buffered(MAX_PARALLEL)
         .try_collect()
         .await?;
@@ -764,9 +782,11 @@ pub(super) async fn begin_block(
 ) {
     let worksheet_id = input.worksheet.id;
     let job_id = ids[&JobStep::Template];
+    let settings = input.content.generation_settings(&input.worksheet.settings);
+    let asked = asked::ask_for(&settings.pictures, asked::place_of(old.kind)).is_some();
     let steps = [
         Some(Step::new(JobStep::Template.as_str(), L_TEMPLATE_AGAIN)),
-        pictures_step(state),
+        pictures_step(state, asked),
     ];
     let tracker = open_progress(state, worksheet_id, run_no, steps.into_iter().flatten()).await;
     let state2 = state.clone();
@@ -818,6 +838,21 @@ async fn regenerate(
         .filter(|b| b.id != old.id && !b.items.is_empty())
         .map(|b| b.title.clone())
         .collect();
+    // The one picture of the task blocks is not asked of this one when another has it.
+    let another_has = old.kind == BlockKind::Activity
+        && content.blocks.iter().any(|b| {
+            b.id != old.id
+                && b.enabled
+                && b.kind == BlockKind::Activity
+                && !b.image_slots.is_empty()
+        });
+    let ask = asked::ask_for(
+        &content
+            .generation_settings(&run.input.worksheet.settings)
+            .pictures,
+        asked::place_of(old.kind),
+    )
+    .filter(|_| !another_has);
     let result = section_call(
         run,
         job_id,
@@ -831,6 +866,7 @@ async fn regenerate(
             finished_titles: &finished,
             sample_pictures: tpl.sample_pictures,
             supplied: supplied.as_ref(),
+            ask,
         },
     )
     .await?;
@@ -860,7 +896,8 @@ async fn regenerate(
     let mut one = [block];
     assemble::unify_terms(&mut one, &[&assemble::blocks_text(&others)], false);
     let [block] = one;
-    replace_block(run, &old, block, interaction_id, Vec::new()).await
+    let asked_slots = !run.slot_rules.is_empty();
+    replace_block(run, &old, block, asked_slots, interaction_id, Vec::new()).await
 }
 
 #[cfg(test)]

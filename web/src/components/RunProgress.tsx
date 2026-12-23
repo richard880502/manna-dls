@@ -137,7 +137,7 @@ export function RunProgressPanel({ progress, error, onClose, onCancelled, classN
                     {stepText(step)}
                     <span className="sr-only">（{PROGRESS_WORDS.status[step.status]}）</span>
                   </span>
-                  {step.note && step.status === "running" && <span className="run-progress-note">{step.note}</span>}
+                  {step.note && (step.status === "running" || step.status === "done") && <span className="run-progress-note">{step.note}</span>}
                   {step.status === "failed" && (
                     <span className="run-progress-message">{step.message || error || PROGRESS_WORDS.failedFallback}</span>
                   )}

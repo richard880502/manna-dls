@@ -1,7 +1,8 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { useNavigate } from "react-router";
 import { api, errorMessage } from "../../api/client";
-import type { ObjectiveDraftKind, Unit } from "../../api/types";
+import type { ObjectiveDraftKind, Unit, WsPictureAsk } from "../../api/types";
+import { asksValue, cleanAsks } from "../../lib/pictureAsks";
 import { ErrorText } from "../common";
 import { StepwiseForm } from "../home/StepwiseDialog";
 import { pickedUnit } from "../home/UnitPick";
@@ -169,6 +170,8 @@ export function GuidedStart({
     setBloom,
     formats,
     setFormats,
+    pictures,
+    setPictures,
     setModeDone,
     setLater,
     setEditing,
@@ -196,6 +199,8 @@ export function GuidedStart({
   const [studentLevel, setStudentLevel] = useState<StudentLevel>(() => lastLevel());
   /** The 題型 card's ticks, kept apart until 好了 (不改了 leaves 題型 as it was). */
   const [formatsDraft, setFormatsDraft] = useState<string[]>([]);
+  /** The 需要配圖 card's ticks and words, kept apart until 好了 like 題型. */
+  const [picturesDraft, setPicturesDraft] = useState<WsPictureAsk[]>([]);
   const classes = useActiveClasses();
   const [dialog, setDialog] = useState<StartDialog | null>(null);
   /** 上次用這個 on the mode card: what this browser chose last time, read once. */
@@ -225,6 +230,8 @@ export function GuidedStart({
   /** Only the 題型 this tool offers. */
   const pickedFormats = genTool ? FORMAT_CHOICES.filter((f) => formats.includes(f)) : [];
   const draftsOpen = drafts.state !== null;
+  /** What the worksheet made now is: it decides which places 需要配圖 offers. */
+  const pictureOutput = mode === "after" ? "comprehension" : "worksheet";
 
   // 「要做什麼」 is always the first row while a tool is chosen, also while a later row is edited.
   const rows: Array<{ key: StepKey; label: string; value: string }> = [
@@ -371,6 +378,7 @@ export function GuidedStart({
     if (kind === null) return;
     await flow.submit(async () => {
       const request = [levelPrefix, typed || TOOL_CHIP[kind]].filter(Boolean).join("\n");
+      const asked = designing ? cleanAsks(pictures, pictureOutput) : [];
       const options = {
         ...objectiveOptions(content, language),
         ...(selection && material && "material_id" in material ? { paragraph_ids: selection } : {}),
@@ -380,6 +388,7 @@ export function GuidedStart({
           ? { bloom_counts: nonZeroCounts(countsFor(bloom, bloomTotal, null)), question_count: bloomTotal }
           : {}),
         ...(designing && pickedFormats.length > 0 ? { answer_formats: pickedFormats } : {}),
+        ...(asked.length > 0 ? { pictures: asked } : {}),
       };
       const session = await api.createPrepSession(
         asCreateRequest({
@@ -626,6 +635,7 @@ export function GuidedStart({
       const preset = BLOOM_PRESETS.find((p) => p.id === bloom);
       rows.push({ key: "bloom", label: SETTING_LABEL.bloom, value: preset ? presetTitle(preset.label) : AUTO });
       rows.push({ key: "formats", label: SETTING_LABEL.formats, value: pickedFormats.length > 0 ? pickedFormats.join("、") : AUTO });
+      rows.push({ key: "pictures", label: SETTING_LABEL.pictures, value: asksValue(pictures, pictureOutput) });
     }
     if (units && units.length > 0) {
       const named = units.find((u) => u.id === unitId);
@@ -640,6 +650,7 @@ export function GuidedStart({
     setOwnCount(null);
     setCountError(false);
     setFormatsDraft(formats);
+    setPicturesDraft(pictures);
   }
 
   /** An answer on a setting's card: back to the last card, whose heading takes the focus. */
@@ -740,6 +751,10 @@ export function GuidedStart({
         formatsDraft={formatsDraft}
         setFormatsDraft={setFormatsDraft}
         setFormats={setFormats}
+        pictureOutput={pictureOutput}
+        picturesDraft={picturesDraft}
+        setPicturesDraft={setPicturesDraft}
+        setPictures={setPictures}
         units={units}
         setUnitPick={setUnitPick}
       />
