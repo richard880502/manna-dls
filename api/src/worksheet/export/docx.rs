@@ -189,18 +189,23 @@ pub(super) fn para(runs: &[String], p: &ParaStyle) -> String {
     format!("<w:p><w:pPr>{props}</w:pPr>{}</w:p>", runs.join(""))
 }
 
+const OUTER: [&str; 4] = ["top", "left", "bottom", "right"];
+const GRID: [&str; 6] = ["top", "left", "bottom", "right", "insideH", "insideV"];
+
+/// The border elements of a table's `sides`, `size` in eighths of a point.
+fn borders(sides: &[&str], line: &str, size: u8) -> String {
+    let border = |side: &&str| {
+        format!("<w:{side} w:val=\"{line}\" w:sz=\"{size}\" w:space=\"0\" w:color=\"{RULE_INK}\"/>")
+    };
+    sides.iter().map(border).collect()
+}
+
 fn table(cols: &[u32], rows: &[Vec<String>], height: Option<u32>, header: bool) -> String {
     let grid: String = cols
         .iter()
         .map(|w| format!("<w:gridCol w:w=\"{w}\"/>"))
         .collect();
-    let border = |side: &str| {
-        format!("<w:{side} w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"{RULE_INK}\"/>")
-    };
-    let borders: String = ["top", "left", "bottom", "right", "insideH", "insideV"]
-        .iter()
-        .map(|s| border(s))
-        .collect();
+    let borders = borders(&GRID, "single", 4);
     let mut out = format!(
         "<w:tbl><w:tblPr><w:tblW w:w=\"{}\" w:type=\"dxa\"/><w:tblBorders>{borders}</w:tblBorders>\
          <w:tblCellMar><w:left w:w=\"100\" w:type=\"dxa\"/><w:right w:w=\"100\" w:type=\"dxa\"/></w:tblCellMar>\
@@ -259,13 +264,7 @@ fn docx_answer_lines(out: &mut String, n: u8, indent: u32) {
 /// with 「一般版（B 版）＝進階版（C 版）＋以下鷹架」, one coloured line per kind with its count, and
 /// the questions the two versions do not share.
 fn docx_overlay_card(o: &OverlaySummary) -> String {
-    let border = |side: &str| {
-        format!("<w:{side} w:val=\"single\" w:sz=\"8\" w:space=\"0\" w:color=\"{RULE_INK}\"/>")
-    };
-    let borders: String = ["top", "left", "bottom", "right"]
-        .iter()
-        .map(|s| border(s))
-        .collect();
+    let borders = borders(&OUTER, "single", 8);
     let mut cell = para(
         &[run(&o.title, RunStyle::BOLD)],
         &ParaStyle::default().after(60),
@@ -403,13 +402,7 @@ fn docx_support(body: &mut String, s: &SheetSupport) {
 /// A chart of a support box: a bold label beside a cell to write in (at least 1 cm high) or the
 /// given text, rows that never break across pages, indented like the box's other lines.
 fn fields_table(cols: &[u32; 2], rows: &[(&str, &str)]) -> String {
-    let border = |side: &str| {
-        format!("<w:{side} w:val=\"single\" w:sz=\"4\" w:space=\"0\" w:color=\"{RULE_INK}\"/>")
-    };
-    let borders: String = ["top", "left", "bottom", "right", "insideH", "insideV"]
-        .iter()
-        .map(|s| border(s))
-        .collect();
+    let borders = borders(&GRID, "single", 4);
     let mut out = format!(
         "<w:tbl><w:tblPr><w:tblW w:w=\"{}\" w:type=\"dxa\"/><w:tblInd w:w=\"200\" w:type=\"dxa\"/>\
          <w:tblBorders>{borders}</w:tblBorders>\
@@ -644,13 +637,7 @@ const DOCX_BOX_H: u32 = 2600;
 /// A centred one-cell table with a dashed border and a fixed size: the empty box where a
 /// picture goes, with `text` (the purpose, teacher version) inside.
 fn docx_box(text: &str) -> String {
-    let border = |side: &str| {
-        format!("<w:{side} w:val=\"dashed\" w:sz=\"6\" w:space=\"0\" w:color=\"{RULE_INK}\"/>")
-    };
-    let borders: String = ["top", "left", "bottom", "right"]
-        .iter()
-        .map(|s| border(s))
-        .collect();
+    let borders = borders(&OUTER, "dashed", 6);
     let inner = para(
         &[run(text, RunStyle::default().color(MUTED_INK).size(20))],
         &ParaStyle::default(),
