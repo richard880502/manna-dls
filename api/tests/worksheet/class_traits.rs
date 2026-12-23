@@ -121,7 +121,7 @@ async fn every_writer_is_told_the_class_is_a_starting_point() {
         }
     }
 
-    let template = super::worksheet_bloom::ready_template(&app, &t).await;
+    let template = app.ready_template(&t).await;
     let (s, v) = app
         .post(
             "/api/worksheets",

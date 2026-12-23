@@ -7,6 +7,7 @@ use crate::common;
 use axum::http::StatusCode;
 use serde_json::{json, Value};
 
+use common::db::calls as interactions;
 use common::db::usage;
 use common::fixtures::passage;
 use common::fixtures::{last_turn as last, session_id as sid};
@@ -36,16 +37,6 @@ pub(super) async fn post_turn(
 ) -> (StatusCode, Value) {
     app.post(&format!("/api/prep-sessions/{id}/turns"), Some(t), body)
         .await
-}
-
-async fn interactions(app: &common::TestApp, module: &str) -> Vec<(i32, String, Value)> {
-    sqlx::query_as(
-        "SELECT attempt, status, input_snapshot FROM ai_interactions WHERE module = $1 ORDER BY id",
-    )
-    .bind(module)
-    .fetch_all(&app.db)
-    .await
-    .unwrap()
 }
 
 // ---------------------------------------------------------------- worksheet / assessment

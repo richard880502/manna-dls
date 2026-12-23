@@ -216,6 +216,12 @@ pub fn slots_of(state: &Value) -> Vec<(String, Value)> {
         .collect()
 }
 
+/// A new unit with one lesson; returns the lesson id.
+pub async fn lesson(app: &TestApp, t: &str) -> i64 {
+    let unit = app.create_unit(t, "L3 The Umbrella Stand").await;
+    app.create_lesson(t, unit, "第 2 節 精讀與提問").await
+}
+
 pub fn last_turn(session: &Value) -> Value {
     session["turns"].as_array().unwrap().last().unwrap().clone()
 }
@@ -254,6 +260,31 @@ impl TestApp {
         self.paste(token, title, text).await["id"]
             .as_i64()
             .expect("pasted material id")
+    }
+
+    /// A ready template extracted from a pasted two-section worksheet.
+    pub async fn ready_template(&self, t: &str) -> i64 {
+        let (s, m) = self
+            .post(
+                "/api/materials",
+                Some(t),
+                json!({ "kind": "text", "title": "L2 Reading Worksheet",
+                        "text": "Name: ____\n\n## Warm-up: [主題]\nWhat do you know?\n\n## Reading: [主題]\n1. Why?" }),
+            )
+            .await;
+        assert_eq!(s, StatusCode::OK, "{m}");
+        let (s, v) = self
+            .post(
+                "/api/worksheet-templates",
+                Some(t),
+                json!({ "material_id": m["id"] }),
+            )
+            .await;
+        assert_eq!(s, StatusCode::ACCEPTED, "{v}");
+        let id = v["id"].as_i64().unwrap();
+        let template = self.wait_template(t, id).await;
+        assert_eq!(template["status"], "ready", "{template}");
+        id
     }
 
     pub async fn session_with_worksheet(&self, token: &str) -> i64 {

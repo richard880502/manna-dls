@@ -10,6 +10,7 @@ use axum::http::{Method, StatusCode};
 use serde_json::{json, Value};
 
 use super::prep_sessions::post_turn;
+use common::db::{calls, fix_student_order};
 use common::fixtures::docx_xml;
 use common::fixtures::{last_turn as last, passage, session_id as sid};
 
@@ -40,16 +41,6 @@ fn message(v: &Value) -> String {
         .as_str()
         .unwrap_or_default()
         .to_string()
-}
-
-async fn calls(app: &common::TestApp, module: &str) -> Vec<(i32, String, Value)> {
-    sqlx::query_as(
-        "SELECT attempt, status, input_snapshot FROM ai_interactions WHERE module = $1 ORDER BY id",
-    )
-    .bind(module)
-    .fetch_all(&app.db)
-    .await
-    .unwrap()
 }
 
 /// The percent-encoding of `Content-Disposition`'s `filename*`.
@@ -99,37 +90,13 @@ async fn download_raw(app: &common::TestApp, t: &str, path: &str) -> common::Raw
     app.get_raw(path, t).await
 }
 
-async fn ready_template(app: &common::TestApp, t: &str) -> i64 {
-    let (s, m) = app
-        .post(
-            "/api/materials",
-            Some(t),
-            json!({ "kind": "text", "title": "L2 Reading Worksheet",
-                    "text": "Name: ____\n\n## Warm-up: [主題]\nWhat do you know?\n\n## Reading: [主題]\n1. Why?" }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{m}");
-    let (s, v) = app
-        .post(
-            "/api/worksheet-templates",
-            Some(t),
-            json!({ "material_id": m["id"] }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    let id = v["id"].as_i64().unwrap();
-    let template = app.wait_template(t, id).await;
-    assert_eq!(template["status"], "ready", "{template}");
-    id
-}
-
 // ---------------------------------------------------------------- comprehension and tiered
 
 #[tokio::test]
 async fn comprehension_turns_carry_the_options_and_the_request() {
     let app = test_app!();
     let t = app.teacher("T-PB-1", "general").await;
-    let template_id = ready_template(&app, &t).await;
+    let template_id = app.ready_template(&t).await;
     let request = "多出一點關於鄰居想法改變的題目";
     let objective = "能說出鄰居對雨傘架的想法怎麼改變";
     let started = app
@@ -995,37 +962,6 @@ async fn a_chat_edit_keeps_the_tiers_of_a_tiered_worksheet() {
         .as_str()
         .unwrap()
         .ends_with(" (revised)"));
-}
-
-/// T9: a generated 差異化學習單 stores its students' codes in a random order. Checks that the order
-/// lists the three versions once, then fixes it to 基礎＝A, 一般＝B, 進階＝C so the rest of the test
-/// can name the codes.
-async fn fix_student_order(app: &common::TestApp, worksheet_id: i64) {
-    let order: serde_json::Value = sqlx::query_scalar(
-        "SELECT content->'student_order' FROM worksheet_versions
-          WHERE worksheet_id = $1 ORDER BY version_no DESC LIMIT 1",
-    )
-    .bind(worksheet_id)
-    .fetch_one(&app.db)
-    .await
-    .unwrap();
-    let mut got: Vec<String> = order
-        .as_array()
-        .expect("a 差異化學習單 has a student_order")
-        .iter()
-        .map(|l| l.as_str().unwrap().to_string())
-        .collect();
-    got.sort();
-    assert_eq!(got, ["advanced", "basic", "standard"]);
-    app.rewrite_history(
-        sqlx::query(
-            "UPDATE worksheet_versions
-                SET content = jsonb_set(content, '{student_order}', '[\"basic\", \"standard\", \"advanced\"]')
-              WHERE worksheet_id = $1",
-        )
-        .bind(worksheet_id),
-    )
-    .await;
 }
 
 // ---------------------------------------------------------------- 題數 (issue #288)

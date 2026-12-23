@@ -15,6 +15,7 @@ use manna_api::config::Config;
 use manna_api::storage::StorageConfig;
 use serde_json::{json, Value};
 
+use super::materials::span;
 use common::err_message;
 use common::fixtures::{docx, png_signature};
 use common::fixtures::{passage, UMBRELLA as P};
@@ -142,13 +143,6 @@ async fn browse(app: &common::TestApp, t: &str, path: &str) -> Value {
     let (s, v) = app.get(path, Some(t)).await;
     assert_eq!(s, StatusCode::OK, "{path}: {v}");
     v
-}
-
-/// UTF-16 offsets of `quote` in `text`.
-fn span(text: &str, quote: &str) -> (usize, usize) {
-    let byte = text.find(quote).expect("quote is in the text");
-    let start = text[..byte].encode_utf16().count();
-    (start, start + quote.encode_utf16().count())
 }
 
 // ---------------------------------------------------------------- scope and access

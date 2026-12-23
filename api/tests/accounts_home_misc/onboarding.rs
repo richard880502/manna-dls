@@ -6,6 +6,7 @@ use crate::common;
 use axum::http::StatusCode;
 use serde_json::{json, Value};
 
+use super::classes::{context_preview, labels};
 use common::err_code;
 
 fn answers(start_from: Value, hardest: Value, detail: Value, class_profile: &str) -> Value {
@@ -25,26 +26,6 @@ async fn set_prefs(app: &common::TestApp, t: &str, answers: Value) -> Value {
         .await;
     assert_eq!(s, StatusCode::OK, "{v}");
     v
-}
-
-fn labels(r: &Value) -> Vec<&str> {
-    r["context"]
-        .as_array()
-        .unwrap_or_else(|| panic!("no context: {r}"))
-        .iter()
-        .map(|c| c["label"].as_str().unwrap())
-        .collect()
-}
-
-fn context_preview<'a>(r: &'a Value, label: &str) -> &'a str {
-    r["context"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|c| c["label"] == label)
-        .unwrap_or_else(|| panic!("no {label} in {}", r["context"]))["preview"]
-        .as_str()
-        .unwrap()
 }
 
 async fn snapshot(app: &common::TestApp, interaction_id: &Value) -> Value {

@@ -17,7 +17,7 @@ use manna_api::ai::{AiSettings, AiSource};
 use manna_api::config::{AiProviderKind, Config};
 use serde_json::{json, Value};
 
-use common::fixtures::UMBRELLA as P;
+use super::chat_completions_api::{chat, rows, session};
 
 const ANSWER: &str =
     "{\"paragraphs\":[\"第一題問的是林太太為什麼把傘架放在外面。\"],\"follow_ups\":[]}";
@@ -189,71 +189,6 @@ fn use_model(app: &common::TestApp, model: &str, effort: &str) {
         },
         AiSource::Admin,
     );
-}
-
-/// A session whose first turn made a worksheet (with the fake provider): (session, first block).
-async fn session(app: &common::TestApp, t: &str) -> (i64, String) {
-    let text = P.join("\n\n");
-    let (s, v) = app
-        .post(
-            "/api/prep-sessions",
-            Some(t),
-            json!({ "kind": "worksheet",
-                    "material": { "title": "The Umbrella Stand", "text": text } }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::CREATED, "{v}");
-    let id = v["id"].as_i64().unwrap();
-    let done = app.wait_session(t, id).await;
-    assert_eq!(done["turns"][0]["status"], "done", "{done}");
-    let ws = done["turns"][0]["worksheet"]["id"].as_i64().unwrap();
-    let (_, w) = app.get(&format!("/api/worksheets/{ws}"), Some(t)).await;
-    let block = w["content"]["blocks"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|b| !b["items"].as_array().unwrap().is_empty())
-        .unwrap()["id"]
-        .as_str()
-        .unwrap()
-        .to_string();
-    (id, block)
-}
-
-async fn chat(app: &common::TestApp, t: &str, id: i64, request: &str) -> Value {
-    let (s, v) = app
-        .post(
-            &format!("/api/prep-sessions/{id}/turns"),
-            Some(t),
-            json!({ "kind": "chat", "request": request }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    let done = app.wait_session(t, id).await;
-    done["turns"].as_array().unwrap().last().unwrap().clone()
-}
-
-/// `(provider, model, status, model_version, error_detail, input_snapshot, usage)` of the rows
-/// of `module`, oldest first.
-type Row = (
-    String,
-    String,
-    String,
-    Option<String>,
-    Option<String>,
-    Value,
-    Option<Value>,
-);
-
-async fn rows(app: &common::TestApp, module: &str) -> Vec<Row> {
-    sqlx::query_as(
-        "SELECT provider, model, status, model_version, error_detail, input_snapshot, usage
-           FROM ai_interactions WHERE module = $1 ORDER BY id",
-    )
-    .bind(module)
-    .fetch_all(&app.db)
-    .await
-    .unwrap()
 }
 
 #[tokio::test]

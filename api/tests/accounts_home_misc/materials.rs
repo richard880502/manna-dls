@@ -11,6 +11,7 @@ use serde_json::{json, Value};
 
 use common::err_code;
 use common::err_message;
+use common::fixtures::lesson;
 use common::fixtures::short_passage;
 use common::fixtures::{docx, pdf, png_signature as png};
 use common::fixtures::{UMBRELLA_1 as P1, UMBRELLA_2 as P2, UMBRELLA_3 as P3};
@@ -42,11 +43,6 @@ async fn upload_ok(app: &common::TestApp, t: &str, filename: &str, data: &[u8]) 
     v
 }
 
-async fn lesson(app: &common::TestApp, t: &str) -> i64 {
-    let unit = app.create_unit(t, "L3 The Umbrella Stand").await;
-    app.create_lesson(t, unit, "第 2 節 精讀與提問").await
-}
-
 async fn pick(app: &common::TestApp, t: &str, lesson: i64, material: Value) -> Value {
     let (s, v) = app
         .put(
@@ -72,7 +68,7 @@ async fn annotate(app: &common::TestApp, t: &str, material: i64, body: Value) ->
 }
 
 /// UTF-16 offsets of `quote` in `text` (what the browser would send).
-fn span(text: &str, quote: &str) -> (usize, usize) {
+pub(super) fn span(text: &str, quote: &str) -> (usize, usize) {
     let byte = text.find(quote).expect("quote is in the text");
     let start = text[..byte].encode_utf16().count();
     (start, start + quote.encode_utf16().count())

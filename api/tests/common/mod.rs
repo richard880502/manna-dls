@@ -336,6 +336,25 @@ impl TestApp {
             .await
     }
 
+    /// A download as the browser asks for it again: `GET` with `If-None-Match`, either part
+    /// optional.
+    pub async fn conditional_get(
+        &self,
+        path: &str,
+        token: Option<&str>,
+        if_none_match: Option<&str>,
+    ) -> RawResponse {
+        let bearer = token.map(|t| format!("Bearer {t}"));
+        let mut headers: Vec<(&str, &str)> = Vec::new();
+        if let Some(b) = &bearer {
+            headers.push(("authorization", b));
+        }
+        if let Some(tag) = if_none_match {
+            headers.push(("if-none-match", tag));
+        }
+        self.send_raw(Method::GET, path, &headers, Vec::new()).await
+    }
+
     /// `POST` of a `multipart/form-data` body.
     pub async fn post_multipart(
         &self,

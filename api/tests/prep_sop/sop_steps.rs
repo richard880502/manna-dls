@@ -9,6 +9,8 @@ use std::time::Duration;
 use axum::http::StatusCode;
 use serde_json::{json, Value};
 
+use super::sop::{get_sop, put_material};
+use common::fixtures::lesson;
 use common::fixtures::{
     passage, UMBRELLA_1 as P1, UMBRELLA_2 as P2, UMBRELLA_3 as P3, UMBRELLA_4 as P4,
 };
@@ -22,23 +24,6 @@ fn objectives() -> Value {
     ])
 }
 
-async fn lesson(app: &common::TestApp, t: &str) -> i64 {
-    let unit = app.create_unit(t, "L3 The Umbrella Stand").await;
-    app.create_lesson(t, unit, "第 2 節 精讀與提問").await
-}
-
-async fn put_material(app: &common::TestApp, t: &str, lesson: i64, text: &str) -> Value {
-    let (s, v) = app
-        .put(
-            &format!("/api/lessons/{lesson}/sop/material"),
-            Some(t),
-            json!({ "title": "The Umbrella Stand", "source_note": "課本第三課", "text": text }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
-    v
-}
-
 async fn put_sop(app: &common::TestApp, t: &str, lesson: i64, content: Value) -> Value {
     let (s, v) = app
         .put(
@@ -46,14 +31,6 @@ async fn put_sop(app: &common::TestApp, t: &str, lesson: i64, content: Value) ->
             Some(t),
             json!({ "content": content }),
         )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
-    v
-}
-
-async fn get_sop(app: &common::TestApp, t: &str, lesson: i64) -> Value {
-    let (s, v) = app
-        .get(&format!("/api/lessons/{lesson}/sop"), Some(t))
         .await;
     assert_eq!(s, StatusCode::OK, "{v}");
     v

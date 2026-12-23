@@ -68,19 +68,10 @@ async fn thumbnail(
     token: Option<&str>,
     if_none_match: Option<&str>,
 ) -> RawResponse {
-    let bearer = token.map(|t| format!("Bearer {t}"));
-    let mut headers: Vec<(&str, &str)> = Vec::new();
-    if let Some(b) = &bearer {
-        headers.push(("authorization", b));
-    }
-    if let Some(tag) = if_none_match {
-        headers.push(("if-none-match", tag));
-    }
-    app.send_raw(
-        Method::GET,
+    app.conditional_get(
         &format!("/api/worksheets/{id}/thumbnail"),
-        &headers,
-        Vec::new(),
+        token,
+        if_none_match,
     )
     .await
 }

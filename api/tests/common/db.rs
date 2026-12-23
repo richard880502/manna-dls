@@ -80,6 +80,46 @@ pub async fn material_ocr_interactions(app: &TestApp, material: i64) -> Vec<Inte
     .unwrap()
 }
 
+/// (attempt, status, input_snapshot) of every call of a module, in order.
+pub async fn calls(app: &TestApp, module: &str) -> Vec<(i32, String, Value)> {
+    interactions(app, module)
+        .await
+        .into_iter()
+        .map(|i| (i.attempt, i.status, i.input_snapshot))
+        .collect()
+}
+
+/// T9: a generated 差異化學習單 stores its students' codes in a random order. Checks that the order
+/// lists the three versions once, then fixes it to 基礎＝A, 一般＝B, 進階＝C so the rest of the test
+/// can name the codes.
+pub async fn fix_student_order(app: &TestApp, worksheet_id: i64) {
+    let order: serde_json::Value = sqlx::query_scalar(
+        "SELECT content->'student_order' FROM worksheet_versions
+          WHERE worksheet_id = $1 ORDER BY version_no DESC LIMIT 1",
+    )
+    .bind(worksheet_id)
+    .fetch_one(&app.db)
+    .await
+    .unwrap();
+    let mut got: Vec<String> = order
+        .as_array()
+        .expect("a 差異化學習單 has a student_order")
+        .iter()
+        .map(|l| l.as_str().unwrap().to_string())
+        .collect();
+    got.sort();
+    assert_eq!(got, ["advanced", "basic", "standard"]);
+    app.rewrite_history(
+        sqlx::query(
+            "UPDATE worksheet_versions
+                SET content = jsonb_set(content, '{student_order}', '[\"basic\", \"standard\", \"advanced\"]')
+              WHERE worksheet_id = $1",
+        )
+        .bind(worksheet_id),
+    )
+    .await;
+}
+
 /// Runs `request` while the owner's withdrawal of the shared worksheet `id` is under way: it holds
 /// its locks the way `set_share` takes them (the worksheet row, then its post) and commits only
 /// once the request waits for them, so the request first read the post as still shared.
