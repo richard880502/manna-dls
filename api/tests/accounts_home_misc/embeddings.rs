@@ -762,15 +762,16 @@ async fn sop_objectives_rank_curriculum_items_only_when_they_do_not_all_fit() {
     assert_eq!(items.len(), 2);
     assert_eq!(items[0].item_code, "T-G-WRITE");
     assert_eq!(trace.method, Method::Hybrid);
-    // The keyword-only variant can only fill up in code order and misses it.
-    let keyword = curriculum::items_for_track(&state.db, "general", query, 2)
-        .await
-        .unwrap();
+    // With embeddings off the keywords miss it and the items are filled up in code order.
+    let off = AppState::new(app.db.clone(), Config::for_tests("unused"));
+    let (keyword, _) =
+        curriculum::items_for_track_hybrid(&off.db, &off.embedder, "general", query, 2)
+            .await
+            .unwrap();
     let got: Vec<&str> = keyword.iter().map(|i| i.item_code.as_str()).collect();
     assert_eq!(got, ["T-G-LISTEN", "T-G-READ"]);
 
     // Embeddings off: same call, keyword ranking, then filled up in code order.
-    let off = AppState::new(app.db.clone(), Config::for_tests("unused"));
     let (items, trace) =
         curriculum::items_for_track_hybrid(&off.db, &off.embedder, "general", "測試用的段落", 2)
             .await
