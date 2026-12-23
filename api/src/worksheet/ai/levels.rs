@@ -23,7 +23,7 @@ use serde_json::json;
 
 use super::{
     close, drive, empty_message, mark_outcome, open_progress, pictures_step, replace_block,
-    run_step, skip, Close, JobStep, Run, RunInput, Start, StepCall, StepInfo, StepResult,
+    run_step, skip, Close, Failed, JobStep, Run, RunInput, Start, StepCall, StepInfo, StepResult,
     L_VERSIONS, SKIPPED,
 };
 use crate::error::AppResult;
@@ -414,15 +414,12 @@ async fn judge_and_fix(
     let questions: Vec<(Bloom, CleanBloomItem)> =
         refs.iter().map(|r| question(drafts, *r)).collect();
     let (judge_id, judged) = match check_call(run, job_id, &questions).await? {
-        StepResult::Shown {
-            interaction_id,
-            output,
-        } => (interaction_id, output),
-        StepResult::Failed {
+        Ok((output, interaction_id)) => (interaction_id, output),
+        Err(Failed {
             outcome,
             interaction_id,
             reason,
-        } => {
+        }) => {
             return Ok(Checked {
                 outcome,
                 interaction_id,
@@ -493,8 +490,8 @@ async fn judge_and_fix(
         )
         .await?;
         let new_items = match result {
-            StepResult::Shown { output, .. } => output.items,
-            StepResult::Failed { .. } => Vec::new(),
+            Ok((output, _)) => output.items,
+            Err(_) => Vec::new(),
         };
         for (k, (ii, j)) in list.iter().enumerate() {
             match new_items.get(k) {
@@ -537,7 +534,7 @@ async fn judge_and_fix(
             .note(JobStep::BloomCheck.as_str(), Some(NOTE_RECHECK))
             .await;
         // A second judgement that fails leaves the new questions with their target.
-        if let StepResult::Shown { output, .. } = check_call(run, job_id, &questions).await? {
+        if let Ok((output, _)) = check_call(run, job_id, &questions).await? {
             for j in output {
                 let r = redone[j.index];
                 if bl::is_mismatch(drafts[r.0].items[r.1].target, j.bloom) {
@@ -829,14 +826,14 @@ async fn make_level(
     )
     .await?;
     let draft = match result {
-        StepResult::Shown { output, .. } => {
+        Ok((output, _)) => {
             let draft = LevelDraft::from_output(b, output);
             if let Ok(mut d) = done.lock() {
                 d.push((b, draft.prompts().map(str::to_string).collect()));
             }
             draft
         }
-        StepResult::Failed { reason, .. } => LevelDraft::failed(b, reason),
+        Err(Failed { reason, .. }) => LevelDraft::failed(b, reason),
     };
     record_level(&run.progress, &draft).await;
     Ok(draft)

@@ -9,8 +9,8 @@ use serde_json::{json, Value};
 
 use super::{
     adapt, check_material, drive, expire_stale, jobs as run_jobs, open_progress, run_step,
-    start as start_run, JobStep, Pipeline, Planned, Run, RunInput, Start, StepCall, StepInfo,
-    StepResult, L_VERSIONS,
+    start as start_run, Failed, JobStep, Pipeline, Planned, Run, RunInput, Start, StepCall,
+    StepInfo, L_VERSIONS,
 };
 use crate::audit::log_usage;
 use crate::error::{AppError, AppResult};
@@ -303,21 +303,18 @@ async fn write(run: &Run, job_id: i64, standard: &Content) -> AppResult<Written>
         )
         .await?;
         match result {
-            StepResult::Shown {
-                interaction_id,
-                output,
-            } => {
+            Ok((output, interaction_id)) => {
                 all.interaction_id = Some(interaction_id);
                 all.out.made.extend(output.made);
                 all.out.steps.extend(output.steps);
                 all.out.fallbacks.extend(output.fallbacks);
                 all.out.fixed_steps.extend(output.fixed_steps);
             }
-            StepResult::Failed {
+            Err(Failed {
                 outcome,
                 interaction_id,
                 reason,
-            } => {
+            }) => {
                 all.failed += 1;
                 all.interaction_id = interaction_id.or(all.interaction_id);
                 all.failure = Some((outcome, reason));

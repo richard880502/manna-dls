@@ -55,7 +55,7 @@ use jobs::{
     queue_block, queue_run, step_ids, Close, JobRow, Start,
 };
 use run::Run;
-use steps::{close, run_step, StepCall, StepInfo, StepResult};
+use steps::{close, run_step, Failed, StepCall, StepInfo, StepResult};
 
 // Output budgets: about twice the longest output measured with gemma-4-31B-it
 // (docs/llm-eval/worksheet-real/README.md: tasks ≈ 500 tokens per paragraph + 500, warm-up

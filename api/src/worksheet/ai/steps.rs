@@ -96,27 +96,25 @@ pub(super) struct StepCall {
     pub(super) supplied_material_id: Option<i64>,
 }
 
-pub(super) enum StepResult<T> {
-    Shown {
-        interaction_id: i64,
-        output: T,
-    },
-    Failed {
-        /// `blocked` | `timeout` | `error` | `disabled`
-        outcome: &'static str,
-        interaction_id: Option<i64>,
-        /// Said to the teacher, e.g. 「AI 目前沒有回應」.
-        reason: String,
-    },
+/// A step without output.
+pub(super) struct Failed {
+    /// `blocked` | `timeout` | `error` | `disabled`
+    pub(super) outcome: &'static str,
+    pub(super) interaction_id: Option<i64>,
+    /// Said to the teacher, e.g. 「AI 目前沒有回應」.
+    pub(super) reason: String,
 }
+
+/// What a step made and the call that made it, or why there is nothing.
+pub(super) type StepResult<T> = Result<(T, i64), Failed>;
 
 /// A step without output: `outcome` with what the teacher is told, the quota or the rate limit
 /// when that was the reason (a whole sentence, which [`close`] does not extend).
-pub(super) fn failed<T>(
+pub(super) fn failed(
     outcome: &'static str,
     interaction_id: Option<i64>,
     kind: crate::ai::ErrorKind,
-) -> StepResult<T> {
+) -> Failed {
     let reason = match outcome {
         "error" if kind != crate::ai::ErrorKind::Other => kind.message(""),
         "timeout" => "AI 目前沒有回應",
@@ -124,7 +122,7 @@ pub(super) fn failed<T>(
         "disabled" => "這個環境沒有開啟 AI 協助",
         _ => MSG_BLOCKED,
     };
-    StepResult::Failed {
+    Failed {
         outcome,
         interaction_id,
         reason: reason.to_string(),
@@ -246,13 +244,7 @@ where
         },
     )
     .await?;
-    Ok(match result {
-        Ok((output, interaction_id)) => StepResult::Shown {
-            interaction_id,
-            output,
-        },
-        Err(f) => failed(f.status, f.interaction_id, f.kind),
-    })
+    Ok(result.map_err(|f| failed(f.status, f.interaction_id, f.kind)))
 }
 
 /// Closes the job of a step and its step of the progress (`key`), and hands back its output
@@ -265,20 +257,17 @@ pub(super) async fn close<T>(
     context: &[AiContextItem],
 ) -> AppResult<Result<(T, i64), String>> {
     match result {
-        StepResult::Shown {
-            interaction_id,
-            output,
-        } => {
+        Ok((output, interaction_id)) => {
             run.progress.done(key).await;
             run.record_outcome(job_id, "shown", None, Some(interaction_id), context)
                 .await?;
             Ok(Ok((output, interaction_id)))
         }
-        StepResult::Failed {
+        Err(Failed {
             outcome,
             interaction_id,
             reason,
-        } => {
+        }) => {
             let message = if reason.ends_with('。') {
                 reason.clone()
             } else {

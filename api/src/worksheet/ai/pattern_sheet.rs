@@ -9,7 +9,8 @@ use serde_json::json;
 use super::candidates::whole_sentences;
 use super::fixed_sheet::{self, Assembled};
 use super::{
-    drive, open_progress, run_step, JobStep, Run, RunInput, Start, StepCall, StepInfo, StepResult,
+    drive, open_progress, run_step, Failed, JobStep, Run, RunInput, Start, StepCall, StepInfo,
+    StepResult,
 };
 use crate::error::{AppError, AppResult};
 use crate::lesson_text::ObjectiveType;
@@ -123,10 +124,8 @@ fn facts(run: &Run, ask: &PatternAsk, picked: Vec<RealExample>) -> PatternFacts 
     }
 }
 
-/// The one call. `Err`: (outcome, call, reason).
-type Called = Result<(CleanPattern, i64), (&'static str, Option<i64>, String)>;
-
-async fn call(run: &Run, job_id: i64, facts: &PatternFacts) -> AppResult<Called> {
+/// The one call.
+async fn call(run: &Run, job_id: i64, facts: &PatternFacts) -> AppResult<StepResult<CleanPattern>> {
     let ask = &facts.ask;
     let fixed: Vec<String> = facts.fixed.iter().map(|s| s.join(" / ")).collect();
     let approach = match ask.approach {
@@ -168,21 +167,10 @@ async fn call(run: &Run, job_id: i64, facts: &PatternFacts) -> AppResult<Called>
         max_tokens: MAX_TOKENS,
     };
     let lex = run.lexicon.as_deref();
-    let result = run_step(run, &PATTERN, job_id, step_call, |raw: &RawPatternSheet| {
+    run_step(run, &PATTERN, job_id, step_call, |raw: &RawPatternSheet| {
         evaluate(raw, facts, lex)
     })
-    .await?;
-    Ok(match result {
-        StepResult::Shown {
-            interaction_id,
-            output,
-        } => Ok((output, interaction_id)),
-        StepResult::Failed {
-            outcome,
-            interaction_id,
-            reason,
-        } => Err((outcome, interaction_id, reason)),
-    })
+    .await
 }
 
 fn memo_of(clean: &CleanPattern) -> PatternMemo {
@@ -247,7 +235,11 @@ async fn generate(run: &Run, job_id: i64) -> AppResult<()> {
                 .await?;
             clean
         }
-        Err((outcome, interaction_id, reason)) => {
+        Err(Failed {
+            outcome,
+            interaction_id,
+            reason,
+        }) => {
             let message = format!(
                 "Manna 這次沒有產生成功（{reason}）。例句、引導問題和規則先由程式排好，其他部分可以按各區的「重新產生」。"
             );
@@ -354,7 +346,7 @@ async fn regenerate(run: &Run, job_id: i64, old: &Block) -> AppResult<()> {
     );
     let mut clean = CleanPattern::default();
     let mut interaction_id = None;
-    let mut failure: Option<(&'static str, Option<i64>, String)> = None;
+    let mut failure = None;
     if !by_code {
         match call(run, job_id, &facts(run, &ask, picks.clone())).await? {
             Ok((got, id)) => {
@@ -395,13 +387,8 @@ async fn regenerate(run: &Run, job_id: i64, old: &Block) -> AppResult<()> {
         .filter(|b| !tells(&ask, &memo, b));
     let context = run.context(&[("句型", ask.pattern.clone())]);
     let Some(mut block) = block else {
-        let (outcome, id, reason) =
-            failure.unwrap_or(("blocked", interaction_id, "沒有可以用的內容".to_string()));
-        let message = format!("這一區沒有重新產生成功（{reason}），原本的內容沒有改。");
-        run.progress.fail(JobStep::Pattern.as_str(), &message).await;
-        run.record_outcome(job_id, outcome, Some(&message), id, &context)
-            .await?;
-        return Ok(());
+        let key = JobStep::Pattern.as_str();
+        return fixed_sheet::keep_old(run, job_id, key, failure, interaction_id, &context).await;
     };
     run.progress.done(JobStep::Pattern.as_str()).await;
     run.record_outcome(job_id, "shown", None, interaction_id, &context)

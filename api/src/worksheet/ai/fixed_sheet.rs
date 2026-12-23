@@ -3,7 +3,8 @@
 
 use serde_json::{json, Value};
 
-use super::Run;
+use super::{Failed, Run};
+use crate::ai::pipeline::AiContextItem;
 use crate::audit::log_usage;
 use crate::error::{AppError, AppResult};
 use crate::worksheet::store::{self, VersionSource};
@@ -136,5 +137,31 @@ pub(super) async fn put_back(
         }),
     )
     .await?;
+    Ok(())
+}
+
+/// A block made again that came to nothing: the old one stays, and the teacher is told why.
+/// Without a `failure` the call (`interaction_id`) delivered nothing usable.
+pub(super) async fn keep_old(
+    run: &Run,
+    job_id: i64,
+    key: &str,
+    failure: Option<Failed>,
+    interaction_id: Option<i64>,
+    context: &[AiContextItem],
+) -> AppResult<()> {
+    let Failed {
+        outcome,
+        interaction_id,
+        reason,
+    } = failure.unwrap_or_else(|| Failed {
+        outcome: "blocked",
+        interaction_id,
+        reason: "沒有可以用的內容".to_string(),
+    });
+    let message = format!("這一區沒有重新產生成功（{reason}），原本的內容沒有改。");
+    run.progress.fail(key, &message).await;
+    run.record_outcome(job_id, outcome, Some(&message), interaction_id, context)
+        .await?;
     Ok(())
 }
