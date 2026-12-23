@@ -114,11 +114,7 @@ pub async fn start(
         .block(block_id)
         .cloned()
         .ok_or_else(|| AppError::not_found("找不到這個區塊。"))?;
-    if super::jobs(state, ws.id).await?.1 {
-        return Err(AppError::Conflict(
-            "Manna 正在產生這份學習單，好了之後再請 Manna 改這一區。".to_string(),
-        ));
-    }
+    super::ensure_not_running(state, ws.id, "請 Manna 改這一區").await?;
     if req.origin != rv::ORIGIN_COMPOSE_ADAPT {
         super::adapt::ensure_not_adapting(db, ws.id).await?;
     }

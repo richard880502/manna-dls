@@ -43,7 +43,10 @@ pub mod vocab_sheet;
 
 pub(crate) use candidates::whole_sentences;
 pub use candidates::{candidate_line, key_word_candidates};
-pub use jobs::{is_running, jobs, progress, run_steps, running, runs_steps, Job, JobStep, RunRef};
+pub use jobs::{
+    ensure_not_running, is_running, jobs, progress, run_steps, running, runs_steps, Job, JobStep,
+    RunRef,
+};
 pub use run::RunInput;
 
 use jobs::{

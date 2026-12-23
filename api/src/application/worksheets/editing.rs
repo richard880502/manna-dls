@@ -98,10 +98,8 @@ pub async fn save(state: &AppState, teacher_id: i64, id: i64, req: SaveWorksheet
         Some(r) => Some(checked_request(r.as_deref().unwrap_or_default())?),
         None => None,
     };
-    if template.is_some() && ws_ai::is_running(state, id).await? {
-        return Err(AppError::Conflict(
-            "Manna 正在產生這份學習單，好了之後再換版型。".to_string(),
-        ));
+    if template.is_some() {
+        ws_ai::ensure_not_running(state, id, "換版型").await?;
     }
     let brief = req.brief.unwrap_or_else(|| ws.brief.clone());
     // The version a 差異化學習單 continues is the server's (#538): a save keeps it as it is.
@@ -151,12 +149,7 @@ pub async fn save(state: &AppState, teacher_id: i64, id: i64, req: SaveWorksheet
     }
     if let Some(c) = &mut content {
         c.normalise().map_err(AppError::bad_request)?;
-        let running = ws_ai::is_running(state, id).await?;
-        if running {
-            return Err(AppError::Conflict(
-                "Manna 正在產生這份學習單，好了之後再改。".to_string(),
-            ));
-        }
+        ws_ai::ensure_not_running(state, id, "改").await?;
         let lexicon = crate::vocabulary::active(state).await?;
         vocab::relookup_levels(c, lexicon.as_deref());
     }
@@ -218,12 +211,7 @@ pub async fn put_material(
     let ws = store::owned(db, id, teacher_id).await?;
     req.check(MAX_TITLE_CHARS)?;
     ws_ai::adapt::ensure_not_adapting(db, id).await?;
-    let running = ws_ai::is_running(state, id).await?;
-    if running {
-        return Err(AppError::Conflict(
-            "Manna 正在產生這份學習單，好了之後再換教材。".to_string(),
-        ));
-    }
+    ws_ai::ensure_not_running(state, id, "換教材").await?;
     let (material, seq) =
         library_material(db, teacher_id, Some(&ws.material), ws.paragraph_seq, &req).await?;
     if let Some(material_id) = material.source.material_id {
@@ -257,12 +245,7 @@ pub async fn undo_block(
 ) -> AppResult<()> {
     let db = &state.db;
     store::owned(db, id, teacher_id).await?;
-    let running = ws_ai::is_running(state, id).await?;
-    if running {
-        return Err(AppError::Conflict(
-            "Manna 正在產生這份學習單，好了之後再復原。".to_string(),
-        ));
-    }
+    ws_ai::ensure_not_running(state, id, "復原").await?;
     let step = store::peek_history(db, id, block_id)
         .await?
         .ok_or_else(|| AppError::Conflict("這個區塊沒有上一版可以復原。".to_string()))?;
@@ -381,12 +364,7 @@ pub async fn put_material_selection(
     let db = &state.db;
     let ws = store::owned(db, id, teacher_id).await?;
     ws_ai::adapt::ensure_not_adapting(db, id).await?;
-    let running = ws_ai::is_running(state, id).await?;
-    if running {
-        return Err(AppError::Conflict(
-            "Manna 正在產生這份學習單，好了之後再改要用的段落。".to_string(),
-        ));
-    }
+    ws_ai::ensure_not_running(state, id, "改要用的段落").await?;
     let Some(material_id) = ws.material.source.material_id else {
         return Err(AppError::bad_request(
             "這份學習單的教材不是從教材庫來的。請用「換教材」貼上要用的部分。",
@@ -473,12 +451,7 @@ pub async fn fill_vocabulary_meanings(
 ) -> AppResult<FilledMeanings> {
     let db = &state.db;
     let ws = store::owned(db, id, teacher_id).await?;
-    let running = ws_ai::is_running(state, id).await?;
-    if running {
-        return Err(AppError::Conflict(
-            "Manna 正在產生這份學習單，好了之後再補上中文字義。".to_string(),
-        ));
-    }
+    ws_ai::ensure_not_running(state, id, "補上中文字義").await?;
     let latest = store::latest(db, id).await?;
     let mut content = latest.content.clone();
     let lexicon = crate::vocabulary::active(state).await?;
@@ -529,12 +502,7 @@ pub async fn restore_word_table(
 ) -> AppResult<()> {
     let db = &state.db;
     store::owned(db, id, teacher_id).await?;
-    let running = ws_ai::is_running(state, id).await?;
-    if running {
-        return Err(AppError::Conflict(
-            "Manna 正在產生這份學習單，好了之後再恢復字詞表。".to_string(),
-        ));
-    }
+    ws_ai::ensure_not_running(state, id, "恢復字詞表").await?;
     let latest = store::latest(db, id).await?;
     let mut content = latest.content.clone();
     let Some(block) = content.blocks.iter_mut().find(|b| b.id == block_id) else {

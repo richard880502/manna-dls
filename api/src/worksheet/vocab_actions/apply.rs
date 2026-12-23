@@ -20,7 +20,7 @@ use crate::AppState;
 
 use super::{
     add_gloss, check_rewrite, collect_places, field_mut, over_level_word, prune_glosses, FieldKey,
-    GlossScope, KEY_GLOSS, KEY_REPLACE, MAX_PLACES, MSG_RUNNING, MSG_STALE,
+    GlossScope, KEY_GLOSS, KEY_REPLACE, MAX_PLACES, MSG_STALE,
 };
 
 // ---------------------------------------------------------------- apply
@@ -559,9 +559,7 @@ pub async fn apply(
     if check.stale || req.base_version_no != check.version_no {
         return Err(AppError::Conflict(MSG_STALE.to_string()));
     }
-    if crate::worksheet::ai::is_running(state, ws.id).await? {
-        return Err(AppError::Conflict(MSG_RUNNING.to_string()));
-    }
+    crate::worksheet::ai::ensure_not_running(state, ws.id, "處理").await?;
     if req.words.is_empty() {
         return Err(AppError::bad_request("請先選要怎麼處理這些字。"));
     }

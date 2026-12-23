@@ -29,11 +29,7 @@ pub async fn accept(
 ) -> AppResult<Adopted> {
     let db = &state.db;
     let ws = store::owned(db, id, teacher_id).await?;
-    if crate::worksheet::ai::is_running(state, id).await? {
-        return Err(AppError::Conflict(
-            "Manna 正在產生這份學習單，好了之後再採用。".to_string(),
-        ));
-    }
+    crate::worksheet::ai::ensure_not_running(state, id, "採用").await?;
     let before = images::undo::snapshot(db, id).await?;
     let (proposal, added, saved, done, attempt, round_ids) =
         match rv::accept(db, id, proposal_id, teacher_id, auto).await? {

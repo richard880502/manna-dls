@@ -10,7 +10,7 @@ use sqlx::PgPool;
 
 use crate::ai::pipeline::{self, AiContextItem};
 use crate::audit::log_usage;
-use crate::error::AppResult;
+use crate::error::{AppError, AppResult};
 use crate::progress::{self, Progress, Sink, Step, Stored, Tracker};
 use crate::queue::handlers::REF_WORKSHEET;
 use crate::worksheet::store::{self};
@@ -137,6 +137,17 @@ pub async fn jobs(state: &AppState, worksheet_id: i64) -> sqlx::Result<(Vec<Job>
 /// Whether the worksheet's most recent run still has an open job.
 pub async fn is_running(state: &AppState, worksheet_id: i64) -> sqlx::Result<bool> {
     Ok(!running(state, &[worksheet_id]).await?.is_empty())
+}
+
+/// Refuses with a 409 while the worksheet is running; `then` ends the sentence, e.g.
+/// 「Manna 正在產生這份學習單，好了之後再換教材。」.
+pub async fn ensure_not_running(state: &AppState, worksheet_id: i64, then: &str) -> AppResult<()> {
+    if is_running(state, worksheet_id).await? {
+        return Err(AppError::Conflict(format!(
+            "Manna 正在產生這份學習單，好了之後再{then}。"
+        )));
+    }
+    Ok(())
 }
 
 /// Of these worksheets, the ones whose most recent run still has an open job ([`jobs`]' flag

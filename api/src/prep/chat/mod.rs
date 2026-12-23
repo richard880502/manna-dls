@@ -1289,11 +1289,7 @@ pub async fn undo(
         }
         Err(e) => return Err(e),
     };
-    if ws_ai::is_running(state, ws.id).await? {
-        return Err(AppError::Conflict(
-            "Manna 正在產生這份學習單，好了之後再復原。".to_string(),
-        ));
-    }
+    ws_ai::ensure_not_running(state, ws.id, "復原").await?;
     let mut tx = db.begin().await?;
     let latest = ws_store::lock_latest(&mut tx, ws.id).await?;
     let mut content = latest.content.clone();

@@ -46,7 +46,6 @@ const MODEL_POS_CHARS: usize = 12;
 const BASE_TEMPERATURE: f32 = 0.3;
 
 pub const MSG_STALE: &str = "學習單在這次分析之後改過了，請重新分析，再處理超出級別的字。";
-pub const MSG_RUNNING: &str = "Manna 正在產生這份學習單，好了之後再處理。";
 
 /// The Glossary entries go to this version only, or to every version that prints the word.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, Serialize)]
