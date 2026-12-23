@@ -21,6 +21,7 @@ use crate::generation::{call, nothing, prep_snapshot, Call, CallFailure, Checked
 use crate::queue::handlers::REF_WORKSHEET_PROPOSAL;
 use crate::text::{clip_chars, lines_or, or_none, NONE};
 use crate::validation::max_chars_400;
+use crate::worksheet::checks::pattern_leak::{LeakRule, MSG_WOULD_TELL};
 use crate::worksheet::checks::SectionCtx;
 use crate::worksheet::comments::{self, Comment, Field, STATUS_OPEN};
 use crate::worksheet::images::actions;
@@ -928,7 +929,17 @@ async fn run(state: &AppState, job: Job) -> AppResult<()> {
             if actions::off_notice(usize::from(off), pictures_on).is_some() {
                 notes.push_str("（這個環境沒有開啟 AI 產圖，圖片的部分沒有處理。）");
             }
-            if changed || !pictures.is_empty() {
+            let tells = changed
+                && LeakRule::of(&content).is_some_and(|rule| {
+                    let mut after = content.clone();
+                    if let Some(b) = after.blocks.iter_mut().find(|b| b.id == revised.id) {
+                        *b = revised.clone();
+                    }
+                    rule.adds_leak(&content, &after)
+                });
+            if tells {
+                (Err(MSG_WOULD_TELL.to_string()), Some(id))
+            } else if changed || !pictures.is_empty() {
                 let reply = if reply.is_empty() {
                     if changed {
                         "已依你的註記修改這一區。".to_string()

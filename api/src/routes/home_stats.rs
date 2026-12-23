@@ -94,13 +94,13 @@ pub(super) async fn get(
                    WHEN '{PREP_TURN_CREATED}' THEN CASE
                        WHEN payload->>'{KEY_KIND}' = 'worksheet' AND payload->>'{KEY_TEMPLATE_ID}' IS NOT NULL
                        THEN 'mimic'
-                       WHEN payload->>'{KEY_KIND}' IN ('worksheet', 'comprehension', 'tiered', 'vocabulary', 'activity',
+                       WHEN payload->>'{KEY_KIND}' IN ('worksheet', 'comprehension', 'tiered', 'vocabulary', 'pattern', 'activity',
                              'assessment', 'kit', 'resources', 'ask', 'chat', 'revise')
                        THEN payload->>'{KEY_KIND}' END
                    WHEN '{WORKSHEET_CREATED}' THEN CASE
                        WHEN payload->>'{KEY_PREP_SESSION_ID}' IS NULL THEN CASE
                            WHEN payload->>'{KEY_TEMPLATE_ID}' IS NOT NULL THEN 'mimic'
-                           WHEN payload->>'{KEY_OUTPUT}' IN ('tiered', 'comprehension', 'vocabulary') THEN payload->>'{KEY_OUTPUT}'
+                           WHEN payload->>'{KEY_OUTPUT}' IN ('tiered', 'comprehension', 'vocabulary', 'pattern') THEN payload->>'{KEY_OUTPUT}'
                            ELSE 'worksheet' END END
                    WHEN '{LESSON_CREATED}' THEN CASE WHEN payload->>'{KEY_ENTRY}' = 'home' THEN 'stepwise' END
                    WHEN '{DRAFT_REVIEW_CHECK_STARTED}' THEN 'draft_review'

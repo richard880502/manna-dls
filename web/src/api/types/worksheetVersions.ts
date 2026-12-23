@@ -17,6 +17,8 @@ export interface WsSheet {
   blocks: WsSheetBlock[];
   /** 字詞表放在學習單最後時：各區字詞表合成的一張（各區的 vocabulary 都是空的）；沒有時沒有這個鍵 */
   end_words?: WsSheetWord[];
+  /** 句型學習單（自己找規則）：規則那一區，印在最後、自成一頁；其他學習單沒有這個鍵 */
+  last_page?: WsSheetBlock;
   /** 疊加式教師版（`?base=`）才有：第一頁的版本摘要卡 */
   overlay?: WsOverlaySummary;
 }

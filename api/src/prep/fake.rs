@@ -24,6 +24,7 @@
 //! | `FAKE_CHAT_PICTURE`    | chat: `redraw_picture` of the first picture the worksheet has |
 //! | `FAKE_CHAT_SCAFFOLD`   | chat: `edit_scaffolds` gives the first 簡答題 a sentence frame and the block a hint |
 //! | `FAKE_CHAT_VOCAB`      | chat: `edit_key_vocabulary` adds "trust" and switches the meanings to Chinese |
+//! | `FAKE_CHAT_TELL`       | chat: `edit_block` writes 「S + V」 into the first question, which a 自己找規則 句型學習單 refuses |
 //! | `FAKE_CHAT_BLOCKS`     | chat: `add_block` after the first block with items (or the first block, when none has items), then `move_block` of it to the front |
 //! | `FAKE_CHAT_PACED`      | chat: 400 ms before every model call (the test changes the worksheet meanwhile) |
 //! | `FAKE_SIOP_BLOCK`      | SIOP self-check: unusable output in both calls (the check fails)      |
@@ -554,6 +555,12 @@ pub fn chat(req: &ChatRequest, model: &str) -> Result<ChatResponse, ProviderErro
             )),
             _ => None,
         }
+    } else if has("FAKE_CHAT_TELL") {
+        (steps == 0).then(|| {
+            let mut items = edited_items(None);
+            items[0]["prompt"] = json!("Which part is S + V?");
+            edit(items)
+        })
     } else if has("FAKE_CHAT_EDIT") {
         (steps == 0).then(|| edit(edited_items(None)))
     } else if has("FAKE_CHAT_PICTURE") {

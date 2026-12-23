@@ -32,6 +32,8 @@ pub enum JobStep {
     Versions,
     /// 單字學習單: everything about the teacher's words.
     Words,
+    /// 句型學習單: everything the model writes for it.
+    Pattern,
 }
 
 impl JobStep {
@@ -46,6 +48,7 @@ impl JobStep {
             Self::BloomCheck => "bloom_check",
             Self::Versions => "differentiate",
             Self::Words => "words",
+            Self::Pattern => "pattern",
         }
     }
 
@@ -60,6 +63,7 @@ impl JobStep {
             "bloom_check" => Some(Self::BloomCheck),
             "differentiate" => Some(Self::Versions),
             "words" => Some(Self::Words),
+            "pattern" => Some(Self::Pattern),
             _ => None,
         }
     }
@@ -673,12 +677,13 @@ mod job_step_tests {
             JobStep::BloomCheck,
             JobStep::Versions,
             JobStep::Words,
+            JobStep::Pattern,
         ];
         let values = steps.map(|step| {
             assert_eq!(JobStep::parse(step.as_str()), Some(step));
             format!("'{}'", step.as_str())
         });
-        let migration = include_str!("../../../migrations/0123_vocabulary_sheet.sql");
+        let migration = include_str!("../../../migrations/0124_pattern_sheet.sql");
         assert!(migration.contains(&format!("CHECK (step IN ({}))", values.join(", "))));
         assert_eq!(JobStep::parse("unknown"), None);
     }

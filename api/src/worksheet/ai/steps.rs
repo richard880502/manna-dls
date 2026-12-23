@@ -179,6 +179,7 @@ where
             "questions",
             "block_context",
             "word_list",
+            "textbook_examples",
         ]
         .map(|key| (key, "由教材衍生的內容")),
     );

@@ -44,11 +44,11 @@ use crate::worksheet::store as ws_store;
 use crate::worksheet::template::extract as tpl_extract;
 use crate::worksheet::template::store as tpl_store;
 use crate::worksheet::thumbnail as ws_thumbnail;
-use crate::worksheet::{Output, MSG_NEED_WORDS};
+use crate::worksheet::{Output, PatternAsk, MSG_NEED_PATTERN, MSG_NEED_WORDS};
 use crate::AppState;
 
 const MSG_KIND: &str =
-    "kind 需為 worksheet、assessment、comprehension、tiered、kit、vocabulary、activity、resources 或 chat。";
+    "kind 需為 worksheet、assessment、comprehension、tiered、kit、vocabulary、pattern、activity、resources 或 chat。";
 const MSG_LEGACY_KIND: &str = "「直接問」和「修改學習單」已經合併成對話：請用 kind = chat。";
 const MSG_NOT_KIT: &str = "這一輪不是教學套件，沒有教學套件可以下載。";
 const MSG_KIT_RUNNING: &str = "教學套件還在產生，好了之後再下載。";
@@ -96,10 +96,19 @@ fn check_kind(kind: &str) -> AppResult<TurnKind> {
     Ok(kind)
 }
 
-/// A 單字學習單 needs the words it teaches.
+/// A 單字學習單 needs the words it teaches, a 句型學習單 its pattern and the confirmed rule.
 fn check_words(kind: TurnKind, options: &SessionOptions) -> AppResult<()> {
     if kind == TurnKind::Vocabulary && options.words.is_empty() {
         return Err(AppError::bad_request(MSG_NEED_WORDS));
+    }
+    if kind == TurnKind::Pattern {
+        let missing = options
+            .pattern
+            .as_ref()
+            .map_or(Some(MSG_NEED_PATTERN), PatternAsk::missing);
+        if let Some(message) = missing {
+            return Err(AppError::bad_request(message));
+        }
     }
     Ok(())
 }
@@ -344,6 +353,7 @@ pub async fn create(
         | TurnKind::Comprehension
         | TurnKind::Tiered
         | TurnKind::Vocabulary
+        | TurnKind::Pattern
         | TurnKind::Kit => {
             if !has_material {
                 return Err(AppError::bad_request(MSG_NEEDS_MATERIAL));
@@ -910,6 +920,7 @@ pub async fn create_turn(
         | TurnKind::Tiered
         | TurnKind::Kit
         | TurnKind::Vocabulary
+        | TurnKind::Pattern
         | TurnKind::Activity
             if !has_material =>
         {
@@ -938,6 +949,7 @@ pub async fn create_turn(
         | TurnKind::Comprehension
         | TurnKind::Tiered
         | TurnKind::Vocabulary
+        | TurnKind::Pattern
         | TurnKind::Kit => {}
     }
     if turns

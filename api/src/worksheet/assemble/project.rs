@@ -14,8 +14,8 @@ use crate::worksheet::frames::without_own_number;
 use crate::worksheet::tiered;
 use crate::worksheet::AnswerFormat;
 use crate::worksheet::{
-    uses_choices, Audience, Block, BlockKind, Bloom, Content, Item, Level, Origin, Scaffold,
-    ScaffoldType, VocabLang,
+    uses_choices, Audience, Block, BlockKind, Bloom, Content, Item, Level, Origin, PatternStep,
+    Scaffold, ScaffoldType, VocabLang,
 };
 
 /// Whether a projected block has anything to print besides its heading. A step that failed
@@ -373,6 +373,13 @@ pub fn project(title: &str, content: &Content, level: Level, audience: Audience)
         });
     }
     blocks.retain(has_content);
+    // 自己找規則: the rule leaves the sheet for a last page of its own, wherever the teacher
+    // moved it.
+    let is_rule = |b: &SheetBlock| {
+        content.discovers()
+            && content.block(&b.id).and_then(|c| c.pattern_step) == Some(PatternStep::Rule)
+    };
+    let last_page = blocks.iter().position(is_rule).map(|at| blocks.remove(at));
     for b in &mut blocks {
         if !b.steps.is_empty() {
             b.steps_lead = STEPS_LEAD.to_string();
@@ -424,7 +431,10 @@ pub fn project(title: &str, content: &Content, level: Level, audience: Audience)
             .as_ref()
             .filter(|_| teacher)
             .map(|d| d.reason_zh.clone()),
-        objectives: if content.show_objectives {
+        // Before the last page the objective would tell the rule: the teacher's version only.
+        objectives: if (content.discovers() && teacher)
+            || (!content.discovers() && content.show_objectives)
+        {
             content
                 .objectives
                 .iter()
@@ -437,6 +447,7 @@ pub fn project(title: &str, content: &Content, level: Level, audience: Audience)
         blocks,
         end_words,
         overlay: None,
+        last_page,
         end_text: None,
     }
 }

@@ -37,7 +37,7 @@ export function startToolOf(draft: HomeDraft | null): HomeTool {
 }
 
 /** The questions of the chat window, in the order a tool asks them (「要做什麼」 is the first row). */
-export type StepKey = "tool" | "draft" | "sample" | "article" | "sheet" | "long" | "kind" | "mode" | "words" | "confirm" | "lesson";
+export type StepKey = "tool" | "draft" | "sample" | "article" | "sheet" | "long" | "kind" | "mode" | "words" | "pattern" | "rule" | "approach" | "confirm" | "lesson";
 
 /** 學生什麼時候做？ as chosen last time on this browser (null: never). */
 export function lastMode(): ReadingMode | null {
@@ -66,6 +66,7 @@ export const KIND_Q = "這次要做哪一種？";
 export const SHEET_KINDS: readonly { kind: SheetKind; label: string; hint: string }[] = [
   { kind: "reading", label: "閱讀學習單", hint: "讀懂課文，邊讀邊做或讀完再做" },
   { kind: "vocabulary", label: "單字學習單", hint: "教你選的字，從猜意思到自己造句" },
+  { kind: "pattern", label: "句型學習單", hint: "教一個句型，從例句找規則到自己用" },
 ];
 export const WORDS_Q = "這次要教哪些字？";
 export const SUGGEST_WORDS = "請 Manna 從文章挑";
@@ -76,11 +77,23 @@ export const SUGGEST_FAILED = "Manna 這次沒有挑出來，請自己填。";
 export const WORDS_DONE = "好了";
 export const WORDS_MISSING = "請至少填一個字，或請 Manna 從文章挑。";
 export const wordLevel = (level: number): string => `第 ${level} 級`;
+export const PATTERN_Q = "這次要教哪個句型？";
+export const PATTERN_LIST = "Manna 挑的句型";
+export const RULE_Q = "句型的規則這樣寫對嗎？";
+export const RULE_BUSY = "Manna 正在整理這個句型…";
+export const RULE_FAILED = "Manna 這次沒有整理出來，請自己填。";
+export const RULE_SENTENCES = "文章裡的句子";
+export const RULE_USE = "就用這個";
+export const RULE_AGAIN = "重新整理";
+export const RULE_CONFIRMED = "已確認";
+export const ROW_PATTERN = "句型";
+export const ROW_RULE = "規則";
 export const CONFIRM_Q = "可以開始了";
 /** 「接下來可以」 on a finished worksheet: the other kind with the same article, by the kind it offers. */
 export const SAME_ARTICLE: Record<SheetKind, string> = {
   reading: "用同一篇做閱讀學習單",
   vocabulary: "用同一篇做單字學習單",
+  pattern: "用同一篇做句型學習單",
 };
 /** Under 可以開始了: the request box moved to the composer at the bottom of the chat. */
 export const CONFIRM_NOTE = "還有要交代的，打在下面。";

@@ -62,6 +62,7 @@ fn sheet(audience: Audience) -> Sheet {
         }],
         end_words: Vec::new(),
         overlay: None,
+        last_page: None,
         end_text: None,
     }
 }

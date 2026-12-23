@@ -111,6 +111,7 @@ pub fn resolve(settings: &Settings, material: &Material, has_objectives: bool) -
         auto,
         item_budget: budget,
         reasons,
+        pattern_memo: None,
     }
 }
 
@@ -143,6 +144,26 @@ pub fn vocabulary_filename(material: &Material) -> String {
         "單字學習單".to_string()
     } else {
         safe_filename(&format!("{t} 單字學習單"))
+    }
+}
+
+/// The title of a 句型學習單 (#642): never the pattern, which the students may have to find.
+pub fn pattern_title(material: &Material) -> String {
+    let t = material.title.trim();
+    if t.is_empty() {
+        "Sentence Pattern".to_string()
+    } else {
+        format!("{t}: Sentence Pattern")
+    }
+}
+
+/// Its file name, like [`auto_filename`].
+pub fn pattern_filename(material: &Material) -> String {
+    let t = material.title.trim();
+    if t.is_empty() {
+        "句型學習單".to_string()
+    } else {
+        safe_filename(&format!("{t} 句型學習單"))
     }
 }
 

@@ -321,3 +321,37 @@
   font-size: var(--text-sm);
   line-height: var(--leading-body);
 }
+
+/* 句型學習單 (#642): labelled boxes one above another, radio rows, and the article's sentences. */
+.pattern-fields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2xs);
+  min-width: 0;
+}
+
+.pattern-fields :is(input:not([type="radio"]), textarea) {
+  width: 100%;
+}
+
+.pattern-fields .field-hint {
+  margin-block: 0;
+}
+
+.pattern-choice {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.pattern-choice legend {
+  padding: 0;
+}
+
+.pattern-sentences {
+  margin: 0;
+  /* Room for the bullets: outside, they would sit on the card's left line. */
+  padding-left: 1.2em;
+  overflow-wrap: anywhere;
+}

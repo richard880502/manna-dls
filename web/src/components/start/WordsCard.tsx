@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useState, type ReactNode, type RefObject } from "react";
 import { api, errorMessage } from "../../api/client";
 import type { WordSuggestionRequest } from "../../api/types";
 import type { WordSuggestions } from "../../lib/longMaterial";
@@ -17,42 +17,29 @@ import { addWord, hasWord, parseWords, removeWord } from "../../lib/vocab";
 import { ErrorText } from "../common";
 import { WordsBox } from "../worksheet/WordFields";
 import { StartCard } from "./StartCard";
+import { useKeyedAsk } from "./useKeyedAsk";
 
-/**
- * 「請 Manna 從文章挑」. It lives in the guided start, not the card, so an answer that arrives while
- * another card is open is still shown. `key` names the article: an answer about another one is
- * neither shown nor waited for.
- */
+/** 「請 Manna 從文章挑」. `key` names the article. */
 export function useWordSuggestions(key: string, keep: (next: WordSuggestions | null) => void) {
-  const [asking, setAsking] = useState<string | null>(null);
-  const latest = useRef(0);
-  const attached = useRef(key);
-  useEffect(() => {
-    attached.current = key;
-  }, [key]);
-  async function ask(body: WordSuggestionRequest) {
-    const request = ++latest.current;
-    setAsking(key);
+  const { loading, run } = useKeyedAsk(key);
+  function ask(body: WordSuggestionRequest) {
     keep(null);
-    let next: WordSuggestions;
-    try {
-      const answer = await api.suggestWords(body);
-      const failed = answer.status !== "shown";
-      next = {
-        key,
-        words: failed ? [] : answer.words,
-        message: answer.message ?? (failed || answer.words.length === 0 ? SUGGEST_FAILED : null),
-        failed,
-      };
-    } catch (err) {
-      next = { key, words: [], message: errorMessage(err), failed: true };
-    }
-    // A later request is left to answer for itself; an answer about an article since changed is dropped.
-    if (request !== latest.current) return;
-    setAsking(null);
-    if (attached.current === key) keep(next);
+    return run(async (): Promise<WordSuggestions> => {
+      try {
+        const answer = await api.suggestWords(body);
+        const failed = answer.status !== "shown";
+        return {
+          key,
+          words: failed ? [] : answer.words,
+          message: answer.message ?? (failed || answer.words.length === 0 ? SUGGEST_FAILED : null),
+          failed,
+        };
+      } catch (err) {
+        return { key, words: [], message: errorMessage(err), failed: true };
+      }
+    }, keep);
   }
-  return { loading: asking === key, ask };
+  return { loading, ask };
 }
 
 /** 「這次要教哪些字？」: the box, and what Manna suggests from the article to tick into it. */

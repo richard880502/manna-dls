@@ -3,9 +3,9 @@
 //! A session holds the lesson's context (a library material or only a topic, an optional class
 //! and template, the teacher's 出題選項 [`SessionOptions`]); every request is one turn, run in
 //! the background ([`run`]). The kinds: `worksheet` / `assessment` / `comprehension`
-//! make an ordinary worksheet and start its generation (`vocabulary` too: a 單字學習單 of the words
-//! in the options); `activity` plans a lesson (one model
-//! call); `kit` (教學套件) does both, an activity plan and a tiered worksheet; `resources` lists
+//! make an ordinary worksheet and start its generation (`pattern` and `vocabulary` too: a
+//! 句型學習單 of one pattern, a 單字學習單 of the words in the options); `activity` plans a lesson
+//! (one model call); `kit` (教學套件) does both, an activity plan and a tiered worksheet; `resources` lists
 //! curriculum items and the teacher's own materials (no model); `chat` answers questions and
 //! edits the session's worksheet with tools ([`chat`], docs/PREP_CHAT.md); `ask` and `revise`
 //! are the earlier turns it replaced (no new ones are made).

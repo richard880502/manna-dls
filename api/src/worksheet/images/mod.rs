@@ -797,7 +797,7 @@ pub fn decorate(sheet: &mut Sheet, content: &Content, states: &[SlotState]) {
     let teacher = sheet.audience == super::Audience::Teacher;
     let by_slot: HashMap<&str, &SlotState> =
         states.iter().map(|s| (s.slot_id.as_str(), s)).collect();
-    for b in &mut sheet.blocks {
+    for b in sheet.all_blocks_mut() {
         let Some(block) = content.block(&b.id) else {
             continue;
         };

@@ -6,7 +6,10 @@ import type {
   WsItemTier,
   WsLevel,
   WsScaffold,
+  WsSheet,
+  WsSheetBlock,
 } from "../../api/types";
+import { isDiscover } from "../pattern";
 import { BLOCK_KIND_LABEL, LEVELS, LEVEL_LABEL } from "./labels";
 
 /** Writing lines under a 簡答題, the same in every version (`ANSWER_LINES` on the server). */
@@ -78,6 +81,7 @@ function printable(block: WsBlock, items: SheetItem[], scaffolds: WsScaffold[], 
 export function projectSheet(content: WorksheetContent, level: WsLevel, audience: WsAudience): ProjectedSheet {
   let no = 0;
   let lettered = 0;
+  const discover = isDiscover(content);
   const blocks: SheetBlock[] = [];
   for (const block of content.blocks) {
     if (!block.enabled) continue;
@@ -91,13 +95,16 @@ export function projectSheet(content: WorksheetContent, level: WsLevel, audience
         s.levels.includes(level) && !(block.kind === "exit_ticket" && s.type === "procedural" && s.origin === "ai"),
     );
     const printed = printable(block, items, scaffolds, audience);
-    const label = block.kind === "exit_ticket" || !printed ? "" : letter(lettered++);
+    // 自己找規則: the rule prints as a last page of its own, with no letter.
+    const lastPage = discover && block.pattern_step === "rule";
+    const label = block.kind === "exit_ticket" || lastPage || !printed ? "" : letter(lettered++);
     blocks.push({ block, label, items, scaffolds, printed });
   }
   return {
     level,
     audience,
-    objectives: content.show_objectives
+    // 自己找規則: the teacher version only, so the students do not read the pattern first.
+    objectives: (discover ? audience === "teacher" : content.show_objectives)
       ? content.objectives.map((o) => o.student_facing_en.trim()).filter((t) => t !== "")
       : [],
     blocks,
@@ -260,6 +267,10 @@ export interface SheetBlockName {
 }
 
 const TITLE_CHARS = 30;
+
+/** Every block of a sheet the server assembled, the rule's own last page (句型學習單) included. */
+export const sheetBlocks = (sheet: WsSheet): WsSheetBlock[] =>
+  sheet.last_page ? [...sheet.blocks, sheet.last_page] : sheet.blocks;
 
 /**
  * The worksheet's blocks by id, lettered as the editor first shows them (the student version of

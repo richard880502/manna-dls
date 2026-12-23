@@ -8,6 +8,7 @@ import { Dialog } from "../Dialog";
 import { ErrorText } from "../common";
 import { SheetPreview } from "../prep/SheetPreview";
 import { useLoad } from "../../lib/useLoad";
+import { sheetBlocks } from "../../lib/worksheet";
 
 /**
  * 版本紀錄 (docs/API.md「版本紀錄與還原整份學習單」): every version of the whole worksheet, newest
@@ -97,11 +98,13 @@ export function sheetChanges(older: WsSheet, current: WsSheet, currentNo: number
   // 「目前版本沒有 D 區」, but 「目前版本多了「Wrap-up」」: no space before a bracket.
   const after = (lead: string, b: WsSheetBlock) => (b.label ? `${lead} ${nameOf(b)}` : `${lead}${nameOf(b)}`);
   const parts: string[] = [];
-  const olderIds = new Set(older.blocks.map((b) => b.id));
+  const olderBlocks = sheetBlocks(older);
+  const currentBlocks = sheetBlocks(current);
+  const olderIds = new Set(olderBlocks.map((b) => b.id));
 
-  for (const b of older.blocks) {
+  for (const b of olderBlocks) {
     const name = nameOf(b);
-    const match = current.blocks.find((c) => c.id === b.id);
+    const match = currentBlocks.find((c) => c.id === b.id);
     if (!match) {
       parts.push(after("目前版本沒有", b));
       continue;
@@ -125,7 +128,7 @@ export function sheetChanges(older: WsSheet, current: WsSheet, currentNo: number
       if (JSON.stringify(olderRest) !== JSON.stringify(matchRest)) parts.push(`${name}的說明或步驟不同`);
     }
   }
-  for (const b of current.blocks) {
+  for (const b of currentBlocks) {
     if (!olderIds.has(b.id)) parts.push(after("目前版本多了", b));
   }
 

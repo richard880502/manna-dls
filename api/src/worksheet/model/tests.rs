@@ -619,6 +619,7 @@ fn an_old_worksheet_reads_without_the_setting_that_is_gone() {
             auto: labels(&["levels"]),
             item_budget: 6,
             reasons: labels(&["版本：預設產生一般版。"]),
+            pattern_memo: None,
         }
     );
 }

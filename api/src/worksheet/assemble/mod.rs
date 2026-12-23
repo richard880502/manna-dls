@@ -8,6 +8,7 @@
 mod blocks;
 mod labels;
 mod overlay;
+pub mod pattern_sheet;
 mod project;
 mod repeats;
 mod review;

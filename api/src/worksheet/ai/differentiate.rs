@@ -17,6 +17,7 @@ use crate::error::{AppError, AppResult};
 use crate::progress::Step;
 use crate::text::{clip_chars, or_blank, or_none};
 use crate::worksheet::assemble::{option_label, project};
+use crate::worksheet::checks::pattern_leak::{before_rule, LeakRule};
 use crate::worksheet::checks::{evaluate_differentiate, DiffQuestion, Differentiated, Fallback};
 use crate::worksheet::differentiate::{self as df, RawDifferentiated};
 use crate::worksheet::{store, Audience, Block, Content, Item, Level};
@@ -102,8 +103,8 @@ fn chunks<'a>(
     printed: &HashMap<String, usize>,
 ) -> Vec<Vec<(&'a Block, &'a Item)>> {
     let mut out: Vec<Vec<(&Block, &Item)>> = vec![Vec::new()];
-    // A 單字學習單's rating tables and sharing are the same in every version: not sent.
-    let differs = |b: &&Block| b.enabled && !b.word_step.is_some_and(|s| s.same_in_all_versions());
+    // The fixed-step sheets' steps that are the same in every version are not sent.
+    let differs = |b: &&Block| b.enabled && !b.same_in_all_versions();
     for b in standard.blocks.iter().filter(differs) {
         let items: Vec<(&Block, &Item)> = b
             .items
@@ -182,6 +183,15 @@ fn question_text(q: &DiffQuestion, item: &Item) -> String {
     text
 }
 
+/// The words the 語言目標 name. None on a 句型學習單: its objective is the rule, whose words
+/// would reach the students as a word bank before they found it.
+fn objective_words(run: &Run, standard: &Content) -> Vec<String> {
+    if standard.blocks.iter().any(|b| b.pattern_step.is_some()) {
+        return Vec::new();
+    }
+    df::objective_words(&standard.objectives, &run.input.worksheet.settings)
+}
+
 fn block_text(b: &Block) -> String {
     let steps: Vec<&str> = b
         .scaffolds
@@ -213,7 +223,7 @@ struct Written {
 
 async fn write(run: &Run, job_id: i64, standard: &Content) -> AppResult<Written> {
     let printed = numbers(standard);
-    let words = df::objective_words(&standard.objectives, &run.input.worksheet.settings);
+    let words = objective_words(run, standard);
     let chunks = chunks(standard, &printed);
     let mut all = Written {
         calls: chunks.len(),
@@ -390,7 +400,7 @@ fn assembled(run: &Run, latest: &Content, written: &Written, from: i32) -> Conte
     let standard = df::standard_only(latest);
     let mut made = written.out.made.clone();
     made.extend(unanswered(&standard, &written.unanswered));
-    let words = df::objective_words(&standard.objectives, &run.input.worksheet.settings);
+    let words = objective_words(run, &standard);
     let notes = notices(&standard, written);
     let mut content = df::with_versions(standard, &made, &written.out.steps, &words, from);
     // What an earlier run said about its versions no longer applies.
@@ -398,7 +408,46 @@ fn assembled(run: &Run, latest: &Content, written: &Written, from: i32) -> Conte
         .notices
         .retain(|n| !n.contains("基礎版") && !n.contains("進階版"));
     content.notices.extend(notes);
+    keep_rule_hidden(latest, &mut content);
     content
+}
+
+/// 自己找規則: what a version added above the rule and would tell it comes off again. The steps
+/// there are never sent to the model; a block the teacher added may be.
+fn keep_rule_hidden(before: &Content, content: &mut Content) {
+    let Some(rule) = LeakRule::of(before) else {
+        return;
+    };
+    if !rule.adds_leak(before, content) {
+        return;
+    }
+    let early: HashSet<String> = before_rule(content).map(|b| b.id.clone()).collect();
+    for b in content.blocks.iter_mut().filter(|b| early.contains(&b.id)) {
+        for i in &mut b.items {
+            for t in &mut i.tiers {
+                let tells = [&t.prompt, &t.share]
+                    .into_iter()
+                    .chain(&t.options)
+                    .chain(&t.support)
+                    .chain(&t.word_bank)
+                    .chain(&t.start)
+                    .any(|text| rule.gives_away(text));
+                if tells {
+                    *t = crate::worksheet::ItemTier {
+                        level: t.level,
+                        answer: std::mem::take(&mut t.answer),
+                        ..Default::default()
+                    };
+                }
+            }
+        }
+        b.scaffolds.retain(|s| {
+            !s.steps
+                .iter()
+                .chain([&s.content])
+                .any(|text| rule.gives_away(text))
+        });
+    }
 }
 
 /// Writes both versions of the latest 一般版 and saves them as a new version. `generating`: the

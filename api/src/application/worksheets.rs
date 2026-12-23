@@ -27,9 +27,9 @@ use crate::worksheet::store;
 use crate::worksheet::template::prefill_settings;
 use crate::worksheet::template::store as tpl_store;
 use crate::worksheet::{
-    auto_filename, auto_title, suggest_direct, vocabulary_filename, vocabulary_title, Brief,
-    Content, Level, Material, Objective, Origin, Output, SeedExit, SeedTask, Settings,
-    SettingsPatch, GEN_OBJECTIVES, MAX_TITLE_CHARS,
+    auto_filename, auto_title, pattern_filename, pattern_title, suggest_direct,
+    vocabulary_filename, vocabulary_title, Brief, Content, Level, Material, Objective, Origin,
+    Output, SeedExit, SeedTask, Settings, SettingsPatch, GEN_OBJECTIVES, MAX_TITLE_CHARS,
 };
 use from_sop::suggest_from_sop;
 
@@ -304,18 +304,18 @@ impl<'a> WorksheetService<'a> {
         let mut brief = brief;
         brief.warmup.extend(overrides.warmup);
         brief.validate().map_err(AppError::bad_request)?;
-        let vocabulary = settings.output == Output::Vocabulary;
-        let mut title = if vocabulary {
-            vocabulary_title(&material)
-        } else {
-            auto_title(&material)
+        let output = settings.output;
+        let mut title = match output {
+            Output::Vocabulary => vocabulary_title(&material),
+            Output::Pattern => pattern_title(&material),
+            _ => auto_title(&material),
         };
         if material.title.trim().is_empty() {
             if let Some(t) = &lesson_title {
-                let kind = if vocabulary {
-                    "Vocabulary"
-                } else {
-                    "Worksheet"
+                let kind = match output {
+                    Output::Vocabulary => "Vocabulary",
+                    Output::Pattern => "Sentence Pattern",
+                    _ => "Worksheet",
                 };
                 title = format!("{}: {kind}", t.trim());
             }
@@ -323,10 +323,10 @@ impl<'a> WorksheetService<'a> {
         if let Some(t) = overrides.title {
             title = crate::text::clip_chars(t.trim(), MAX_TITLE_CHARS - 1);
         }
-        let filename = if vocabulary {
-            vocabulary_filename(&material)
-        } else {
-            auto_filename(&material, lesson_title.as_deref())
+        let filename = match output {
+            Output::Vocabulary => vocabulary_filename(&material),
+            Output::Pattern => pattern_filename(&material),
+            _ => auto_filename(&material, lesson_title.as_deref()),
         };
         let content = Content {
             objectives,

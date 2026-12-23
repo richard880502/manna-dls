@@ -31,8 +31,10 @@ mod candidates;
 mod class_design;
 mod classic;
 pub mod differentiate;
+mod fixed_sheet;
 pub(crate) mod jobs;
 pub mod levels;
+pub mod pattern_sheet;
 pub mod revise;
 mod run;
 mod steps;
@@ -167,6 +169,8 @@ enum Pipeline {
     Versions,
     /// 單字學習單 ([`vocab_sheet`]).
     Words,
+    /// 句型學習單 ([`pattern_sheet`]).
+    Pattern,
 }
 
 impl Pipeline {
@@ -174,6 +178,9 @@ impl Pipeline {
         if worksheet.settings.output == Output::Vocabulary {
             vocab_sheet::check_words(&worksheet.settings.words)?;
             Ok(Self::Words)
+        } else if worksheet.settings.output == Output::Pattern {
+            pattern_sheet::check_pattern(worksheet.settings.pattern.as_ref())?;
+            Ok(Self::Pattern)
         } else if worksheet.settings.output == Output::Tiered {
             Ok(Self::LevelsAndVersions)
         } else if worksheet.settings.output.by_bloom() {
@@ -198,6 +205,7 @@ impl Pipeline {
             Self::Template(_) => &[JobStep::Template],
             Self::Versions => &[JobStep::Versions],
             Self::Words => &[JobStep::Words],
+            Self::Pattern => &[JobStep::Pattern],
         }
     }
 
@@ -209,6 +217,8 @@ impl Pipeline {
     ) -> AppResult<Self> {
         if ids.contains_key(&JobStep::Words) {
             Ok(Self::Words)
+        } else if ids.contains_key(&JobStep::Pattern) {
+            Ok(Self::Pattern)
         } else if ids.contains_key(&JobStep::Template) {
             let tpl = template::for_generation(db, worksheet)
                 .await?
@@ -257,6 +267,12 @@ impl Pipeline {
                 ))
                 .await
             }
+            Self::Pattern => {
+                Box::pin(pattern_sheet::begin_generation(
+                    state, input, run_no, ids, how,
+                ))
+                .await
+            }
         }
     }
 }
@@ -266,6 +282,7 @@ enum BlockPipeline {
     Level(super::Bloom),
     Template(Box<template::TemplateUse>, usize),
     Words,
+    Pattern,
 }
 
 impl BlockPipeline {
@@ -275,6 +292,7 @@ impl BlockPipeline {
             Self::Level(_) => &[JobStep::Bloom, JobStep::BloomCheck],
             Self::Template(..) => &[JobStep::Template],
             Self::Words => &[JobStep::Words],
+            Self::Pattern => &[JobStep::Pattern],
         }
     }
 
@@ -283,6 +301,9 @@ impl BlockPipeline {
         if block.word_step.is_some() {
             vocab_sheet::check_words(vocab_sheet::sheet_words(input))?;
             Ok(Self::Words)
+        } else if block.pattern_step.is_some() {
+            pattern_sheet::check_pattern(pattern_sheet::sheet_ask(input))?;
+            Ok(Self::Pattern)
         } else if let Some((tpl, section)) =
             template::for_block(db, &input.worksheet, block).await?
         {
@@ -321,6 +342,12 @@ impl BlockPipeline {
             }
             Self::Words => {
                 Box::pin(vocab_sheet::begin_block(
+                    state, input, block, run_no, ids, how,
+                ))
+                .await
+            }
+            Self::Pattern => {
+                Box::pin(pattern_sheet::begin_block(
                     state, input, block, run_no, ids, how,
                 ))
                 .await

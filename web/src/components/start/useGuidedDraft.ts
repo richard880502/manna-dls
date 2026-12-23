@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useLocation } from "react-router";
 import { api } from "../../api/client";
-import type { WsPictureAsk, WsWordExtra } from "../../api/types";
+import type { WsPatternApproach, WsPictureAsk, WsWordExtra } from "../../api/types";
 import { choiceTitle } from "../material/AttachDialog";
 import type { MaterialChoice } from "../material/MaterialChooser";
 import { sampleName, type Sample } from "../template/SampleChooser";
@@ -9,12 +9,24 @@ import type { FixedPresetId } from "../../lib/bloom";
 import { READING_MODES, type HomeTool, type ReadingMode, type SheetKind } from "../../lib/create";
 import { parseWords, wordsValue } from "../../lib/vocab";
 import {
+  APPROACH_LABEL,
+  approachLabel,
+  cleanPattern,
+  parseExamples,
+  patternError,
+  ruleError,
+  ruleKey,
+} from "../../lib/pattern";
+import { materialFields } from "../material/MaterialChooser";
+import {
   isLongMaterial,
   loadHomeDraft,
   saveHomeDraft,
   selectedLine,
   type HomeDraft,
   type HomeRestore,
+  type PatternRuleDraft,
+  type PatternSuggestions,
   type WordSuggestions,
 } from "../../lib/longMaterial";
 import {
@@ -24,6 +36,9 @@ import {
   ROW_KIND,
   ROW_LONG,
   ROW_MODE,
+  ROW_PATTERN,
+  ROW_RULE,
+  RULE_CONFIRMED,
   ROW_SAMPLE,
   ROW_SHEET,
   ROW_WORDS,
@@ -90,6 +105,15 @@ export function useGuidedDraft({
   const [wordsDone, setWordsDone] = useState(initial?.wordsDone ?? false);
   const [wordExtras, setWordExtras] = useState<WsWordExtra[]>(initial?.wordExtras ?? []);
   const [suggestions, setSuggestions] = useState<WordSuggestions | null>(initial?.suggestions ?? null);
+  /** 句型學習單: the pattern and textbook sentences, 做法, the suggestions and the rule. */
+  const [pattern, setPattern] = useState(initial?.pattern ?? "");
+  const [examples, setExamples] = useState(initial?.examples ?? "");
+  const [approach, setApproach] = useState<WsPatternApproach>(initial?.approach ?? "discover");
+  const [patternDone, setPatternDone] = useState(initial?.patternDone ?? false);
+  const [patternSuggestions, setPatternSuggestions] = useState<PatternSuggestions | null>(
+    initial?.patternSuggestions ?? null,
+  );
+  const [patternRule, setPatternRule] = useState<PatternRuleDraft | null>(initial?.patternRule ?? null);
   /** 這次的設定 (#328): 班級 (null: 不指定), a Bloom preset (null: 自動) and 題型 (empty: 自動). */
   const [classPick, setClassPick] = useState<number | null>(initial?.classId ?? null);
   const [bloom, setBloom] = useState<FixedPresetId | null>(initial?.bloom ?? null);
@@ -126,8 +150,14 @@ export function useGuidedDraft({
       wordsDone,
       wordExtras,
       suggestions,
+      pattern,
+      examples,
+      approach,
+      patternDone,
+      patternSuggestions,
+      patternRule,
     }),
-    [text, choice, sample, tool, keptAsText, selection, longOk, unitPick, mode, count, modeDone, later, classPick, bloom, formats, pictures, sheetKind, words, wordsDone, wordExtras, suggestions],
+    [text, choice, sample, tool, keptAsText, selection, longOk, unitPick, mode, count, modeDone, later, classPick, bloom, formats, pictures, sheetKind, words, wordsDone, wordExtras, suggestions, pattern, examples, approach, patternDone, patternSuggestions, patternRule],
   );
   // Kept per history entry: Back finds the page as it was, even after it was left for a session.
   useEffect(() => {
@@ -153,8 +183,13 @@ export function useGuidedDraft({
   const sheetApplies = designing && picked?.looks_like_worksheet === true;
   const vocabulary = designing && sheetKind === "vocabulary";
   const parsedWords = parseWords(words);
-  /** The question after 種類: the words to teach, or when the students do the reading sheet. */
-  const lastQuestion: StepKey = vocabulary ? "words" : "mode";
+  const sentencePattern = designing && sheetKind === "pattern";
+  const parsedExamples = parseExamples(examples);
+  /** What the rule is asked about now. */
+  const ruleQuestion = ruleKey(choice ? materialFields(choice) : null, selection, pattern, parsedExamples.examples);
+  const ruleNow = patternRule?.key === ruleQuestion ? patternRule : null;
+  /** The questions after 種類: what to teach, or when the students do the reading sheet. */
+  const lastQuestions: StepKey[] = vocabulary ? ["words"] : sentencePattern ? ["pattern", "rule"] : ["mode"];
 
   // The steps that apply now, in the order they are asked.
   const steps: StepKey[] = [];
@@ -168,10 +203,10 @@ export function useGuidedDraft({
     if (sheetApplies) steps.push("sheet");
     if (longApplies) steps.push("long");
     if (designing) steps.push("kind");
-    steps.push(lastQuestion, "confirm");
+    steps.push(...lastQuestions, "confirm");
   }
   /** The numbered questions: 這份檔案 and 段落 are what Manna found, 最後確認 is the last card. */
-  const mainSteps: StepKey[] = stepwise ? ["article", "lesson"] : mimic ? ["sample", "article"] : ["article", "kind", lastQuestion];
+  const mainSteps: StepKey[] = stepwise ? ["article", "lesson"] : mimic ? ["sample", "article"] : ["article", "kind", ...lastQuestions];
 
   // A step that no longer applies (the material it was about is gone) is left: the page moves on.
   /** The step reopened with 改, while it still applies (a step whose material is gone is simply left). */
@@ -193,6 +228,10 @@ export function useGuidedDraft({
         return modeDone;
       case "words":
         return wordsDone && parsedWords.error === null && parsedWords.words.length > 0;
+      case "pattern":
+        return patternDone && patternError(pattern) === null && parsedExamples.error === null;
+      case "rule":
+        return ruleNow !== null && ruleNow.confirmed && ruleError(ruleNow) === null;
       default:
         return false;
     }
@@ -227,6 +266,12 @@ export function useGuidedDraft({
       }
       case "words":
         return { key: step, label: ROW_WORDS, value: wordsValue(parsedWords.words) };
+      case "pattern":
+        return { key: step, label: ROW_PATTERN, value: cleanPattern(pattern) };
+      case "rule":
+        return { key: step, label: ROW_RULE, value: RULE_CONFIRMED };
+      case "approach":
+        return { key: step, label: APPROACH_LABEL, value: approachLabel(approach) };
       case "mode":
         return { key: step, label: ROW_MODE, value: READING_MODES.find((m) => m.mode === mode)?.label ?? mode };
       default:
@@ -274,6 +319,21 @@ export function useGuidedDraft({
     suggestions,
     setSuggestions,
     vocabulary,
+    sentencePattern,
+    pattern,
+    setPattern,
+    examples,
+    setExamples,
+    approach,
+    setApproach,
+    setPatternDone,
+    patternSuggestions,
+    setPatternSuggestions,
+    patternRule,
+    setPatternRule,
+    parsedExamples,
+    ruleQuestion,
+    ruleNow,
     later,
     setLater,
     editing,

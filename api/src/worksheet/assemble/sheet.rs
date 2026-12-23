@@ -317,6 +317,10 @@ pub struct Sheet {
     pub design_reason: Option<String>,
     pub objectives: Vec<String>,
     pub blocks: Vec<SheetBlock>,
+    /// 句型學習單 (自己找規則): the rule, printed after everything else on a page of its own;
+    /// absent on every other sheet.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_page: Option<SheetBlock>,
     /// 字詞表放在學習單最後: the word tables of the blocks, as one table printed after the last
     /// block (a word listed in two blocks once). Empty when the tables stay in their blocks.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -328,6 +332,17 @@ pub struct Sheet {
     /// 「列印時附上課文」: the reading text after everything else; only on an export that asks.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub end_text: Option<SheetText>,
+}
+
+impl Sheet {
+    /// Every block the sheet prints, the last page's included.
+    pub fn all_blocks(&self) -> impl Iterator<Item = &SheetBlock> {
+        self.blocks.iter().chain(&self.last_page)
+    }
+
+    pub fn all_blocks_mut(&mut self) -> impl Iterator<Item = &mut SheetBlock> {
+        self.blocks.iter_mut().chain(&mut self.last_page)
+    }
 }
 
 /// Whether `level` prints the questions' own sentence frames: the versions that print the

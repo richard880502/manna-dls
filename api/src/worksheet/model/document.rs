@@ -646,6 +646,63 @@ impl WordStep {
     }
 }
 
+/// The step of a 句型學習單 a block is (#642).
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum PatternStep {
+    Read,
+    Look,
+    Find,
+    Rule,
+    Check,
+    Practice,
+    Use,
+    Share,
+}
+
+impl PatternStep {
+    /// The steps every version of a 差異化學習單 prints the same.
+    pub fn same_in_all_versions(self) -> bool {
+        !matches!(self, Self::Practice | Self::Use)
+    }
+
+    /// The steps that come before the students may be told the rule.
+    pub fn before_rule(self) -> bool {
+        matches!(self, Self::Read | Self::Look | Self::Find | Self::Check)
+    }
+}
+
+/// Where a sentence on a 句型學習單 came from, decided by the code.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum ExampleSource {
+    Textbook,
+    Article,
+    #[default]
+    Ai,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+#[serde(default)]
+pub struct PatternExample {
+    pub text: String,
+    pub source: ExampleSource,
+    /// The article's paragraph, for [`ExampleSource::Article`].
+    pub paragraph_id: Option<String>,
+}
+
+/// What a 句型學習單 was made with besides the teacher's own settings: needed to build a
+/// step again and to keep later changes from giving the rule away.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+#[serde(default)]
+pub struct PatternMemo {
+    /// What grammar books call the pattern.
+    pub names: Vec<String>,
+    pub examples: Vec<PatternExample>,
+    pub contrast: String,
+    pub contrast_point: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct Block {
@@ -703,6 +760,17 @@ pub struct Block {
     /// 單字學習單: which fixed step this block is; absent from the JSON for every other block.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub word_step: Option<WordStep>,
+    /// 句型學習單: which fixed step this block is; absent from the JSON for every other block.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pattern_step: Option<PatternStep>,
+}
+
+impl Block {
+    /// A fixed step that a 差異化學習單 prints the same in every version.
+    pub fn same_in_all_versions(&self) -> bool {
+        self.word_step.is_some_and(|s| s.same_in_all_versions())
+            || self.pattern_step.is_some_and(|s| s.same_in_all_versions())
+    }
 }
 
 /// One entry of a block's Glossary (詞彙級別檢查「提供字義」): a word above the target level
@@ -836,6 +904,7 @@ impl Default for Block {
             vocabulary_removed: Vec::new(),
             scaffolds_removed: Vec::new(),
             word_step: None,
+            pattern_step: None,
         }
     }
 }
@@ -850,6 +919,9 @@ pub struct Chosen {
     pub auto: Vec<String>,
     pub item_budget: usize,
     pub reasons: Vec<String>,
+    /// 句型學習單 only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pattern_memo: Option<PatternMemo>,
 }
 
 /// What is stored: [`Chosen`] before the parts about a setting that no longer exists are left
@@ -861,6 +933,7 @@ struct ChosenWire {
     auto: Vec<String>,
     item_budget: usize,
     reasons: Vec<String>,
+    pattern_memo: Option<PatternMemo>,
 }
 
 impl From<ChosenWire> for Chosen {
@@ -872,6 +945,7 @@ impl From<ChosenWire> for Chosen {
             auto: w.auto,
             item_budget: w.item_budget,
             reasons: w.reasons,
+            pattern_memo: w.pattern_memo,
         }
     }
 }
@@ -1184,6 +1258,15 @@ impl Content {
             self.notices.truncate(MAX_LIST);
         }
         Ok(())
+    }
+
+    /// Whether this is a 句型學習單 whose students find the rule themselves: told by what the
+    /// sheet was made with, never by the settings as they are now.
+    pub fn discovers(&self) -> bool {
+        self.chosen
+            .as_ref()
+            .and_then(|c| c.settings.pattern.as_ref())
+            .is_some_and(|p| p.approach == super::PatternApproach::Discover)
     }
 
     pub fn block(&self, id: &str) -> Option<&Block> {

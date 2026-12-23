@@ -438,7 +438,7 @@ Migration `0027_generation_progress.sql`。產生東西時（學習單、閱讀�
 
 ```ts
 interface ProgressStep {
-  key: string;      // 同一次產生裡不變：read、tasks、warmup、scaffolds、exit_ticket、template、words、word_extras、bloom:<level>、bloom_check、pictures、curriculum、plan、siop、sample、revise、save、draft、check…
+  key: string;      // 同一次產生裡不變：read、tasks、warmup、scaffolds、exit_ticket、template、words、word_extras、pattern、bloom:<level>、bloom_check、pictures、curriculum、plan、siop、sample、revise、save、draft、check…
   label: string;    // 給老師看的繁體中文（見下表）
   status: "pending" | "running" | "done" | "failed";
   note?: string;    // 進行中的補充：「重試中」（同一步的第二次呼叫）、「重出層次不符的題目」、「再判斷一次」、「辨識掃描檔」；配圖做完後的說明（見「配圖這一步」）
@@ -482,6 +482,7 @@ interface RunProgress {
 | 閱讀理解題 | 讀教材 → 每個層次一步「出『記憶』題」…（依 Bloom 順序，一層一次呼叫）→ 判斷 Bloom 層次（重出層次不符的題目、再判斷一次寫在 note）→ 配圖（老師指定了圖時） |
 | 差異化學習單 | 讀教材 → 每個層次「出『X』題與三版支持」（三個版本的支持在同一次呼叫裡寫，沒有另外一步）→ 判斷 Bloom 層次 |
 | 單字學習單 | 讀教材 → 準備每個字的練習 → 加上你選的活動（有加選時） |
+| 句型學習單 | 讀教材 → 準備句型的例句和練習 |
 | 單區重新產生 | 讀教材 → 重寫這一區的任務 → 寫鷹架 → 配圖；暖身：重寫暖身 → 寫鷹架（→ 配圖）；Exit ticket：重寫 Exit ticket（→ 配圖；括號裡的只在指定或提到圖時）；照版型：照版型重寫這一區 → 配圖；Bloom：重出『X』題 → 判斷 Bloom 層次 |
 | 課堂活動 | 讀教材 → 找課綱條目 → 規劃教學活動（重試寫在 note）→ SIOP 自我檢核 |
 | 教學套件 | 讀教材（兩部分共用一步）→ 找課綱條目 → 規劃教學活動 → 差異化學習單的各層次 → 判斷 Bloom 層次 → SIOP 自我檢核（活動規劃與學習單同時進行） |

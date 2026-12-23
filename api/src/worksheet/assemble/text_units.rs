@@ -173,7 +173,7 @@ pub fn text_units(sheet: &Sheet) -> Vec<TextUnit> {
     for (i, o) in sheet.objectives.iter().enumerate() {
         push(format!("學習目標第 {} 項", i + 1), o, UnitKind::Objective);
     }
-    for b in &sheet.blocks {
+    for b in sheet.all_blocks() {
         let name = block_name(b);
         push(format!("{name} · 標題"), &b.title, UnitKind::BlockTitle);
         push(

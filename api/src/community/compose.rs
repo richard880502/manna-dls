@@ -449,7 +449,10 @@ fn printed_ids(title: &str, content: &Content) -> HashSet<String> {
     };
     levels
         .into_iter()
-        .flat_map(|level| project(title, content, level, Audience::Student).blocks)
+        .flat_map(|level| {
+            let sheet = project(title, content, level, Audience::Student);
+            sheet.blocks.into_iter().chain(sheet.last_page)
+        })
         .map(|b| b.id)
         .collect()
 }
@@ -465,8 +468,7 @@ pub struct PrintedBlock {
 
 pub fn printed_blocks(sheet: &Sheet) -> Vec<PrintedBlock> {
     sheet
-        .blocks
-        .iter()
+        .all_blocks()
         .map(|b| PrintedBlock {
             id: b.id.clone(),
             label: b.label.clone(),
@@ -577,7 +579,7 @@ fn unique(id: String, taken: &mut HashSet<String>) -> String {
 /// * Versions (`levels`): the first source's decide; blocks of a source with other versions are
 ///   adapted ([`adapt_levels`]).
 /// * Their order, the objectives switch, the vocabulary switches: the first source's;
-///   `chosen` and `notices` start empty.
+///   `notices` start empty, and `chosen` too unless it is a 自己找規則 句型學習單.
 /// * Settings: the first source's, without its 內容目標 and 語言目標 (they describe that one
 ///   source; the objectives of the document are the ones above) and its 「需要配圖」 asks.
 ///
@@ -763,7 +765,13 @@ pub(super) fn build(
             student_order: first.content.student_order.clone(),
             vocabulary_at_end: first.content.vocabulary_at_end,
             vocabulary_language: first.content.vocabulary_language,
-            chosen: None,
+            // Except a 自己找規則 sheet's: without it the rule and the objective would print
+            // before the students found them.
+            chosen: first
+                .content
+                .chosen
+                .clone()
+                .filter(|_| first.content.discovers()),
             // A block of a 差異化學習單 keeps printing its 一般版 as written.
             differentiated_from: sources.iter().find_map(|s| s.content.differentiated_from),
             notices: Vec::new(),

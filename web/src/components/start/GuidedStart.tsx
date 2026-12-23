@@ -4,6 +4,9 @@ import { api, errorMessage } from "../../api/client";
 import type { ObjectiveDraftKind, Unit, WsPictureAsk, WsWordExtra } from "../../api/types";
 import { VOCAB_NAME, extrasValue, parseWords } from "../../lib/vocab";
 import { WordsCard, useWordSuggestions } from "./WordsCard";
+import { PatternCard, usePatternSuggestions } from "./PatternCard";
+import { RuleCard, usePatternRule } from "./RuleCard";
+import { PATTERN_NAME, cleanPattern } from "../../lib/pattern";
 import { asksValue, cleanAsks } from "../../lib/pictureAsks";
 import { ErrorText } from "../common";
 import { StepwiseForm } from "../home/StepwiseDialog";
@@ -188,6 +191,21 @@ export function GuidedStart({
     suggestions,
     setSuggestions,
     vocabulary,
+    sentencePattern,
+    pattern,
+    setPattern,
+    examples,
+    setExamples,
+    approach,
+    setApproach,
+    setPatternDone,
+    patternSuggestions,
+    setPatternSuggestions,
+    patternRule,
+    setPatternRule,
+    parsedExamples,
+    ruleQuestion,
+    ruleNow,
     setLater,
     setEditing,
     draftNow,
@@ -220,6 +238,9 @@ export function GuidedStart({
   const [extrasDraft, setExtrasDraft] = useState<WsWordExtra[]>([]);
   /** The words box as it was when 改 opened it, so 不改了 can put it back. */
   const wordsBefore = useRef(words);
+  /** The pattern card and the rule as they were when 改 opened them, so 不改了 can put them back. */
+  const patternBefore = useRef({ pattern, examples, approach });
+  const ruleBefore = useRef(patternRule);
   const classes = useActiveClasses();
   const [dialog, setDialog] = useState<StartDialog | null>(null);
   /** 上次用這個 on the mode card: what this browser chose last time, read once. */
@@ -230,10 +251,18 @@ export function GuidedStart({
   const { openDialog, returnFocus } = useDialogOpener<StartDialog>(setDialog, headingRef);
   useAutoGrow(boxRef, text);
 
-  const genTool: Tool | null = stepwise || vocabulary ? null : designing ? toolOfMode(mode) : "mimic";
-  const kind: KindTool | "vocabulary" | null = vocabulary ? "vocabulary" : genTool ? kindOf(genTool) : null;
+  /** A 單字 or 句型 sheet: its steps replace the reading sheet's mode and settings. */
+  const ownSteps = vocabulary || sentencePattern;
+  const genTool: Tool | null = stepwise || ownSteps ? null : designing ? toolOfMode(mode) : "mimic";
+  const kind: KindTool | "vocabulary" | "pattern" | null = vocabulary
+    ? "vocabulary"
+    : sentencePattern
+      ? "pattern"
+      : genTool
+        ? kindOf(genTool)
+        : null;
   /** The reading sheet's own settings (題數, Bloom, 題型, 需要配圖). */
-  const readingSettings = designing && !vocabulary;
+  const readingSettings = designing && !ownSteps;
   const asksUnit = !stepwise;
   const unitId = asksUnit ? pickedUnit(units, unitPick) : null;
   const material = choice ? materialFields(choice) : null;
@@ -244,6 +273,8 @@ export function GuidedStart({
   /** What Manna's suggested words are about: the article and the paragraphs used of it. */
   const articleKey = JSON.stringify([material, selection]);
   const suggest = useWordSuggestions(articleKey, setSuggestions);
+  const suggestPattern = usePatternSuggestions(articleKey, setPatternSuggestions);
+  const askRule = usePatternRule(ruleQuestion, setPatternRule);
   const countValue = count.trim() === "" ? null : Number(count);
   /** A class kept from before that is gone (archived, deleted) is not sent, as the row then says. */
   const classId = classPick !== null && (classes === null || classes.some((c) => c.id === classPick)) ? classPick : null;
@@ -257,15 +288,21 @@ export function GuidedStart({
   /** What the worksheet made now is: it decides which places 需要配圖 offers. */
   const pictureOutput = mode === "after" ? "comprehension" : "worksheet";
 
-  // 「要做什麼」 is always the first row while a tool is chosen, also while a later row is edited.
-  const rows: Array<{ key: StepKey; label: string; value: string }> = [
-    { key: "tool", label: ROW_TOOL, value: HOME_NAME[tool] },
-    ...(current === null
+  /** 做法 is chosen on the pattern's card; its row follows the answered ones of that sheet. */
+  const answeredRows =
+    current === null
       ? []
       : steps.slice(0, steps.indexOf(current)).flatMap((step) => {
           const row = answered(step) ? rowOf(step) : null;
           return row ? [row] : [];
-        })),
+        });
+  const approachRow = answeredRows.some((r) => r.key === "pattern") ? rowOf("approach") : null;
+
+  // 「要做什麼」 is always the first row while a tool is chosen, also while a later row is edited.
+  const rows: Array<{ key: StepKey; label: string; value: string }> = [
+    { key: "tool", label: ROW_TOOL, value: HOME_NAME[tool] },
+    ...answeredRows,
+    ...(approachRow ? [approachRow] : []),
   ];
 
   function stepLineOf(step: StepKey): string {
@@ -280,6 +317,7 @@ export function GuidedStart({
     setSelection(null);
     setLongOk(null);
     setSuggestions(null);
+    setPatternSuggestions(null);
   }
 
   /** 修改課文: pasted text in its own dialog; a library material (pasted before) in the text editor. */
@@ -329,6 +367,10 @@ export function GuidedStart({
         : c,
     );
     setSuggestions(null);
+    setPatternSuggestions(null);
+    // The same material, other words in it: the rule is asked about again (what was written stays).
+    askRule.drop();
+    setPatternRule((r) => (r ? { ...r, key: "" } : r));
     setSelection((now) => {
       if (!now) return now;
       const still = now.filter((id) => detail.paragraphs.some((p) => p.id === id));
@@ -383,6 +425,28 @@ export function GuidedStart({
     };
   }
 
+  /** Asks for the rule of the pattern as it is now; `replace`: Manna's answer over what was written. */
+  function requestRule(replace: boolean) {
+    if (!material) return;
+    void askRule.ask(
+      {
+        ...material,
+        ...(selection && "material_id" in material ? { paragraph_ids: selection } : {}),
+        ...(classId !== null ? { class_id: classId } : {}),
+        pattern: cleanPattern(pattern),
+        examples: parsedExamples.examples,
+      },
+      replace,
+    );
+  }
+
+  // The rule card asks when it opens, once per question: coming back without a change does not.
+  useEffect(() => {
+    if (current !== "rule" || ruleNow !== null || askRule.waitingFor(ruleQuestion)) return;
+    requestRule(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the question stands for what is sent
+  }, [current, ruleQuestion, ruleNow === null]);
+
   async function send() {
     if (busy || kind === null || draftsOpen) return;
     // Nothing to send with: the card that asks for it comes back instead of a message.
@@ -394,8 +458,8 @@ export function GuidedStart({
       setEditing("article");
       return;
     }
-    // A 單字學習單 has one objective, written by the server: nothing to draft.
-    if (kind === "vocabulary") {
+    // A 單字 or 句型 sheet has one objective, written by the server: nothing to draft.
+    if (kind === "vocabulary" || kind === "pattern") {
       await create("", "");
       return;
     }
@@ -411,8 +475,12 @@ export function GuidedStart({
 
   async function create(content: string, language: string) {
     if (kind === null) return;
+    // Only reachable with a confirmed rule.
+    const rule = kind === "pattern" ? ruleNow : null;
+    if (kind === "pattern" && rule === null) return;
     await flow.submit(async () => {
-      const request = [levelPrefix, typed || (kind === "vocabulary" ? VOCAB_NAME : TOOL_CHIP[kind])]
+      const bare = kind === "vocabulary" ? VOCAB_NAME : kind === "pattern" ? PATTERN_NAME : TOOL_CHIP[kind];
+      const request = [levelPrefix, typed || bare]
         .filter(Boolean)
         .join("\n");
       const asked = readingSettings ? cleanAsks(pictures, pictureOutput) : [];
@@ -421,6 +489,18 @@ export function GuidedStart({
         ...(selection && material && "material_id" in material ? { paragraph_ids: selection } : {}),
         ...(vocabulary ? { words: parseWords(words).words } : {}),
         ...(vocabulary && wordExtras.length > 0 ? { word_extras: wordExtras } : {}),
+        ...(rule
+          ? {
+              pattern: {
+                pattern: cleanPattern(pattern),
+                examples: parsedExamples.examples,
+                form: rule.form.trim(),
+                meaning: rule.meaning.trim(),
+                function: rule.function.trim(),
+                approach,
+              },
+            }
+          : {}),
         ...(readingSettings && countValue !== null ? { question_count: countValue } : {}),
         // A Bloom preset needs a total: the 題數 chosen, else the tool's default (said on its card).
         ...(readingSettings && bloom !== null
@@ -496,7 +576,7 @@ export function GuidedStart({
             rows={2}
             maxLength={REQUEST_MAX}
             value={text}
-            placeholder={mimic ? MIMIC_PLACEHOLDER : vocabulary ? VOCAB_PLACEHOLDER : QUICK_PLACEHOLDER}
+            placeholder={mimic ? MIMIC_PLACEHOLDER : ownSteps ? VOCAB_PLACEHOLDER : QUICK_PLACEHOLDER}
             disabled={busy || draftsOpen}
             aria-describedby={!atConfirm && !draftsOpen ? `${ids}-kept` : undefined}
             onChange={(e) => setText(e.target.value)}
@@ -707,6 +787,82 @@ export function GuidedStart({
     );
   }
 
+  const notEditing = (restore: () => void) => (
+    <div className="start-quiet">
+      <button
+        type="button"
+        className="text-link is-plain"
+        onClick={() => {
+          restore();
+          setEditing(null);
+        }}
+      >
+        {NO_EDIT}
+      </button>
+    </div>
+  );
+
+  function patternCard() {
+    return (
+      <PatternCard
+        step={stepLineOf("pattern")}
+        headingRef={headingRef}
+        busy={busy}
+        pattern={pattern}
+        setPattern={setPattern}
+        examples={examples}
+        setExamples={setExamples}
+        approach={approach}
+        setApproach={setApproach}
+        suggestions={patternSuggestions?.key === articleKey ? patternSuggestions : null}
+        loading={suggestPattern.loading}
+        onSuggest={() => {
+          if (material) void suggestPattern.ask(materialRequest(material));
+        }}
+        onDone={() => {
+          setPatternDone(true);
+          setEditing(null);
+        }}
+        quiet={
+          editingStep === "pattern" &&
+          notEditing(() => {
+            setPattern(patternBefore.current.pattern);
+            setExamples(patternBefore.current.examples);
+            setApproach(patternBefore.current.approach);
+          })
+        }
+      />
+    );
+  }
+
+  function ruleCard() {
+    return (
+      <RuleCard
+        step={stepLineOf("rule")}
+        headingRef={headingRef}
+        busy={busy}
+        rule={ruleNow}
+        loading={askRule.loading}
+        onEdit={(rule) => setPatternRule((r) => (r ? { ...r, ...rule, edited: true } : r))}
+        onUse={() => {
+          setPatternRule((r) => (r ? { ...r, confirmed: true } : r));
+          setEditing(null);
+        }}
+        onAgain={() => {
+          setPatternRule((r) => (r ? { ...r, confirmed: false } : r));
+          requestRule(true);
+        }}
+        quiet={
+          editingStep === "rule" &&
+          notEditing(() => {
+            askRule.drop();
+            setPatternRule(ruleBefore.current);
+          })
+        }
+      />
+    );
+  }
+
   /** The settings this tool takes: 照我的範本設計's 題數, Bloom and 題型 come from its sample. */
   function settingRows(): Array<{ key: SettingKey; label: string; value: string }> {
     const rows: Array<{ key: SettingKey; label: string; value: string }> = [];
@@ -820,6 +976,10 @@ export function GuidedStart({
       kindCard()
     ) : current === "words" ? (
       wordsCard()
+    ) : current === "pattern" ? (
+      patternCard()
+    ) : current === "rule" ? (
+      ruleCard()
     ) : current === "mode" ? (
       modeCard()
     ) : settingOpen !== null ? (
@@ -877,7 +1037,9 @@ export function GuidedStart({
           if (key === "tool") onLeave(draftNow());
           else {
             if (key === "words") wordsBefore.current = words;
-            setEditing(key);
+            if (key === "pattern" || key === "approach") patternBefore.current = { pattern, examples, approach };
+            if (key === "rule") ruleBefore.current = patternRule;
+            setEditing(key === "approach" ? "pattern" : key);
           }
         }}
       />

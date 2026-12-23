@@ -711,6 +711,7 @@ fn chosen_for(settings: &Settings, plan: &[(Bloom, usize)]) -> Chosen {
         auto,
         item_budget: total,
         reasons,
+        pattern_memo: None,
     }
 }
 

@@ -24,10 +24,12 @@ pub enum TurnKind {
     Chat,
     /// 單字學習單 (#642): a worksheet that teaches the words of the session's options.
     Vocabulary,
+    /// 句型學習單 (#642): a worksheet that teaches the pattern of the session's options.
+    Pattern,
 }
 
 impl TurnKind {
-    pub const ALL: [TurnKind; 11] = [
+    pub const ALL: [TurnKind; 12] = [
         TurnKind::Worksheet,
         TurnKind::Assessment,
         TurnKind::Activity,
@@ -39,6 +41,7 @@ impl TurnKind {
         TurnKind::Kit,
         TurnKind::Chat,
         TurnKind::Vocabulary,
+        TurnKind::Pattern,
     ];
 
     /// The name stored in `prep_turns.kind` and sent in the API.
@@ -55,6 +58,7 @@ impl TurnKind {
             TurnKind::Kit => "kit",
             TurnKind::Chat => "chat",
             TurnKind::Vocabulary => "vocabulary",
+            TurnKind::Pattern => "pattern",
         }
     }
 
@@ -87,6 +91,7 @@ impl TurnKind {
             TurnKind::Kit => "教學套件",
             TurnKind::Chat => "和 Manna 對話",
             TurnKind::Vocabulary => "單字學習單",
+            TurnKind::Pattern => "句型學習單",
         }
     }
 
@@ -100,6 +105,7 @@ impl TurnKind {
                 | TurnKind::Tiered
                 | TurnKind::Kit
                 | TurnKind::Vocabulary
+                | TurnKind::Pattern
         )
     }
 
@@ -113,6 +119,7 @@ impl TurnKind {
                 | TurnKind::Comprehension
                 | TurnKind::Tiered
                 | TurnKind::Vocabulary
+                | TurnKind::Pattern
         )
     }
 
@@ -123,6 +130,7 @@ impl TurnKind {
             TurnKind::Comprehension => Some(Output::Comprehension),
             TurnKind::Tiered | TurnKind::Kit => Some(Output::Tiered),
             TurnKind::Vocabulary => Some(Output::Vocabulary),
+            TurnKind::Pattern => Some(Output::Pattern),
             TurnKind::Worksheet
             | TurnKind::Assessment
             | TurnKind::Activity
@@ -164,7 +172,7 @@ pub const AUTO_TITLE_CHARS: usize = 40;
 /// Labels the pages send as a request when the teacher typed nothing: the server's chip labels
 /// and the home page's chips and tool names. Such a request is no 「教師的要求」. 差異化學習單 was
 /// called 分層練習 before: a page loaded before the rename still sends the old name.
-const BARE_LABELS: [&str; 16] = [
+const BARE_LABELS: [&str; 17] = [
     "做學習單",
     "設計評量",
     "規劃教學活動",
@@ -180,6 +188,7 @@ const BARE_LABELS: [&str; 16] = [
     "完整學習單",
     "照我的學習單做",
     "單字學習單",
+    "句型學習單",
     ACTIVITY_FROM_WORKSHEET,
 ];
 

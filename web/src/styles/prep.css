@@ -521,6 +521,18 @@
   border-radius: var(--radius-sm);
 }
 
+/* 句型學習單: the rule prints as a page of its own, so the preview draws where it starts. */
+.prep-sheet-last-page {
+  margin-top: var(--space-md);
+  padding-top: var(--space-xs);
+  border-top: 1px dashed var(--color-ink-2);
+}
+
+.prep-sheet-last-note {
+  color: var(--color-ink-2);
+  font-size: var(--text-sm-plus);
+}
+
 /* ---------- 規劃教學活動 ---------- */
 .prep-result-title {
   margin-bottom: var(--space-xs);

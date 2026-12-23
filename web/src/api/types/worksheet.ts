@@ -23,8 +23,25 @@ export type WsScaffoldType = "verbal" | "instructional" | "procedural";
 /** Bloom 認知層次（固定集合，順序一律由記憶到創造；伺服器只接受這些 id）。中文標籤在 lib/bloom.ts。 */
 export type Bloom = "remember" | "understand" | "apply" | "analyze" | "evaluate" | "create";
 
-/** 要做什麼：學習單（原本的流程）｜閱讀理解題｜差異化學習單（原名分層練習）｜單字學習單 */
-export type WsOutput = "worksheet" | "comprehension" | "tiered" | "vocabulary";
+/** 要做什麼：學習單（原本的流程）｜閱讀理解題｜差異化學習單（原名分層練習）｜單字學習單｜句型學習單 */
+export type WsOutput = "worksheet" | "comprehension" | "tiered" | "vocabulary" | "pattern";
+
+/** 句型學習單的做法：自己找規則｜先看規則再練習 */
+export type WsPatternApproach = "discover" | "rule_first";
+
+/** 句型學習單要教的句型與老師確認過的規則 */
+export interface WsPatternAsk {
+  pattern: string;
+  /** 課本例句（0–8） */
+  examples: string[];
+  form: string;
+  meaning: string;
+  function: string;
+  approach: WsPatternApproach;
+}
+
+/** 句型學習單的區塊是哪一步 */
+export type WsPatternStep = "read" | "look" | "find" | "rule" | "check" | "practice" | "use" | "share";
 
 /** 單字學習單的加選活動：同反義、分類、概念圖 */
 export type WsWordExtra = "synonyms" | "sorting" | "concept_map";
@@ -82,6 +99,8 @@ export interface WorksheetSettings {
   words?: string[];
   /** 單字學習單的加選活動 */
   word_extras?: WsWordExtra[];
+  /** 句型學習單 */
+  pattern?: WsPatternAsk;
 }
 
 /** 教材接縫：產生器只認這個形狀。 */
@@ -326,6 +345,8 @@ export interface WsBlock {
   id: string;
   /** 單字學習單的區塊才有 */
   word_step?: WsWordStep;
+  /** 句型學習單的區塊才有 */
+  pattern_step?: WsPatternStep;
   kind: WsBlockKind;
   enabled: boolean;
   title: string;
@@ -477,7 +498,7 @@ export interface WsClassDesign {
 }
 
 /** `template`: one job for a whole template generation (or one template block regenerate). */
-export type WsJobStep = "tasks" | "warmup" | "scaffolds" | "exit_ticket" | "template" | "bloom" | "bloom_check" | "differentiate" | "words";
+export type WsJobStep = "tasks" | "warmup" | "scaffolds" | "exit_ticket" | "template" | "bloom" | "bloom_check" | "differentiate" | "words" | "pattern";
 
 export type WsJobOutcome = "shown" | "blocked" | "timeout" | "error" | "disabled" | "skipped";
 

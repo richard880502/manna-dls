@@ -9,10 +9,10 @@ use futures_util::stream::{self, StreamExt, TryStreamExt};
 use serde_json::json;
 
 use super::candidates::whole_sentences;
+use super::fixed_sheet::{self, Assembled};
 use super::{
     drive, open_progress, run_step, JobStep, Run, RunInput, Start, StepCall, StepInfo, StepResult,
 };
-use crate::audit::log_usage;
 use crate::error::{AppError, AppResult};
 use crate::lesson_text::ObjectiveType;
 use crate::progress::Step;
@@ -24,7 +24,6 @@ use crate::worksheet::checks::vocab_sheet::{
     CleanWord, RawExtras, RawWords, WordFacts,
 };
 use crate::worksheet::key_vocab::listed_pos_of;
-use crate::worksheet::store::{self, VersionSource};
 use crate::worksheet::{
     Block, Chosen, Content, Level, Objective, Origin, Output, Settings, WordExtra, WordStep,
     MSG_NEED_WORDS,
@@ -414,14 +413,9 @@ async fn generate(run: &Run, job_id: i64) -> AppResult<()> {
     save(run, blocks, notices).await
 }
 
-/// Saves the assembled sheet as a new version, like the other pipelines' `save_generated`, but
-/// without what rewrites their sheets (share frames in turns, repeated steps, pictures): this
-/// one's steps are fixed.
+/// Saves the assembled sheet as a new version.
 async fn save(run: &Run, blocks: Vec<Block>, notices: Vec<String>) -> AppResult<()> {
-    let db = run.db();
-    let ws = &run.input.worksheet;
-    let settings = &ws.settings;
-    let latest = store::latest(db, ws.id).await?;
+    let settings = &run.input.worksheet.settings;
     let chosen = Chosen {
         settings: Settings {
             output: Output::Vocabulary,
@@ -433,46 +427,17 @@ async fn save(run: &Run, blocks: Vec<Block>, notices: Vec<String>) -> AppResult<
         auto: Vec::new(),
         item_budget: blocks.iter().map(|b| b.items.len()).sum::<usize>() as _,
         reasons: Vec::new(),
+        pattern_memo: None,
     };
-    let count = blocks.len();
-    let mut content = Content {
-        objectives: vec![objective(&settings.words)],
-        show_objectives: true,
+    let sheet = Assembled {
+        chosen,
+        objective: objective(&settings.words),
         blocks,
-        levels: vec![Level::Standard],
-        student_order: latest.content.student_order,
         vocabulary_at_end: true,
-        vocabulary_language: latest.content.vocabulary_language,
-        chosen: Some(chosen),
-        differentiated_from: None,
         notices,
-        class_design: None,
     };
-    content.normalise().map_err(|e| {
-        AppError::Internal(anyhow::anyhow!(
-            "generated worksheet failed validation: {e}"
-        ))
-    })?;
-    let saved = store::save(db, ws.id, &content, None, &VersionSource::Generate).await?;
-    store::set_generated(db, ws.id).await?;
-    if let Err(e) = super::notify_ready(db, ws, run.run_no).await {
-        tracing::warn!(
-            worksheet_id = ws.id,
-            "worksheet_ready notification failed: {e}"
-        );
-    }
-    log_usage(
-        db,
-        ws.teacher_id,
-        "worksheet_generated",
-        json!({
-            "worksheet_id": ws.id, "run_no": run.run_no, "version_no": saved.version_no,
-            "blocks": count, "levels": [Level::Standard], "output": Output::Vocabulary,
-            "words": settings.words.len(), "word_extras": settings.word_extras,
-        }),
-    )
-    .await?;
-    Ok(())
+    let log = json!({ "words": settings.words.len(), "word_extras": settings.word_extras });
+    fixed_sheet::save(run, sheet, log).await
 }
 
 // ---------------------------------------------------------------- one block again
@@ -598,45 +563,22 @@ async fn regenerate(run: &Run, job_id: i64, old: &Block) -> AppResult<()> {
     if matches!(step, WordStep::Guess) {
         notices.extend(sheet.notices());
     }
-    put_back(run, old, &mut block, interaction_id, notices).await
+    fixed_sheet::put_back(
+        run,
+        old,
+        &mut block,
+        interaction_id,
+        notices,
+        "rebuild_word_step",
+        keep_what_was_there,
+    )
+    .await
 }
 
-/// Puts the new block in the old one's place, in every version the worksheet has.
-async fn put_back(
-    run: &Run,
-    old: &Block,
-    block: &mut Block,
-    interaction_id: Option<i64>,
-    notices: Vec<String>,
-) -> AppResult<()> {
-    let db = run.db();
-    let ws = &run.input.worksheet;
-    let mut tx = db.begin().await?;
-    let mut next: Content = store::lock_latest(&mut tx, ws.id).await?.content;
-    let Some(previous) = next.blocks.iter().find(|b| b.id == old.id).cloned() else {
-        return Ok(());
-    };
-    block.id = previous.id.clone();
-    block.enabled = previous.enabled;
-    block.title = previous.title.clone();
-    block.objective_ids = previous.objective_ids.clone();
+fn keep_what_was_there(next: &mut Content, previous: &Block, block: &mut Block) {
     // The guess block's notes say which sentences Manna wrote: the new ones are right.
     if block.word_step != Some(WordStep::Guess) {
         block.teacher_notes = previous.teacher_notes.clone();
-    }
-    // A 差異化學習單 has the new block in all its versions, with the same questions.
-    let levels = if next.levels.is_empty() {
-        vec![Level::Standard]
-    } else {
-        next.levels.clone()
-    };
-    for (i, item) in block.items.iter_mut().enumerate() {
-        item.id = format!("{}-r{}i{}", old.id, run.run_no, i + 1);
-        item.levels = levels.clone();
-    }
-    for (i, s) in block.scaffolds.iter_mut().enumerate() {
-        s.id = format!("{}-r{}s{}", old.id, run.run_no, i + 1);
-        s.levels = levels.clone();
     }
     // What the new calls left empty keeps what the word table had.
     let table: Vec<_> = next
@@ -655,38 +597,4 @@ async fn put_back(
             v.meaning_zh = was.meaning_zh.clone();
         }
     }
-    if let Some(slot) = next.blocks.iter_mut().find(|b| b.id == old.id) {
-        *slot = block.clone();
-    }
-    let block_ids = vec![old.id.clone()];
-    next.notices.extend(notices);
-    next.notices.dedup();
-    next.normalise().map_err(|e| {
-        AppError::Internal(anyhow::anyhow!("regenerated block failed validation: {e}"))
-    })?;
-    let source = match interaction_id {
-        Some(interaction_id) => VersionSource::Regenerate {
-            interaction_id,
-            block_ids,
-        },
-        // Made by code alone: there is no call to name.
-        None => VersionSource::Edit {
-            action: Some("rebuild_word_step"),
-            block_ids: Some(block_ids),
-        },
-    };
-    let saved = store::save_in_tx(&mut tx, ws.id, &next, None, &source).await?;
-    store::push_history(&mut *tx, ws.id, &previous, interaction_id).await?;
-    tx.commit().await?;
-    log_usage(
-        db,
-        ws.teacher_id,
-        "worksheet_block_regenerated",
-        json!({
-            "worksheet_id": ws.id, "block_id": old.id, "kind": old.kind,
-            "run_no": run.run_no, "version_no": saved.version_no,
-        }),
-    )
-    .await?;
-    Ok(())
 }

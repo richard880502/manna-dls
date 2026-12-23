@@ -1,10 +1,11 @@
 import { DRAFT_PREFIX, ORIGIN_PREFIX, readJson, writeJson } from "./storage";
 // 長課文與「回上一步」: the words and small rules shared by the home page, the conversation page
 // and the worksheet page when a material is long or generation fails because of it.
-import type { MaterialChoice, PrepSession, Sample, WordSuggestion, WsPictureAsk, WsWordExtra } from "../api/types";
+import type { MaterialChoice, PrepSession, Sample, PatternSuggestion, WordSuggestion, WsPatternApproach, WsPictureAsk, WsWordExtra } from "../api/types";
 import { readAsks } from "./pictureAsks";
 import { TIERED_NAME, TOOL_CHIP, type HomeTool, type ReadingMode, type SheetKind, type Tool } from "./create";
 import { VOCAB_NAME, orderedExtras } from "./vocab";
+import { PATTERN_NAME, fullAsk, ruleKey } from "./pattern";
 import type { FixedPresetId } from "./bloom";
 import type { ChatTool } from "./start";
 
@@ -171,6 +172,14 @@ export interface HomeDraft {
   wordExtras?: WsWordExtra[];
   /** What 「請 Manna 從文章挑」 last answered, and the article it read. */
   suggestions?: WordSuggestions | null;
+  /** 句型學習單: the pattern and textbook sentences as typed, 做法, and whether 好了 was pressed. */
+  pattern?: string;
+  examples?: string;
+  approach?: WsPatternApproach;
+  patternDone?: boolean;
+  patternSuggestions?: PatternSuggestions | null;
+  /** The rule as Manna wrote it and the teacher changed it. */
+  patternRule?: PatternRuleDraft | null;
 }
 
 export interface WordSuggestions {
@@ -178,6 +187,31 @@ export interface WordSuggestions {
   key: string;
   words: WordSuggestion[];
   /** What Manna says when there is nothing to tick (or it failed). */
+  message: string | null;
+  failed: boolean;
+}
+
+export interface PatternSuggestions {
+  /** The attached article and its chosen paragraphs, as asked. */
+  key: string;
+  patterns: PatternSuggestion[];
+  message: string | null;
+  failed: boolean;
+}
+
+export interface PatternRuleDraft {
+  /** The question it answers (`ruleKey`). */
+  key: string;
+  /** The pattern asked about, cleaned. */
+  pattern: string;
+  form: string;
+  meaning: string;
+  function: string;
+  /** The teacher changed a field: a new answer about the same pattern does not replace them. */
+  edited: boolean;
+  /** 「就用這個」 was pressed. */
+  confirmed: boolean;
+  sentences: string[];
   message: string | null;
   failed: boolean;
 }
@@ -210,7 +244,7 @@ function asDraft(value: unknown): HomeDraft | null {
     pictures: readAsks(v.pictures),
     // A draft kept before 種類 was asked had already answered 學生什麼時候做: it was a reading worksheet.
     sheetKind:
-      v.sheetKind === "vocabulary" || v.sheetKind === "reading"
+      v.sheetKind === "vocabulary" || v.sheetKind === "pattern" || v.sheetKind === "reading"
         ? v.sheetKind
         : v.modeDone === true
           ? "reading"
@@ -219,6 +253,13 @@ function asDraft(value: unknown): HomeDraft | null {
     wordsDone: v.wordsDone === true,
     wordExtras: Array.isArray(v.wordExtras) ? orderedExtras(v.wordExtras) : [],
     suggestions: v.suggestions && Array.isArray(v.suggestions.words) ? v.suggestions : null,
+    pattern: typeof v.pattern === "string" ? v.pattern : "",
+    examples: typeof v.examples === "string" ? v.examples : "",
+    approach: v.approach === "rule_first" ? "rule_first" : "discover",
+    patternDone: v.patternDone === true,
+    patternSuggestions:
+      v.patternSuggestions && Array.isArray(v.patternSuggestions.patterns) ? v.patternSuggestions : null,
+    patternRule: v.patternRule && typeof v.patternRule.form === "string" ? v.patternRule : null,
   };
 }
 
@@ -254,7 +295,7 @@ export const loadOrigin = (sessionId: number): HomeDraft | null => asDraft(readJ
 export function draftFromSession(s: PrepSession): HomeDraft {
   const first = s.turns[0]?.request ?? "";
   const kind = s.turns[0]?.kind;
-  const labels: string[] = [...Object.values(TOOL_CHIP), TIERED_NAME, VOCAB_NAME];
+  const labels: string[] = [...Object.values(TOOL_CHIP), TIERED_NAME, VOCAB_NAME, PATTERN_NAME];
   const selected = s.options?.paragraph_ids;
   return {
     ...emptyHomeDraft(),
@@ -287,7 +328,39 @@ export function draftFromSession(s: PrepSession): HomeDraft {
               wordsDone: (s.options?.words ?? []).length > 0,
               wordExtras: orderedExtras(s.options?.word_extras ?? []),
             }
-          : {}),
+          : kind === "pattern"
+            ? patternFromSession(s)
+            : {}),
+  };
+}
+
+/** What a conversation that made a 句型學習單 tells of its steps. */
+function patternFromSession(s: PrepSession): Partial<HomeDraft> {
+  const asked = s.options?.pattern;
+  if (!asked) return { sheetKind: "pattern" };
+  const ask = fullAsk(asked);
+  const selected = s.options?.paragraph_ids;
+  const selection = selected && selected.length > 0 ? selected : null;
+  return {
+    sheetKind: "pattern",
+    pattern: ask.pattern,
+    examples: ask.examples.join("\n"),
+    approach: ask.approach,
+    patternDone: true,
+    patternRule: s.material
+      ? {
+          key: ruleKey({ material_id: s.material.id }, selection, ask.pattern, ask.examples),
+          pattern: ask.pattern,
+          form: ask.form,
+          meaning: ask.meaning,
+          function: ask.function,
+          edited: true,
+          confirmed: true,
+          sentences: [],
+          message: null,
+          failed: false,
+        }
+      : null,
   };
 }
 

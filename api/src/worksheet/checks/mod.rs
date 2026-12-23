@@ -31,8 +31,12 @@ mod differentiate;
 mod exit;
 mod items;
 mod objective;
+pub mod pattern_leak;
+pub mod pattern_sheet;
+pub mod pattern_words;
 mod scaffolds;
 mod section;
+pub(crate) mod sheet_text;
 mod supports;
 mod tasks;
 #[cfg(test)]

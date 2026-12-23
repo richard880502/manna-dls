@@ -8,10 +8,10 @@ mod tests;
 pub(crate) use document::pick_meaning;
 pub use document::{
     columns_from_prompt, parse_word_list, uses_choices, BankWord, Block, Chosen, ClassDesign,
-    Content, Gloss, Item, ItemTable, Objective, Practice, Scaffold, SuppliedMaterial, Vocab,
-    VocabLang, WordBank, WordStep, GLOSS_DEFINITION_CHARS, GLOSS_MEANING_CHARS, GLOSS_POS_CHARS,
-    GLOSS_WORD_CHARS, MAX_BANK_WORDS, MAX_GLOSSES, MAX_SCAFFOLD_HEADING_CHARS, MAX_TABLE_COLUMNS,
-    MAX_TABLE_ROWS, TABLE_ROWS,
+    Content, ExampleSource, Gloss, Item, ItemTable, Objective, PatternExample, PatternMemo,
+    PatternStep, Practice, Scaffold, SuppliedMaterial, Vocab, VocabLang, WordBank, WordStep,
+    GLOSS_DEFINITION_CHARS, GLOSS_MEANING_CHARS, GLOSS_POS_CHARS, GLOSS_WORD_CHARS, MAX_BANK_WORDS,
+    MAX_GLOSSES, MAX_SCAFFOLD_HEADING_CHARS, MAX_TABLE_COLUMNS, MAX_TABLE_ROWS, TABLE_ROWS,
 };
 pub use kinds::{
     check_counts, normalise_bloom_levels, Bloom, Family, ItemTier, OrganizerKind, Output,
@@ -34,7 +34,12 @@ pub use labels_settings::{
     normalise_extras, normalise_words, WordExtra, MAX_SHEET_WORDS, MSG_NEED_WORDS,
     SHEET_PHRASE_WORDS, SHEET_WORD_CHARS,
 };
+pub use labels_settings::{
+    PatternApproach, PatternAsk, MAX_PATTERN_EXAMPLES, MSG_EXAMPLE_LONG, MSG_NEED_PATTERN,
+    MSG_NEED_RULE, MSG_PATTERN_LONG, MSG_RULE_LONG, MSG_TOO_MANY_EXAMPLES, PATTERN_CHARS,
+    PATTERN_EXAMPLE_CHARS, PATTERN_RULE_CHARS,
+};
 pub use rules::{
-    auto_filename, auto_title, exit_count, item_budget, resolve, safe_filename, suggest_direct,
-    vocab_count, vocabulary_filename, vocabulary_title,
+    auto_filename, auto_title, exit_count, item_budget, pattern_filename, pattern_title, resolve,
+    safe_filename, suggest_direct, vocab_count, vocabulary_filename, vocabulary_title,
 };

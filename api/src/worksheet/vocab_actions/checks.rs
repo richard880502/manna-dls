@@ -432,14 +432,15 @@ pub fn gloss_block(
         title: String::new(),
         objectives: Vec::new(),
         blocks: vec![b.clone()],
+        last_page: None,
         ..sheet.clone()
     };
-    sheet
-        .blocks
-        .iter()
+    let found = sheet
+        .all_blocks()
         .find(|b| prints(&one(b), lex, base))
         .or(sheet.blocks.first())
-        .map(|b| b.id.clone())
+        .map(|b| b.id.clone());
+    found
 }
 
 /// Puts `gloss` in the Glossary of the block that should explain `base` in each of `levels`

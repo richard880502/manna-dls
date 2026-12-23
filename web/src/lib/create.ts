@@ -86,7 +86,7 @@ export interface PrepEntry {
 }
 
 export const PREP_ENTRIES: readonly PrepEntry[] = [
-  { id: "worksheet", title: HOME_NAME.worksheet, subtitle: "做閱讀或單字學習單", tone: "purple", tool: "worksheet" },
+  { id: "worksheet", title: HOME_NAME.worksheet, subtitle: "做閱讀、單字或句型學習單", tone: "purple", tool: "worksheet" },
   { id: "mimic", title: HOME_NAME.mimic, subtitle: "用以前的版面", tone: "blue", tool: "mimic" },
   { id: "stepwise", title: HOME_NAME.stepwise, subtitle: "七個步驟慢慢來", tone: "green", tool: "stepwise" },
   { id: "review", title: "幫我檢核初稿", subtitle: "依 SIOP 逐項檢核", tone: "pink", tool: "review" },
@@ -99,8 +99,8 @@ export const PREP_ENTRIES: readonly PrepEntry[] = [
  * 評量／出題／考題: teachers read those as a test paper.
  */
 export type ReadingMode = "during" | "after";
-/** 「這次要做哪一種？」 on 「Manna 幫我設計」 (#642): a reading worksheet (either mode), or a 單字學習單. */
-export type SheetKind = "reading" | "vocabulary";
+/** 「這次要做哪一種？」 on 「Manna 幫我設計」 (#642): a reading worksheet (either mode), a 單字學習單 or a 句型學習單. */
+export type SheetKind = "reading" | "vocabulary" | "pattern";
 export const READING_MODES: readonly { mode: ReadingMode; label: string; hint: string; tool: KindTool }[] = [
   { mode: "during", label: "邊讀邊做", hint: "讀一段、答一段", tool: "worksheet" },
   { mode: "after", label: "讀完再做", hint: "讀完整篇，題目由淺到深", tool: "comprehension" },
@@ -175,7 +175,7 @@ export const toolMaterialPath = (tool: Tool, materialId: number) => `/create/${t
  * The kinds a session can start with from these pages: a tool's kind, or `chat` (the home page's
  * typed words with no tool and no article: 問 Manna). The server no longer makes `ask` turns.
  */
-export type StartKind = KindTool | "vocabulary" | "chat";
+export type StartKind = KindTool | "vocabulary" | "pattern" | "chat";
 export type StartRequest = Omit<CreatePrepSessionRequest, "kind"> & { kind: StartKind };
 
 export const asCreateRequest = (body: StartRequest): CreatePrepSessionRequest =>

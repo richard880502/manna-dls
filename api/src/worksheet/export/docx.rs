@@ -819,6 +819,94 @@ fn docx_words(body: &mut String, words: &[SheetWord], teacher: bool) {
     body.push_str(&out);
 }
 
+/// One block: its heading and everything under it.
+fn docx_block(body: &mut String, b: &SheetBlock, teacher: bool, media: &mut Media<'_>) {
+    body.push_str(&para(
+        &[run(&heading(b), RunStyle::default())],
+        &ParaStyle::heading2(),
+    ));
+    if let Some(summary) = &b.bloom_summary {
+        body.push_str(&para(
+            &[run(
+                summary,
+                RunStyle::default().color(TEACHER_INK).size(20),
+            )],
+            &ParaStyle::default().after(60).keep_next(),
+        ));
+    }
+    if !b.instructions.is_empty() {
+        body.push_str(&para(
+            &[run(&b.instructions, RunStyle::ITALIC)],
+            &ParaStyle::default().after(60),
+        ));
+    }
+    for img in &b.images {
+        docx_image(body, img, teacher, media);
+    }
+    if !b.steps_lead.is_empty() {
+        body.push_str(&para(
+            &[run(&b.steps_lead, RunStyle::default())],
+            &ParaStyle::default().after(20),
+        ));
+    }
+    for (i, s) in b.steps.iter().enumerate() {
+        body.push_str(&para(
+            &[run(&step_text(i, s), RunStyle::default().color(MUTED_INK))],
+            &ParaStyle::default().indent(200).after(20),
+        ));
+    }
+    docx_words(body, &b.vocabulary, teacher);
+    if !b.original_text.is_empty() {
+        body.push_str(&para(
+            &[run(ORIGINAL_TEXT, RunStyle::BOLD)],
+            &ParaStyle::default().before(120).keep_next(),
+        ));
+        for p in &b.original_text {
+            body.push_str(&para(
+                &[run(p, RunStyle::default())],
+                &ParaStyle::default().indent(200).after(60),
+            ));
+        }
+    }
+    for s in &b.supports {
+        if let Some(kind) = s.added {
+            body.push_str(&docx_added_tag(kind));
+        }
+        docx_support(body, s);
+    }
+    if let Some(n) = block_answer_lines(b) {
+        docx_answer_lines(body, n, 0);
+    }
+    for it in &b.items {
+        docx_item(body, it, teacher);
+    }
+    if !b.glosses.is_empty() {
+        body.push_str(&para(
+            &[run(GLOSSARY, RunStyle::BOLD)],
+            &ParaStyle::default().before(160).keep_next(),
+        ));
+        let mut rows = vec![vec!["Word".to_string(), "Meaning".to_string()]];
+        for g in &b.glosses {
+            let word = if g.added {
+                format!("{} {}", AddedKind::Gloss.icon(), g.word)
+            } else {
+                g.word.clone()
+            };
+            rows.push(vec![word, g.text()]);
+        }
+        body.push_str(&table(&[2600, DOCX_WIDTH - 2600], &rows, None, true));
+    }
+    if let Some(n) = &b.teacher_notes {
+        body.push_str(&para(
+            &[
+                run(label::TEACHER_NOTES, RunStyle::BOLD.color(TEACHER_INK)),
+                run(n, RunStyle::default().color(TEACHER_INK)),
+            ],
+            &ParaStyle::default().before(80),
+        ));
+    }
+}
+
 fn sheet_body(sheet: &Sheet, banner: Option<&str>, media: &mut Media<'_>) -> String {
     let teacher = sheet.audience == Audience::Teacher;
     let mut body = String::new();
@@ -867,90 +955,7 @@ fn sheet_body(sheet: &Sheet, banner: Option<&str>, media: &mut Media<'_>) -> Str
         }
     }
     for b in &sheet.blocks {
-        body.push_str(&para(
-            &[run(&heading(b), RunStyle::default())],
-            &ParaStyle::heading2(),
-        ));
-        if let Some(summary) = &b.bloom_summary {
-            body.push_str(&para(
-                &[run(
-                    summary,
-                    RunStyle::default().color(TEACHER_INK).size(20),
-                )],
-                &ParaStyle::default().after(60).keep_next(),
-            ));
-        }
-        if !b.instructions.is_empty() {
-            body.push_str(&para(
-                &[run(&b.instructions, RunStyle::ITALIC)],
-                &ParaStyle::default().after(60),
-            ));
-        }
-        for img in &b.images {
-            docx_image(&mut body, img, teacher, media);
-        }
-        if !b.steps_lead.is_empty() {
-            body.push_str(&para(
-                &[run(&b.steps_lead, RunStyle::default())],
-                &ParaStyle::default().after(20),
-            ));
-        }
-        for (i, s) in b.steps.iter().enumerate() {
-            body.push_str(&para(
-                &[run(&step_text(i, s), RunStyle::default().color(MUTED_INK))],
-                &ParaStyle::default().indent(200).after(20),
-            ));
-        }
-        docx_words(&mut body, &b.vocabulary, teacher);
-        if !b.original_text.is_empty() {
-            body.push_str(&para(
-                &[run(ORIGINAL_TEXT, RunStyle::BOLD)],
-                &ParaStyle::default().before(120).keep_next(),
-            ));
-            for p in &b.original_text {
-                body.push_str(&para(
-                    &[run(p, RunStyle::default())],
-                    &ParaStyle::default().indent(200).after(60),
-                ));
-            }
-        }
-        for s in &b.supports {
-            if let Some(kind) = s.added {
-                body.push_str(&docx_added_tag(kind));
-            }
-            docx_support(&mut body, s);
-        }
-        if let Some(n) = block_answer_lines(b) {
-            docx_answer_lines(&mut body, n, 0);
-        }
-        for it in &b.items {
-            docx_item(&mut body, it, teacher);
-        }
-        if !b.glosses.is_empty() {
-            body.push_str(&para(
-                &[run(GLOSSARY, RunStyle::BOLD)],
-                &ParaStyle::default().before(160).keep_next(),
-            ));
-            let mut rows = vec![vec!["Word".to_string(), "Meaning".to_string()]];
-            for g in &b.glosses {
-                let word = if g.added {
-                    format!("{} {}", AddedKind::Gloss.icon(), g.word)
-                } else {
-                    g.word.clone()
-                };
-                rows.push(vec![word, g.text()]);
-            }
-            body.push_str(&table(&[2600, DOCX_WIDTH - 2600], &rows, None, true));
-        }
-        if let Some(n) = &b.teacher_notes {
-            body.push_str(&para(
-                &[
-                    run(label::TEACHER_NOTES, RunStyle::BOLD.color(TEACHER_INK)),
-                    run(n, RunStyle::default().color(TEACHER_INK)),
-                ],
-                &ParaStyle::default().before(80),
-            ));
-        }
+        docx_block(&mut body, b, teacher, media);
     }
     docx_words(&mut body, &sheet.end_words, teacher);
     if let Some(t) = &sheet.end_text {
@@ -965,6 +970,11 @@ fn sheet_body(sheet: &Sheet, banner: Option<&str>, media: &mut Media<'_>) -> Str
                 &ParaStyle::default().after(120),
             ));
         }
+    }
+    // 句型學習單: the rule comes after everything, on a page of its own.
+    if let Some(b) = &sheet.last_page {
+        body.push_str(PAGE_BREAK);
+        docx_block(&mut body, b, teacher, media);
     }
     body
 }
