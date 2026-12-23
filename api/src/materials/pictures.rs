@@ -23,7 +23,8 @@ const EVERY: Duration = Duration::from_secs(600);
 const MAX_CONSECUTIVE_FAILURES: usize = 3;
 /// A material with a page that keeps failing is saved without that page at this try.
 const TRIES_FOR_EVERY_PAGE: i32 = 3;
-/// A material of which no page could be read is left alone after this many tries (about a day).
+/// A material of which no page could be read is left alone after this many tries (about a day),
+/// until the next start.
 const MAX_TRIES: i32 = 144;
 /// Width of the page image.
 const WIDTH_PX: u32 = 1000;
@@ -41,6 +42,12 @@ pub fn spawn_schedule(state: AppState) {
         return;
     }
     tokio::spawn(async move {
+        // What was given up while the provider was down for long gets another chance.
+        let reset = "UPDATE materials SET pictures_tries = 0
+                      WHERE pictures IS NULL AND pictures_tries > 0";
+        if let Err(e) = sqlx::query(reset).execute(&state.db).await {
+            tracing::warn!(error = %e, "resetting the tries for pictures failed");
+        }
         loop {
             if let Err(e) = describe_new(&state).await {
                 tracing::warn!(error = %e, "describing pictures failed");
@@ -77,7 +84,8 @@ pub async fn describe_new(state: &AppState) -> AppResult<()> {
 }
 
 /// Describes one material. When a page failed (not rendered, or no answer from the provider)
-/// nothing is saved and a later run tries again, up to [`TRIES_FOR_EVERY_PAGE`].
+/// nothing is saved and a later run tries again; from try [`TRIES_FOR_EVERY_PAGE`] on, the other
+/// pages are saved without it, unless the provider is down.
 async fn describe(state: &AppState, id: i64, failures: &mut usize) -> AppResult<()> {
     type Row = (i64, Option<String>, String, Option<i32>, i32);
     let row: Option<Row> = sqlx::query_as(&format!(
@@ -176,7 +184,7 @@ async fn describe(state: &AppState, id: i64, failures: &mut usize) -> AppResult<
                 failed = true;
                 *failures += 1;
                 if *failures == MAX_CONSECUTIVE_FAILURES {
-                    break;
+                    return Ok(());
                 }
             }
         }
