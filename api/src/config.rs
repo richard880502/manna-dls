@@ -174,8 +174,11 @@ impl std::fmt::Debug for Config {
     }
 }
 
-fn parse_bool(var: &'static str, v: Option<String>) -> Result<bool, ConfigError> {
-    match v.as_deref().map(|s| s.trim().to_ascii_lowercase()) {
+fn parse_bool(
+    get: impl Fn(&str) -> Option<String>,
+    var: &'static str,
+) -> Result<bool, ConfigError> {
+    match get(var).map(|s| s.trim().to_ascii_lowercase()) {
         None => Ok(false),
         Some(s) => match s.as_str() {
             "" | "0" | "false" | "no" | "off" => Ok(false),
@@ -190,11 +193,11 @@ fn parse_bool(var: &'static str, v: Option<String>) -> Result<bool, ConfigError>
 }
 
 fn parse_num<T: std::str::FromStr>(
+    get: impl Fn(&str) -> Option<String>,
     var: &'static str,
-    v: Option<String>,
     default: T,
 ) -> Result<T, ConfigError> {
-    match v {
+    match get(var) {
         None => Ok(default),
         Some(s) => s.trim().parse().map_err(|_| ConfigError::Invalid {
             var,
@@ -214,11 +217,7 @@ impl Config {
         let get = |k: &str| lookup(k).filter(|v| !v.trim().is_empty());
 
         let database_url = get("DATABASE_URL").ok_or(ConfigError::Missing("DATABASE_URL"))?;
-        let database_max_connections = parse_num(
-            "DATABASE_MAX_CONNECTIONS",
-            get("DATABASE_MAX_CONNECTIONS"),
-            20u32,
-        )?;
+        let database_max_connections = parse_num(get, "DATABASE_MAX_CONNECTIONS", 20u32)?;
         if database_max_connections == 0 {
             return Err(ConfigError::Invalid {
                 var: "DATABASE_MAX_CONNECTIONS",
@@ -226,8 +225,8 @@ impl Config {
                 reason: "must be at least 1",
             });
         }
-        let port = parse_num("PORT", get("PORT"), 8080u16)?;
-        let internal_port = parse_num("INTERNAL_PORT", get("INTERNAL_PORT"), 8081u16)?;
+        let port = parse_num(get, "PORT", 8080u16)?;
+        let internal_port = parse_num(get, "INTERNAL_PORT", 8081u16)?;
         if internal_port == port {
             return Err(ConfigError::Invalid {
                 var: "INTERNAL_PORT",
@@ -244,7 +243,7 @@ impl Config {
                 value: provider_raw.clone(),
                 reason: "expected anthropic, openai_compatible, openai, fake or none",
             })?;
-        let demo_mode = parse_bool("DEMO_MODE", get("DEMO_MODE"))?;
+        let demo_mode = parse_bool(get, "DEMO_MODE")?;
 
         let ai_model = match (get("AI_MODEL"), ai_provider) {
             (Some(m), _) => m.trim().to_string(),
@@ -265,7 +264,7 @@ impl Config {
                 reason: "expected low, medium, high, xhigh or max",
             });
         }
-        let ai_timeout_secs = parse_num("AI_TIMEOUT_SECS", get("AI_TIMEOUT_SECS"), 60u64)?;
+        let ai_timeout_secs = parse_num(get, "AI_TIMEOUT_SECS", 60u64)?;
         if ai_timeout_secs == 0 {
             return Err(ConfigError::Invalid {
                 var: "AI_TIMEOUT_SECS",
@@ -273,11 +272,11 @@ impl Config {
                 reason: "must be greater than zero",
             });
         }
-        let ai_queue_enabled = parse_bool("AI_QUEUE_ENABLED", get("AI_QUEUE_ENABLED"))?;
+        let ai_queue_enabled = parse_bool(get, "AI_QUEUE_ENABLED")?;
 
         let platform_library_bytes = parse_num(
+            get,
             "PLATFORM_LIBRARY_BYTES",
-            get("PLATFORM_LIBRARY_BYTES"),
             DEFAULT_PLATFORM_LIBRARY_BYTES,
         )?;
 
@@ -322,44 +321,16 @@ impl Config {
             ai_model,
             ai_effort,
             ai_timeout_secs,
-            ai_rate_limit_retries: parse_num(
-                "AI_RATE_LIMIT_RETRIES",
-                get("AI_RATE_LIMIT_RETRIES"),
-                2u32,
-            )?,
-            ai_quota_cooldown_secs: parse_num(
-                "AI_QUOTA_COOLDOWN_SECS",
-                get("AI_QUOTA_COOLDOWN_SECS"),
-                600u64,
-            )?,
+            ai_rate_limit_retries: parse_num(get, "AI_RATE_LIMIT_RETRIES", 2u32)?,
+            ai_quota_cooldown_secs: parse_num(get, "AI_QUOTA_COOLDOWN_SECS", 600u64)?,
             ai_queue_enabled,
-            ai_max_running_jobs: parse_num(
-                "AI_MAX_RUNNING_JOBS",
-                get("AI_MAX_RUNNING_JOBS"),
-                6usize,
-            )?,
-            ai_max_running_per_teacher: parse_num(
-                "AI_MAX_RUNNING_PER_TEACHER",
-                get("AI_MAX_RUNNING_PER_TEACHER"),
-                2usize,
-            )?,
-            ai_max_queued_per_teacher: parse_num(
-                "AI_MAX_QUEUED_PER_TEACHER",
-                get("AI_MAX_QUEUED_PER_TEACHER"),
-                10usize,
-            )?,
-            ai_job_lease_secs: parse_num("AI_JOB_LEASE_SECS", get("AI_JOB_LEASE_SECS"), 90u64)?,
-            ai_job_max_attempts: parse_num(
-                "AI_JOB_MAX_ATTEMPTS",
-                get("AI_JOB_MAX_ATTEMPTS"),
-                2i32,
-            )?,
-            fake_latency_ms: parse_num("FAKE_LATENCY_MS", get("FAKE_LATENCY_MS"), 0u64)?,
-            ai_shutdown_grace_secs: parse_num(
-                "AI_SHUTDOWN_GRACE_SECS",
-                get("AI_SHUTDOWN_GRACE_SECS"),
-                60u64,
-            )?,
+            ai_max_running_jobs: parse_num(get, "AI_MAX_RUNNING_JOBS", 6usize)?,
+            ai_max_running_per_teacher: parse_num(get, "AI_MAX_RUNNING_PER_TEACHER", 2usize)?,
+            ai_max_queued_per_teacher: parse_num(get, "AI_MAX_QUEUED_PER_TEACHER", 10usize)?,
+            ai_job_lease_secs: parse_num(get, "AI_JOB_LEASE_SECS", 90u64)?,
+            ai_job_max_attempts: parse_num(get, "AI_JOB_MAX_ATTEMPTS", 2i32)?,
+            fake_latency_ms: parse_num(get, "FAKE_LATENCY_MS", 0u64)?,
+            ai_shutdown_grace_secs: parse_num(get, "AI_SHUTDOWN_GRACE_SECS", 60u64)?,
             anthropic_api_key,
             openai_compat_base_url,
             openai_compat_api_key,
