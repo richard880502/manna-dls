@@ -48,12 +48,7 @@ pub(super) async fn save(run: &Run, sheet: Assembled, log: Value) -> AppResult<(
     })?;
     let saved = store::save(db, ws.id, &content, None, &VersionSource::Generate).await?;
     store::set_generated(db, ws.id).await?;
-    if let Err(e) = super::notify_ready(db, ws, run.run_no).await {
-        tracing::warn!(
-            worksheet_id = ws.id,
-            "worksheet_ready notification failed: {e}"
-        );
-    }
+    super::notify_ready(run, "worksheet_ready").await;
     let mut entry = json!({
         "worksheet_id": ws.id, "run_no": run.run_no, "version_no": saved.version_no,
         "blocks": count, "levels": [Level::Standard], "output": output,

@@ -567,12 +567,7 @@ async fn save_generated(
     store::set_generated(db, ws.id).await?;
     // Said wherever the teacher is (issue #631); opening the worksheet marks it read.
     if notify {
-        if let Err(e) = notify_ready(db, ws, run.run_no).await {
-            tracing::warn!(
-                worksheet_id = ws.id,
-                "worksheet_ready notification failed: {e}"
-            );
-        }
+        notify_ready(run, "worksheet_ready").await;
     }
     if pictures {
         // The blocks passed their checks and are saved: their pictures are made in the background.
@@ -593,22 +588,34 @@ async fn save_generated(
     Ok(())
 }
 
-/// 「學習單做好了」 in the bell (issue #547): once per run.
-async fn notify_ready(db: &PgPool, ws: &Worksheet, run_no: i32) -> sqlx::Result<bool> {
-    let mut conn = db.acquire().await?;
+/// 「學習單做好了」 in the bell (issue #547): once per run and `event`. A failure is only logged.
+async fn notify_ready(run: &Run, event: &str) {
+    let ws = &run.input.worksheet;
     let title = if ws.title.trim().is_empty() {
         ws.filename.trim()
     } else {
         ws.title.trim()
     };
-    crate::notifications::notify(
-        &mut conn,
-        ws.teacher_id,
-        crate::notifications::Kind::WorksheetReady,
-        json!({ "worksheet_id": ws.id, "title": title, "prep_session_id": ws.prep_session_id }),
-        Some(&format!("worksheet_ready:{}:{run_no}", ws.id)),
-    )
-    .await
+    let payload =
+        json!({ "worksheet_id": ws.id, "title": title, "prep_session_id": ws.prep_session_id });
+    let key = format!("{event}:{}:{}", ws.id, run.run_no);
+    let sent = async {
+        let mut conn = run.db().acquire().await?;
+        crate::notifications::notify(
+            &mut conn,
+            ws.teacher_id,
+            crate::notifications::Kind::WorksheetReady,
+            payload,
+            Some(&key),
+        )
+        .await
+    };
+    if let Err(e) = sent.await {
+        tracing::warn!(
+            worksheet_id = ws.id,
+            "worksheet_ready notification failed: {e}"
+        );
+    }
 }
 
 // ---------------------------------------------------------------- one block again

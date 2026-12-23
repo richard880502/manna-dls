@@ -8,9 +8,9 @@ use std::collections::{HashMap, HashSet};
 use serde_json::{json, Value};
 
 use super::{
-    adapt, check_material, close, drive, expire_stale, jobs as run_jobs, open_progress, run_step,
-    start as start_run, Failed, JobStep, Pipeline, Planned, Run, RunInput, Start, StepCall,
-    StepInfo, L_VERSIONS,
+    adapt, check_material, close, drive, expire_stale, jobs as run_jobs, notify_ready,
+    open_progress, run_step, start as start_run, Failed, JobStep, Pipeline, Planned, Run, RunInput,
+    Start, StepCall, StepInfo, L_VERSIONS,
 };
 use crate::audit::log_usage;
 use crate::error::{AppError, AppResult};
@@ -476,7 +476,7 @@ pub(super) async fn generate(run: &Run, job_id: i64, generating: bool) -> AppRes
         let key = JobStep::Versions.as_str();
         let _ = close::<()>(run, job_id, key, Err(failed), &context).await?;
         if generating {
-            notify_ready(run).await;
+            notify_ready(run, "worksheet_differentiated").await;
         }
         return Ok(());
     }
@@ -505,7 +505,7 @@ pub(super) async fn generate(run: &Run, job_id: i64, generating: bool) -> AppRes
     )
     .await?;
     tx.commit().await?;
-    notify_ready(run).await;
+    notify_ready(run, "worksheet_differentiated").await;
     log_usage(
         db,
         ws.teacher_id,
@@ -518,32 +518,4 @@ pub(super) async fn generate(run: &Run, job_id: i64, generating: bool) -> AppRes
     )
     .await?;
     Ok(())
-}
-
-/// Said wherever the teacher is, as a generation is; a failure is only logged.
-async fn notify_ready(run: &Run) {
-    let ws = &run.input.worksheet;
-    let title = if ws.title.trim().is_empty() {
-        ws.filename.trim()
-    } else {
-        ws.title.trim()
-    };
-    let sent =
-        async {
-            let mut conn = run.db().acquire().await?;
-            crate::notifications::notify(
-            &mut conn,
-            ws.teacher_id,
-            crate::notifications::Kind::WorksheetReady,
-            json!({ "worksheet_id": ws.id, "title": title, "prep_session_id": ws.prep_session_id }),
-            Some(&format!("worksheet_differentiated:{}:{}", ws.id, run.run_no)),
-        )
-        .await
-        };
-    if let Err(e) = sent.await {
-        tracing::warn!(
-            worksheet_id = ws.id,
-            "worksheet_ready notification failed: {e}"
-        );
-    }
 }
