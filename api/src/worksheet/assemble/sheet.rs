@@ -305,6 +305,10 @@ pub struct Sheet {
     /// Teacher version of a 差異化學習單 only: why the versions differ (分層說明).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tiering_note: Option<String>,
+    /// Teacher version only: one sentence on why the work is arranged this way for the class
+    /// (設計理由).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub design_reason: Option<String>,
     pub objectives: Vec<String>,
     pub blocks: Vec<SheetBlock>,
     /// 字詞表放在學習單最後: the word tables of the blocks, as one table printed after the last

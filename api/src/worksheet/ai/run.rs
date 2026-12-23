@@ -11,13 +11,13 @@ use crate::error::AppResult;
 use crate::objectives::LABEL_COMBINED;
 use crate::progress::{self, Tracker};
 use crate::teaching_context::{owned_lesson, resolved_profile, track_label};
-use crate::text::{clip_chars, or_blank};
+use crate::text::clip_chars;
 use crate::unit_core::{self, WorksheetCore};
 use crate::vocabulary;
 use crate::worksheet::checks::{self, Candidate};
 use crate::worksheet::schemas::RawExitItem;
 use crate::worksheet::store::{self, Worksheet};
-use crate::worksheet::{student_tasks, Content, Objective, ANSWER_FORMATS};
+use crate::worksheet::{student_tasks, ClassDesign, Content, Objective, ANSWER_FORMATS};
 use crate::AppState;
 
 use super::{key_word_candidates, mark_outcome, Close, REQUEST_HEADING};
@@ -103,6 +103,9 @@ pub(super) struct Run {
     /// The picture-slot rules appended to the steps that write blocks ("" while pictures are
     /// off: those steps then ask for no `image_slots`, as before).
     pub(super) slot_rules: String,
+    /// How this run arranges the work for the class ([`super::class_design`]). A regeneration
+    /// starts with the stored one.
+    pub(super) class_design: Option<ClassDesign>,
     /// The run's steps as the teacher reads them (docs/API.md「產生進度」).
     pub(super) progress: Arc<Tracker>,
 }
@@ -189,6 +192,11 @@ impl Run {
         }
         progress.done(progress::READ).await;
         Ok(Self {
+            class_design: input
+                .content
+                .class_design
+                .clone()
+                .filter(|_| !input.class_profile.trim().is_empty()),
             progress,
             slot_rules,
             ai_notes,
@@ -207,6 +215,19 @@ impl Run {
             lexicon,
             hold,
         })
+    }
+
+    /// `{{class_profile}}` of the steps that write: the class as their starting point, with
+    /// this run's arrangement.
+    pub(super) fn class_profile_var(&self) -> String {
+        let mut text = crate::class_start::for_prompt(&self.input.class_profile);
+        if let Some(d) = &self.class_design {
+            text.push_str(&format!(
+                "\n\n這次的安排：\n作答步驟：{}\n分組：{}\n分享：{}",
+                d.steps_zh, d.grouping_zh, d.share_zh
+            ));
+        }
+        text
     }
 
     pub(super) fn db(&self) -> &PgPool {
@@ -328,7 +349,7 @@ impl Run {
     pub(super) fn common_vars(&self) -> HashMap<&'static str, String> {
         HashMap::from([
             ("school_track", track_label(&self.input.track).to_string()),
-            ("class_profile", or_blank(&self.input.class_profile)),
+            ("class_profile", self.class_profile_var()),
             ("objectives_summary", self.objectives_summary()),
             ("passage_numbered", self.input.worksheet.material.numbered()),
             ("student_task_labels", student_tasks().join("、")),

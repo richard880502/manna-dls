@@ -140,6 +140,8 @@ export interface ActivityPlan {
   review?: string;
   /** 評量 */
   assessment?: string;
+  /** 設計理由（#635）：班級沒有寫特性、或舊的規劃沒有 */
+  design_reason?: string;
   curriculum: Array<{ code: string; text: string }>;
 }
 

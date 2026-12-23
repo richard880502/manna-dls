@@ -172,6 +172,9 @@ export function ResultView({
       {!state.running && <RunOutcome jobs={state.jobs} context={false} />}
       <ErrorText message={ws.actionError} />
 
+      {audience === "teacher" && content.class_design && (
+        <p className="ws-bloom-line">設計理由：{content.class_design.reason_zh}</p>
+      )}
       <LostNotes ctl={revise} />
       {needsCount > 0 && (
         <p className="ws-needs-summary" role="note">

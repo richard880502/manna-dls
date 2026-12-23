@@ -841,6 +841,22 @@ pub struct Content {
     pub vocabulary_language: VocabLang,
     pub chosen: Option<Chosen>,
     pub notices: Vec<String>,
+    /// How the latest generation arranged the work for the class (#635); absent for a class
+    /// without a profile.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub class_design: Option<ClassDesign>,
+}
+
+/// The arrangement of one generation for its class, and why. Teacher only: it is never printed
+/// on a student's sheet and never goes to another teacher.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct ClassDesign {
+    pub steps_zh: String,
+    pub grouping_zh: String,
+    pub share_zh: String,
+    /// One sentence for the teacher.
+    pub reason_zh: String,
 }
 
 impl Default for Content {
@@ -855,6 +871,7 @@ impl Default for Content {
             vocabulary_language: VocabLang::En,
             chosen: None,
             notices: Vec::new(),
+            class_design: None,
         }
     }
 }
@@ -937,6 +954,11 @@ impl Content {
         for o in &self.objectives {
             max_chars("學習目標", &o.text, MAX_FIELD_CHARS)?;
             max_chars("學習目標", &o.student_facing_en, MAX_FIELD_CHARS)?;
+        }
+        if let Some(d) = &self.class_design {
+            for text in [&d.steps_zh, &d.grouping_zh, &d.share_zh, &d.reason_zh] {
+                max_chars("設計理由", text, MAX_FIELD_CHARS)?;
+            }
         }
         unique_ids("區塊", self.blocks.iter().map(|b| b.id.as_str()))?;
         unique_ids(

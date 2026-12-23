@@ -5,7 +5,7 @@ import type { ObjectiveDraftKind, Unit } from "../../api/types";
 import { ErrorText } from "../common";
 import { StepwiseForm } from "../home/StepwiseDialog";
 import { pickedUnit } from "../home/UnitPick";
-import { useActiveClasses } from "../prep/ContextChips";
+import { ClassReminder, useActiveClasses } from "../prep/ContextChips";
 import { BLOOM_PRESETS, countsFor, nonZeroCounts } from "../bloom/presets";
 import { ArticleOptions, AttachDialog, PrivacyReminder, choiceTitle, type AttachWay } from "../material/AttachDialog";
 import { useDialogOpener } from "../material/useDialogOpener";
@@ -634,6 +634,14 @@ export function GuidedStart({
     return rows;
   }
 
+  /** 改 on a row of 這次的設定: its card takes the place of the last one. */
+  function editSetting(key: SettingKey) {
+    setSetting(key);
+    setOwnCount(null);
+    setCountError(false);
+    setFormatsDraft(formats);
+  }
+
   /** An answer on a setting's card: back to the last card, whose heading takes the focus. */
   function settled() {
     setSetting(null);
@@ -651,13 +659,9 @@ export function GuidedStart({
             label={SETTINGS_LABEL}
             className="start-answers start-settings"
             disabled={busy}
-            onEdit={(key) => {
-              setSetting(key);
-              setOwnCount(null);
-              setCountError(false);
-              setFormatsDraft(formats);
-            }}
+            onEdit={editSetting}
           />
+          <ClassReminder classes={classes} classId={classId} disabled={busy} onPick={() => editSetting("class")} />
           {ocrBusy && (
             <div className="start-go">
               <p role="alert" id={`${ids}-ocr`}>

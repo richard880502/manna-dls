@@ -15,6 +15,35 @@ export function useActiveClasses(): SchoolClass[] | null {
 
 export const NO_CLASS_LABEL = "不指定";
 
+export const CLASS_REMINDER = "你寫過班級特性，但這次沒有選班級，Manna 不會用到。";
+export const CLASS_REMINDER_PICK = "選班級";
+
+/**
+ * Said while no class is chosen although the teacher has written what a class is like (#635):
+ * nothing of it reaches this request. Nothing without such a class.
+ */
+export function ClassReminder({
+  classes,
+  classId,
+  disabled,
+  onPick,
+}: {
+  classes: SchoolClass[] | null;
+  classId: number | null;
+  disabled?: boolean;
+  onPick: () => void;
+}) {
+  if (classId !== null || !classes?.some((c) => c.class_profile.trim() !== "")) return null;
+  return (
+    <p className="quiet-note">
+      {CLASS_REMINDER}{" "}
+      <button type="button" className="text-link is-plain" disabled={disabled} onClick={onPick}>
+        {CLASS_REMINDER_PICK}
+      </button>
+    </p>
+  );
+}
+
 /** 「班級：<name> ▾」: a pill holding a select. */
 export function ClassChip({
   classes,

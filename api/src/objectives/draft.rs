@@ -47,7 +47,7 @@ use crate::progress::{self, Step, Tracker};
 use crate::prompts;
 use crate::retrieval;
 use crate::teaching_context::track_label;
-use crate::text::{clip_chars, or_blank, or_none};
+use crate::text::{clip_chars, or_none};
 use crate::worksheet::Material;
 use crate::AppState;
 
@@ -656,7 +656,10 @@ async fn drafted(
     let vars: HashMap<&'static str, String> = HashMap::from([
         ("purpose", purpose(&input.kind).to_string()),
         ("school_track", track_label(&input.track).to_string()),
-        ("class_profile", or_blank(&profile.text)),
+        (
+            "class_profile",
+            crate::class_start::for_goals(&profile.text),
+        ),
         ("teacher_request", or_none(&input.request)),
         ("recent_categories", recent_text(&recent)),
         ("variety_note", variety_note(strategy_first)),

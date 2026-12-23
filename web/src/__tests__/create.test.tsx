@@ -460,3 +460,28 @@ describe("建立: the generator", () => {
     expect(await main.findByRole("link", { name: "學習單範本" })).toHaveAttribute("href", "/templates?tab=mine");
   });
 });
+
+describe("沒選班級的提醒（#635）", () => {
+  const REMINDER = "你寫過班級特性，但這次沒有選班級，Manna 不會用到。";
+
+  it("points to the class select until a class is chosen", async () => {
+    signIn();
+    mockApi(routes());
+    const user = userEvent.setup();
+    await open("/create/worksheet");
+    expect(await screen.findByText(REMINDER)).toBeInTheDocument();
+    const select = screen.getByRole("combobox", { name: "班級／程度" });
+    await user.click(screen.getByRole("button", { name: "選班級" }));
+    expect(select).toHaveFocus();
+    await user.selectOptions(select, "3");
+    expect(screen.queryByText(REMINDER)).not.toBeInTheDocument();
+  });
+
+  it("says nothing when no class has a profile", async () => {
+    signIn();
+    mockApi(routes({ "GET /api/classes": [schoolClass({ id: 3, name: "高一 3 班", class_profile: "" })] }));
+    await open("/create/worksheet");
+    await screen.findByRole("option", { name: "高一 3 班" });
+    expect(screen.queryByText(REMINDER)).not.toBeInTheDocument();
+  });
+});

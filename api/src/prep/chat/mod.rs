@@ -487,7 +487,7 @@ async fn build_prefix<'a>(
     };
     let prompt = prompts::latest_required(db, KEY_CHAT).await?;
     let vars: std::collections::HashMap<&'static str, String> = std::collections::HashMap::from([
-        ("class_profile", crate::text::or_blank(&profile)),
+        ("class_profile", crate::class_start::for_prompt(&profile)),
         (
             "material_title",
             material

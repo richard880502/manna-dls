@@ -765,6 +765,7 @@ pub(super) fn build(
             vocabulary_language: first.content.vocabulary_language,
             chosen: None,
             notices: Vec::new(),
+            class_design: None,
         };
         if c.blocks.len() > MAX_BLOCKS {
             return Err(AppError::bad_request(format!(

@@ -406,6 +406,17 @@ pub(crate) fn layout_sheet(l: &mut Layout<'_>, sheet: &Sheet) {
                 },
             );
         }
+        if let Some(reason) = &sheet.design_reason {
+            l.paragraph(
+                &format!("設計理由：{reason}"),
+                Style {
+                    size: 9.0,
+                    color: GOLD,
+                    after: 2.0,
+                    ..body
+                },
+            );
+        }
         if let Some(o) = &sheet.overlay {
             l.overlay_card(o, body);
         }

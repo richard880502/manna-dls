@@ -28,7 +28,7 @@ import { usePopover } from "../components/Popover";
 import type { DraftOutcome } from "../components/objectives/ObjectiveDrafts";
 import { StartDrafts, useStartFlow } from "../components/start/useStartFlow";
 import { ObjectiveFields } from "../components/objectives/ObjectiveFields";
-import { NO_CLASS_LABEL, useActiveClasses } from "../components/prep/ContextChips";
+import { ClassReminder, NO_CLASS_LABEL, useActiveClasses } from "../components/prep/ContextChips";
 import { Stepper } from "../components/Stepper";
 import {
   SampleChooser,
@@ -516,6 +516,12 @@ function Generator({ tool }: { tool: Tool }) {
           </option>
         ))}
       </select>
+      <ClassReminder
+        classes={classes}
+        classId={classId}
+        disabled={busy}
+        onPick={() => document.getElementById(`${ids}-class`)?.focus()}
+      />
     </div>
   );
 

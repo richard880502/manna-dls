@@ -15,7 +15,7 @@ use crate::error::{AppError, AppResult};
 use crate::generation::{call, prep_snapshot, Attempted, Call, CallFailure, Checked};
 use crate::progress::{self, Tracker};
 use crate::retrieval::{self};
-use crate::text::{clip_chars, or_blank, or_none};
+use crate::text::{clip_chars, or_none};
 use crate::worksheet::revise::sheet_index;
 use crate::worksheet::store as ws_store;
 use crate::worksheet::{Audience, Level};
@@ -87,7 +87,7 @@ pub(super) async fn activity(
     }
     let request = teacher_request(db, input).await?;
     let mut vars: HashMap<&'static str, String> = HashMap::from([
-        ("class_profile", or_blank(&profile)),
+        ("class_profile", crate::class_start::for_prompt(&profile)),
         (
             "teacher_request",
             or_none(&crate::cefr::for_prompt(&request)),
@@ -147,6 +147,7 @@ pub(super) async fn activity(
             "teacher_content": teacher.content_text(),
             "teacher_language": teacher.language_text(),
             "worksheet_title": source.as_ref().map(|(ws, _)| ws.title.clone()),
+            "class_profile": profile,
         }),
         max_tokens: ACTIVITY_MAX_TOKENS,
         temperature: BASE_TEMPERATURE,
@@ -157,6 +158,7 @@ pub(super) async fn activity(
         links: input.links(),
     };
     let track = input.track.clone();
+    let known_class = !profile.trim().is_empty();
     progress.start(progress::PLAN).await;
     let result = call(
         state,
@@ -166,10 +168,30 @@ pub(super) async fn activity(
         // A goal group without a usable goal, or a step rule broken, is retried, but the plan
         // stays usable.
         |raw: &RawPlan| match clean_plan(raw, &candidates, &teacher) {
-            Ok((plan, problems)) => Checked {
-                output: Some(plan),
-                problems,
-            },
+            Ok((mut plan, mut problems)) => {
+                // A class without a profile is not guessed about: no reason to give.
+                if !known_class {
+                    plan.design_reason.clear();
+                } else if plan.design_reason.is_empty() {
+                    problems.push(
+                        "design_reason 是空的：要用一句繁體中文寫這個班的特性、你的安排和語言目標。"
+                            .to_string(),
+                    );
+                }
+                if let Some(word) = plan
+                    .steps
+                    .iter()
+                    .find_map(|s| crate::class_start::silencing(&s.idea))
+                {
+                    problems.push(format!(
+                        "「{word}」拿掉了口說練習：學生都要開口，可以調整的是開口的步驟。"
+                    ));
+                }
+                Checked {
+                    output: Some(plan),
+                    problems,
+                }
+            }
             Err(problem) => Checked {
                 output: None,
                 problems: vec![problem],

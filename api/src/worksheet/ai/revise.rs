@@ -19,7 +19,7 @@ use crate::audit::{events, log_usage};
 use crate::error::{AppError, AppResult};
 use crate::generation::{call, nothing, prep_snapshot, Call, CallFailure, Checked};
 use crate::queue::handlers::REF_WORKSHEET_PROPOSAL;
-use crate::text::{clip_chars, lines_or, or_blank, or_none, NONE};
+use crate::text::{clip_chars, lines_or, or_none, NONE};
 use crate::validation::max_chars_400;
 use crate::worksheet::checks::SectionCtx;
 use crate::worksheet::comments::{self, Comment, Field, STATUS_OPEN};
@@ -724,7 +724,7 @@ async fn run(state: &AppState, job: Job) -> AppResult<()> {
         ("style_note", style_note),
         ("other_blocks", other_blocks(&content, &block.id, &labels)),
         ("objectives_summary", crate::objectives::summary_lines(&content.objectives)),
-        ("class_profile", or_blank(&input.class_profile)),
+        ("class_profile", crate::class_start::for_prompt(&input.class_profile)),
         ("teacher_request", or_none(&crate::cefr::for_prompt(&ws.request))),
         ("teacher_notes_for_ai", notes_for_ai.clone()),
         (

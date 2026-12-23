@@ -7,10 +7,11 @@ mod tests;
 
 pub(crate) use document::pick_meaning;
 pub use document::{
-    columns_from_prompt, parse_word_list, uses_choices, BankWord, Block, Chosen, Content, Gloss,
-    Item, ItemTable, Objective, Practice, Scaffold, SuppliedMaterial, Vocab, VocabLang, WordBank,
-    GLOSS_DEFINITION_CHARS, GLOSS_MEANING_CHARS, GLOSS_POS_CHARS, GLOSS_WORD_CHARS, MAX_BANK_WORDS,
-    MAX_GLOSSES, MAX_SCAFFOLD_HEADING_CHARS, MAX_TABLE_COLUMNS, MAX_TABLE_ROWS, TABLE_ROWS,
+    columns_from_prompt, parse_word_list, uses_choices, BankWord, Block, Chosen, ClassDesign,
+    Content, Gloss, Item, ItemTable, Objective, Practice, Scaffold, SuppliedMaterial, Vocab,
+    VocabLang, WordBank, GLOSS_DEFINITION_CHARS, GLOSS_MEANING_CHARS, GLOSS_POS_CHARS,
+    GLOSS_WORD_CHARS, MAX_BANK_WORDS, MAX_GLOSSES, MAX_SCAFFOLD_HEADING_CHARS, MAX_TABLE_COLUMNS,
+    MAX_TABLE_ROWS, TABLE_ROWS,
 };
 pub use kinds::{
     check_counts, normalise_bloom_levels, Bloom, Family, ItemTier, OrganizerKind, Output,

@@ -191,6 +191,8 @@ interface WorksheetSummary { /* …既有欄位… */ prep_session_id: number | 
 
 一次呼叫（`prep_activity` 第 4 版，`max_tokens` 8000）。輸入：加了段落標記（`[第 n 段]`，全部段落，不設上限；有「只選要用的段落」時只有選的）的教材、班級特性、以教材做混合檢索得到的前 8 個課綱條目（和 SOP 學習目標相同的檢索）、教師的目標與教師的要求（規則同上面的學習單，變數 `{{teacher_request}}`）。沒有時都是「（沒有）」。
 
+**班級特性**（#635，Migration `0119_class_traits.sql` 加一版 `prep_activity`）：班級特性照 worksheets.md「班級特性」的寫法送進 prompt；規則改成「特性是學生的起點」，最後的步驟要讓學生口頭分享。輸出多 `design_reason`（≤80，一句，寫給老師），存在 `result.design_reason`：班級特性空白時一律清掉（不出現在 JSON）；有特性而模型沒寫、最後兩個步驟的 `skills` 都沒有「說」、或步驟寫了「不要求公開發表」「無聲」等拿掉口說的安排時重試一次（規劃本身仍可用）。卡片、DOCX（含教學套件）與「複製全部」印「設計理由：…」；逐部分修改保留它。
+
 **依學習單規劃**（#351，`prep_activity` 第 7 版，Migration `0100_activity_from_worksheet.sql`）：`POST /api/prep-sessions/:id/turns { kind: "activity", request, worksheet_id }`。`worksheet_id` 必須是這個老師在這個對話裡、沒有刪除的學習單（對話做的，或對話是為它開的），否則 404；那份學習單正在產生時 409（「Manna 正在產生這份學習單，好了之後再做課堂活動。」）。有 `worksheet_id` 時對話不需要有教材：規劃用那份學習單的教材；對話的選項沒有教師目標時，改用學習單設定裡的內容目標與語言目標。模型另外讀到 `{{worksheet_outline}}`（提示詞沒有這個變數時附在訊息最後，標題「這節課要搭配的學習單」）：學習單標題、學習目標，以及每一區印出的字母、種類、標題、作答指示、題目（不含答案）、鷹架、有句型框架的題號與 Key Vocabulary（`prep::activity_outline`）。紀錄裡這段只留長度與雜湊，`input_snapshot.prep.worksheet_id` 記下是哪一份。第 7 版要求教學流程用字母把學習單每一區排進步驟、學習目標與關鍵字彙跟學習單一致、「教材與教具」寫這份學習單而不是另外描述一份。學習單在這一輪執行前被刪除 → `failed`（「要搭配的學習單已經刪除了。」）。
 
 - 前端：右邊有做好的學習單時（包括對話為之而開的那份），對話底部「接下來可以：」多一個「依這份學習單做課堂活動」，送出右邊正在看的那一份。這個按鈕名稱不算「教師的要求」（`prep::ACTIVITY_FROM_WORKSHEET`）。

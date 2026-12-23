@@ -5,6 +5,7 @@
 mod common;
 
 mod block_history;
+mod class_traits;
 mod mimic;
 mod mywork_previews;
 mod thumbnails;

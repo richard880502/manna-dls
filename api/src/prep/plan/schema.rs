@@ -159,6 +159,7 @@ pub fn activity_schema(candidates: &[String], teacher: &TeacherObjectives) -> Va
         ("steps", array_of(step_schema(), STEPS_MIN, STEPS_MAX)),
         ("review", s_max(REVIEW_CHARS)),
         ("assessment", s_max(REVIEW_CHARS)),
+        ("design_reason", s_max(DESIGN_REASON_CHARS)),
     ])
 }
 

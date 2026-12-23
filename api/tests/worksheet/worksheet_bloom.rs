@@ -947,7 +947,7 @@ async fn invalid_bloom_settings_and_templates_with_other_outputs_are_400s() {
     assert_eq!(s, StatusCode::BAD_REQUEST);
 }
 
-async fn ready_template(app: &common::TestApp, t: &str) -> i64 {
+pub(super) async fn ready_template(app: &common::TestApp, t: &str) -> i64 {
     let (s, m) = app
         .post(
             "/api/materials",

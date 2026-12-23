@@ -22,7 +22,6 @@ use super::{
 };
 use crate::error::{AppError, AppResult};
 use crate::progress::Step;
-use crate::text::or_blank;
 use crate::unit_core;
 use crate::worksheet::assemble::{self, scaffold_levels};
 use crate::worksheet::checks::{
@@ -296,7 +295,7 @@ async fn section_call(
         ("material_title", material.display_title()),
         ("paragraph_count", material.paragraphs.len().to_string()),
         ("passage_numbered", material.marked()),
-        ("class_profile", or_blank(&run.input.class_profile)),
+        ("class_profile", run.class_profile_var()),
         ("teacher_notes_for_ai", run.notes_for_ai(true)),
         (unit_core::VAR, run.core_text()),
     ]);
@@ -578,7 +577,8 @@ pub(super) async fn begin_generation(
     let state2 = state.clone();
     let progress = tracker.clone();
     let work = async move {
-        let run = Run::new(&state2, input, run_no, Some(job_id), progress).await?;
+        let mut run = Run::new(&state2, input, run_no, Some(job_id), progress).await?;
+        super::class_design::design(&mut run, job_id).await?;
         generate(&run, job_id, &tpl).await
     };
     drive(how, state, worksheet_id, run_no, tracker, work).await;

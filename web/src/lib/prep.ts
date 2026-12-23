@@ -195,6 +195,7 @@ export function changedBlocksLine(ids: string[], labels: Record<string, string> 
 
 /** The words of a 課堂活動 (prep_activity version 4: SIOP A1, A2, A3, A6). */
 export const PLAN_WORDS = {
+  designReason: "設計理由",
   prepare: "課前準備",
   keyVocabulary: "關鍵字彙",
   materials: "教材與教具",
@@ -499,7 +500,13 @@ export function planText(plan: ActivityPlan): string {
   const minutes = plan.steps.reduce((sum, s) => sum + s.minutes, 0);
   const part = (heading: string, body: string) => (body.trim() ? `${heading}\n${body}` : "");
   return [
-    [plan.title.trim(), `${plan.steps.length} 個步驟，共約 ${minutes} 分鐘`].filter(Boolean).join("\n"),
+    [
+      plan.title.trim(),
+      `${plan.steps.length} 個步驟，共約 ${minutes} 分鐘`,
+      plan.design_reason ? `${PLAN_WORDS.designReason}：${plan.design_reason}` : "",
+    ]
+      .filter(Boolean)
+      .join("\n"),
     part(PLAN_TEXT_HEADINGS.goals, goalsText(plan)),
     part(PLAN_WORDS.prepare, prepareText(plan)),
     part(PLAN_TEXT_HEADINGS.steps, plan.steps.map(planStepText).join("\n\n")),

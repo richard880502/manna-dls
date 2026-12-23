@@ -30,7 +30,7 @@ use super::{
 use crate::error::AppResult;
 use crate::progress::{Step, Tracker};
 use crate::teaching_context::track_label;
-use crate::text::{clip_chars, lines_or, or_blank, or_none, NONE};
+use crate::text::{clip_chars, lines_or, or_none, NONE};
 use crate::unit_core;
 use crate::worksheet::assemble::{auto_steps, option_label};
 use crate::worksheet::bloom::{self as bl, RawBloomCheck, RawBloomLevel, CHECK_SCHEMA_NAME};
@@ -284,7 +284,7 @@ async fn level_call(
     );
     let mut vars: HashMap<&'static str, String> = HashMap::from([
         ("school_track", track_label(&run.input.track).to_string()),
-        ("class_profile", or_blank(&run.input.class_profile)),
+        ("class_profile", run.class_profile_var()),
         (unit_core::VAR, run.core_text()),
         (
             "objectives",
@@ -885,7 +885,8 @@ pub(super) async fn begin_generation(
     let progress = tracker.clone();
     let work = async move {
         let hold = ids.get(&JobStep::BloomCheck).copied();
-        let run = Run::new(&state2, input, run_no, hold, progress).await?;
+        let mut run = Run::new(&state2, input, run_no, hold, progress).await?;
+        super::class_design::design(&mut run, ids[&JobStep::Bloom]).await?;
         generate(&run, &ids).await
     };
     drive(how, state, worksheet_id, run_no, tracker, work).await;

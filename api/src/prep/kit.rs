@@ -190,6 +190,12 @@ pub fn plan_lines(plan: &ActivityPlan) -> Vec<Line> {
         "{} 個步驟，共約 {minutes} 分鐘",
         plan.steps.len()
     )));
+    if !plan.design_reason.is_empty() {
+        out.push(Line::Labelled(
+            "設計理由".into(),
+            plan.design_reason.clone(),
+        ));
+    }
     if !plan.goals.is_empty() {
         out.push(Line::Heading("學習目標".into()));
         goal_lines(plan.goals.iter().filter(|g| g.kind.is_none()), &mut out);
@@ -453,6 +459,7 @@ mod tests {
             }],
             review: String::new(),
             assessment: String::new(),
+            design_reason: String::new(),
             curriculum: vec![CurriculumRef {
                 code: "A-1".into(),
                 text: "條文".into(),

@@ -160,7 +160,10 @@ pub(super) async fn run_objectives(
 
     let mut vars: HashMap<&str, String> = HashMap::from([
         ("school_track", track_label(&input.track).to_string()),
-        ("class_profile", or_blank(&class_profile)),
+        (
+            "class_profile",
+            crate::class_start::for_goals(&class_profile),
+        ),
         (
             "teacher_objectives",
             if own.is_empty() {

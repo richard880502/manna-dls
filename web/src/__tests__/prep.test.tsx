@@ -1554,6 +1554,14 @@ describe("課堂活動：一鍵下載與複製全部", () => {
 // ---------------------------------------------------------------- 課堂活動（SIOP）與自我檢核
 
 describe("課堂活動的 SIOP 欄位與 SIOP 自我檢核", () => {
+  it("shows the plan's 設計理由 (#635)", async () => {
+    signIn();
+    const result = { ...planV4, design_reason: "這個班不愛開口，所以先寫再說。" };
+    mockApi({ ...baseRoutes(), [`GET ${S7}`]: session([turn("activity", { result, interaction_id: 77 })]) });
+    renderApp("/prep/7");
+    expect(await screen.findByText("設計理由：這個班不愛開口，所以先寫再說。")).toBeInTheDocument();
+  });
+
   it("shows 課前準備, each step's grouping, skills, roles, monitoring and scaffolding, and 複習與評量", async () => {
     signIn();
     mockApi({ ...baseRoutes(), [`GET ${S7}`]: session([turn("activity", { result: planV4, interaction_id: 77 })]) });

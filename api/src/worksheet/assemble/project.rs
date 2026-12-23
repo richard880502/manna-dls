@@ -382,6 +382,11 @@ pub fn project(title: &str, content: &Content, level: Level, audience: Audience)
         audience,
         version_code: tiered::version_code(&content.levels, &content.student_order, level),
         tiering_note: (teacher && differentiated).then(|| tiered::TIERED_REASON.to_string()),
+        design_reason: content
+            .class_design
+            .as_ref()
+            .filter(|_| teacher)
+            .map(|d| d.reason_zh.clone()),
         objectives: if content.show_objectives {
             content
                 .objectives

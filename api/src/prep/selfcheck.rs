@@ -1502,6 +1502,7 @@ mod tests {
             ],
             review: "字卡".into(),
             assessment: "exit ticket".into(),
+            design_reason: String::new(),
             curriculum: vec![],
         }
     }

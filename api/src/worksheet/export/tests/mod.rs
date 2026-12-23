@@ -12,6 +12,7 @@ fn sheet(audience: Audience) -> Sheet {
         audience,
         version_code: None,
         tiering_note: None,
+        design_reason: None,
         objectives: vec!["I can explain why Mrs. Lin started the stand.".into()],
         blocks: vec![SheetBlock {
             id: "b1".into(),

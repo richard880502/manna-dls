@@ -286,6 +286,13 @@ interface WsSheet {
 - 每次呼叫各寫一列 `ai_interactions`（輸入快照中的教材只留字數與雜湊）；`WsJob.interaction_id` 指向教師看到的那一次。教師復原一個重新產生的區塊時，記一筆 `teacher_decisions`（`reject`）。
 - 伺服器重啟會中斷工作：`queued`／`running` 超過 `8 × AI_TIMEOUT_SECS + 60` 秒的在下次讀取時結束為 `error`。
 
+### 班級特性（#635）
+
+- **寫給模型的班級特性**（`class_start::for_prompt`）：每個「寫」學習單或課堂活動的呼叫（四步產生、Bloom／差異化層次、照版型、改這一區、用對話修改、課堂活動與「問 Manna」）的 `{{class_profile}}` 是老師寫的特性加上一段原則：特性是學生的起點，可以調整步驟、分組和語言支持，不可降低目標、思考或拿掉聽說讀寫，最後要開口分享，附三個例子。空白時是「（尚未填寫）」加「不要自行猜測」。課例 SOP 寫任務與鷹架的呼叫也一樣；建議學習目標的呼叫（目標草擬、課例 SOP 的目標）用較短的一段（`for_goals`：不因班級特性降低目標、減少思考或避開聽說讀寫）。判斷與檢核的呼叫不加；「Manna 已帶入的資訊」仍只列老師的原文。
+- **這個班的安排**（`worksheet_class_design`，鷹架 `SC-WS-CLASS`，Migration `0119_class_traits.sql`）：整份產生（四步、層次、照版型）而班級特性不是空白時，第一個工作開始時先呼叫一次（不另開工作、進度沒有新步驟，`max_tokens` 800），輸入班級特性、學習目標、學習單種類，輸出 `{ steps_zh ≤160, grouping_zh ≤120, share_zh ≤120, reason_zh ≤80 }`。檢查：四欄都是中文、`reason_zh` 只有一句、沒有「不要求發表」「無聲」「只用手勢」等拿掉口說的寫法、`share_zh` 有口頭分享；不合格修一次，仍不合格就整份不用，照常產生。前三欄接在這一輪之後每次呼叫的班級特性後面（「這次的安排：…」）。
+- 存在 `content.class_design`（沒有時不出現在 JSON）。重新產生單一區塊沿用存下的安排；社群改編與合併不帶走。
+- 教師版投影多 `design_reason`，預覽、DOCX、PDF 與編輯器教師版印「設計理由：…」；學生版沒有這個鍵。
+
 ### 單一區塊重新產生與復原
 
 - `regenerate`：活動區塊＝對那幾段重跑 `tasks`（只要這個區塊）再跑 `scaffolds`；暖身＝`warmup`＋`scaffolds`；Exit ticket＝`exit_ticket`。temperature 依這份學習單先前產生的次數遞增（閘道會快取相同的請求）。
@@ -998,6 +1005,7 @@ interface WsItemTier {
 interface WsSheet { /* …既有欄位… */
   version_code: string | null;   // 這個版本的中性代號 "A"／"B"／"C"（依學習單版本的順序）；只有一個版本時 null
   tiering_note?: string;          // 只有差異化學習單的教師版：分層說明
+  design_reason?: string;         // 只有教師版：依班級特性安排的理由（#635）
 }
 interface WsSheetItem { /* …既有欄位… */
   support?: { kind: WsSupportKind; heading: string; lines: string[]; word_bank: string[] };  // 這個版本的支持；字庫依字母排序
