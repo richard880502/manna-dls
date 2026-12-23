@@ -6,7 +6,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::objectives::TeacherObjectives;
 use crate::worksheet::{Bloom, Output};
-use crate::worksheet::{PictureAsk, Settings, SettingsPatch, WordExtra};
+use crate::worksheet::{PatternAsk, PictureAsk, Settings, SettingsPatch, WordExtra};
 
 /// A list that may also be sent as `null` (taken as empty).
 fn null_as_empty<'de, D, T>(d: D) -> Result<Vec<T>, D::Error>
@@ -70,6 +70,9 @@ pub struct SessionOptions {
         deserialize_with = "null_as_empty"
     )]
     pub word_extras: Vec<WordExtra>,
+    /// 句型學習單: the pattern and its rule.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pattern: Option<PatternAsk>,
 }
 
 impl SessionOptions {
@@ -88,6 +91,7 @@ impl SessionOptions {
             pictures: self.pictures.clone(),
             words: self.words.clone(),
             word_extras: self.word_extras.clone(),
+            pattern: self.pattern.clone(),
             ..Settings::default()
         }
         .normalised()?;
@@ -103,6 +107,7 @@ impl SessionOptions {
             pictures: s.pictures,
             words: s.words,
             word_extras: s.word_extras,
+            pattern: s.pattern,
         })
     }
 
@@ -124,6 +129,9 @@ impl SessionOptions {
     ) -> Option<SettingsPatch> {
         // The words belong to the 單字學習單 alone.
         let vocabulary = output == Some(Output::Vocabulary);
+        let pattern = (output == Some(Output::Pattern))
+            .then(|| self.pattern.clone().map(Some))
+            .flatten();
         let patch = SettingsPatch {
             output,
             bloom: (!self.bloom.is_empty()).then(|| self.bloom.clone()),
@@ -137,6 +145,7 @@ impl SessionOptions {
             words: (vocabulary && !self.words.is_empty()).then(|| self.words.clone()),
             word_extras: (vocabulary && !self.word_extras.is_empty())
                 .then(|| self.word_extras.clone()),
+            pattern,
             ..SettingsPatch::default()
         };
         (patch != SettingsPatch::default()).then_some(patch)

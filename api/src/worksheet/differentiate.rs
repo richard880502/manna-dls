@@ -515,13 +515,13 @@ pub fn with_versions(
     out.differentiated_from = Some(from);
     let mut k = 0;
     for b in &mut out.blocks {
-        // The steps of a 單字學習單 that every version prints the same.
-        let same = b.word_step.is_some_and(|s| s.same_in_all_versions());
+        // The fixed steps every version prints the same.
+        let same = b.same_in_all_versions();
         for item in &mut b.items {
             item.levels = Level::ALL.to_vec();
             if let Some(made) = made.get(item.id.as_str()).filter(|_| !same) {
                 add_versions(item, made, k);
-                if b.word_step.is_some() {
+                if b.word_step.is_some() || b.pattern_step.is_some() {
                     english_only_versions(item);
                 }
             }
@@ -566,11 +566,11 @@ pub fn with_versions(
         }
     }
     if !words.is_empty() && !listed(&out, words) {
-        if let Some(b) = out.blocks.iter_mut().find(|b: &&mut Block| {
-            b.enabled
-                && !b.items.is_empty()
-                && !b.word_step.is_some_and(|s| s.same_in_all_versions())
-        }) {
+        if let Some(b) = out
+            .blocks
+            .iter_mut()
+            .find(|b: &&mut Block| b.enabled && !b.items.is_empty() && !b.same_in_all_versions())
+        {
             let list = word_list(&b.id, words);
             b.scaffolds.push(list);
         }
@@ -578,7 +578,7 @@ pub fn with_versions(
     out
 }
 
-/// A 單字學習單 is all English: the Chinese glosses a 基礎版 adds come off again, and a
+/// The fixed-step sheets are all English: the Chinese glosses a 基礎版 adds come off again, and a
 /// wording with other Chinese is not used.
 fn english_only_versions(item: &mut Item) {
     let english = |text: &str| without_cjk_glosses(text).unwrap_or_default();

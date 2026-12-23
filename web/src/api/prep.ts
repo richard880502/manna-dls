@@ -16,6 +16,10 @@ import type {
   SavePlanPartRequest,
   SavePrepRatingRequest,
   UpdatePrepSessionRequest,
+  PatternRuleRequest,
+  PatternRuleResult,
+  PatternSuggestionRequest,
+  PatternSuggestionResult,
   WordSuggestionRequest,
   WordSuggestionResult,
 } from "./types";
@@ -30,6 +34,10 @@ export const prepApi = {
   draftObjectives: (body: ObjectiveDraftRequest) => post<ObjectiveDraftResult>("/objective-drafts", body),
   /** 單字學習單：請 Manna 從文章挑要教的字 */
   suggestWords: (body: WordSuggestionRequest) => post<WordSuggestionResult>("/word-suggestions", body),
+  /** 句型學習單：請 Manna 從文章挑句型 */
+  suggestPatterns: (body: PatternSuggestionRequest) => post<PatternSuggestionResult>("/pattern-suggestions", body),
+  /** 句型學習單：請 Manna 整理句型的規則 */
+  patternRule: (body: PatternRuleRequest) => post<PatternRuleResult>("/pattern-rule", body),
   /** 草擬目標進行中的步驟（用送出時的 progress_id） */
   objectiveDraftProgress: (key: string) =>
     get<ObjectiveDraftProgress>(`/objective-drafts/progress/${encodeURIComponent(key)}`),

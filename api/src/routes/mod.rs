@@ -25,6 +25,7 @@ mod me_tags;
 mod memory;
 mod notifications;
 pub mod objectives;
+pub mod pattern_suggestions;
 pub mod preferences;
 pub mod prep;
 pub mod remote;
@@ -631,6 +632,8 @@ pub fn api_router() -> Router<AppState> {
         .route("/ai-jobs/{id}", delete(ai_queue::cancel))
         // 單字學習單（#642）：從課文挑值得教的字
         .route("/word-suggestions", post(word_suggestions::suggest))
+        .route("/pattern-suggestions", post(pattern_suggestions::suggest))
+        .route("/pattern-rule", post(pattern_suggestions::rule))
         // 內容目標與語言目標的草擬（SIOP G2、G3）
         .route("/objective-drafts", post(objectives::draft))
         .route(

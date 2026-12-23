@@ -472,6 +472,89 @@ pub fn normalise_pictures(asks: &[PictureAsk]) -> Result<Vec<PictureAsk>, String
     Ok(out)
 }
 
+/// Longest pattern, textbook sentence and rule field of a 句型學習單 (#642), and most
+/// textbook sentences. The web side (`web/src/lib/pattern.ts`) has the same numbers.
+pub const PATTERN_CHARS: usize = 120;
+pub const PATTERN_EXAMPLE_CHARS: usize = 200;
+pub const PATTERN_RULE_CHARS: usize = 200;
+pub const MAX_PATTERN_EXAMPLES: usize = 8;
+pub const MSG_NEED_PATTERN: &str = "請先填這次要教的句型。";
+pub const MSG_NEED_RULE: &str = "請先確認句型的形式、意思和用法。";
+pub const MSG_PATTERN_LONG: &str = "句型最多 120 個字元。";
+pub const MSG_TOO_MANY_EXAMPLES: &str = "課本例句最多 8 句。";
+pub const MSG_EXAMPLE_LONG: &str = "每一句課本例句最多 200 個字元。";
+pub const MSG_RULE_LONG: &str = "每一欄最多 200 個字元。";
+
+/// 「學生怎麼學？」
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum PatternApproach {
+    /// 自己找規則: the rule prints last, on a page of its own.
+    #[default]
+    Discover,
+    /// 先看規則再練習
+    RuleFirst,
+}
+
+/// What a 句型學習單 teaches: the teacher's pattern, the textbook's sentences and the rule
+/// she confirmed. Fields may be empty while she types; generating needs them.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct PatternAsk {
+    pub pattern: String,
+    pub examples: Vec<String>,
+    pub form: String,
+    pub meaning: String,
+    pub function: String,
+    pub approach: PatternApproach,
+}
+
+impl PatternAsk {
+    /// Trimmed, empty example lines dropped, lengths and counts checked. Nothing is required.
+    pub fn normalised(&self) -> Result<PatternAsk, String> {
+        let line = |text: &str, max: usize, message: &str| {
+            let t = crate::text::collapse_ws(text);
+            if t.chars().count() > max {
+                Err(message.to_string())
+            } else {
+                Ok(t)
+            }
+        };
+        let mut examples = Vec::new();
+        for e in &self.examples {
+            let e = line(e, PATTERN_EXAMPLE_CHARS, MSG_EXAMPLE_LONG)?;
+            if !e.is_empty() {
+                examples.push(e);
+            }
+        }
+        if examples.len() > MAX_PATTERN_EXAMPLES {
+            return Err(MSG_TOO_MANY_EXAMPLES.to_string());
+        }
+        Ok(PatternAsk {
+            pattern: line(&self.pattern, PATTERN_CHARS, MSG_PATTERN_LONG)?,
+            examples,
+            form: line(&self.form, PATTERN_RULE_CHARS, MSG_RULE_LONG)?,
+            meaning: line(&self.meaning, PATTERN_RULE_CHARS, MSG_RULE_LONG)?,
+            function: line(&self.function, PATTERN_RULE_CHARS, MSG_RULE_LONG)?,
+            approach: self.approach,
+        })
+    }
+
+    /// Why a sheet cannot be generated from this.
+    pub fn missing(&self) -> Option<&'static str> {
+        if !self.pattern.chars().any(|c| c.is_ascii_alphabetic()) {
+            Some(MSG_NEED_PATTERN)
+        } else if [&self.form, &self.meaning, &self.function]
+            .iter()
+            .any(|f| f.trim().is_empty())
+        {
+            Some(MSG_NEED_RULE)
+        } else {
+            None
+        }
+    }
+}
+
 /// The teacher's selections in the four option blocks (all multi-select, all optional), the
 /// selected versions and the optional 預計完成時間; what to make (`output`) and, for the outputs
 /// made per Bloom level, the target levels and how many questions.
@@ -509,6 +592,9 @@ pub struct Settings {
     /// 單字學習單: 加選活動.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub word_extras: Vec<WordExtra>,
+    /// 句型學習單: the pattern and its rule.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pattern: Option<PatternAsk>,
 }
 
 /// A partial `Settings` (`POST /api/worksheets { settings }`, `PUT …/:id { settings }`): the
@@ -536,6 +622,8 @@ pub struct SettingsPatch {
     pub pictures: Option<Vec<PictureAsk>>,
     pub words: Option<Vec<String>>,
     pub word_extras: Option<Vec<WordExtra>>,
+    #[serde(deserialize_with = "crate::serde_support::double_option")]
+    pub pattern: Option<Option<PatternAsk>>,
 }
 
 impl SettingsPatch {
@@ -585,6 +673,9 @@ impl SettingsPatch {
         }
         if let Some(v) = &self.word_extras {
             s.word_extras = v.clone();
+        }
+        if let Some(v) = &self.pattern {
+            s.pattern = v.clone();
         }
         s
     }
@@ -661,6 +752,11 @@ impl Settings {
             pictures: normalise_pictures(&self.pictures)?,
             words: normalise_words(&self.words)?,
             word_extras: normalise_extras(&self.word_extras),
+            pattern: self
+                .pattern
+                .as_ref()
+                .map(PatternAsk::normalised)
+                .transpose()?,
         })
     }
 
@@ -676,6 +772,7 @@ impl Settings {
         self.pictures = other.pictures.clone();
         self.words = other.words.clone();
         self.word_extras = other.word_extras.clone();
+        self.pattern = other.pattern.clone();
         self
     }
 

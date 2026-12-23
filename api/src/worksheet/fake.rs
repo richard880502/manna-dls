@@ -121,6 +121,7 @@
 //! |--------------------------|---------------------------------------------------------------------|
 //! | `FAKE_TABLE_PLACEHOLDER` | every table has the headings 「Column 1」 and 「Column 2」 (the server repairs them from the prompt) |
 
+pub mod pattern_sheet;
 pub mod vocab;
 pub mod vocab_sheet;
 

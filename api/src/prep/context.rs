@@ -130,7 +130,8 @@ async fn turn_summary(db: &sqlx::PgPool, t: &TurnRow) -> AppResult<String> {
         | TurnKind::Assessment
         | TurnKind::Comprehension
         | TurnKind::Tiered
-        | TurnKind::Vocabulary => worksheet_summary(db, t.worksheet_id).await,
+        | TurnKind::Vocabulary
+        | TurnKind::Pattern => worksheet_summary(db, t.worksheet_id).await,
         TurnKind::Activity => {
             let steps: Vec<String> = r["steps"]
                 .as_array()

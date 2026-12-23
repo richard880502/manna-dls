@@ -208,6 +208,8 @@ pub enum Output {
     Tiered,
     /// 單字學習單 (#642): fixed steps that teach exactly the teacher's words.
     Vocabulary,
+    /// 句型學習單 (#642): fixed steps that teach one sentence pattern.
+    Pattern,
 }
 
 impl Output {
@@ -217,6 +219,7 @@ impl Output {
             Self::Comprehension => "comprehension",
             Self::Tiered => "tiered",
             Self::Vocabulary => "vocabulary",
+            Self::Pattern => "pattern",
         }
     }
 
@@ -226,6 +229,7 @@ impl Output {
             Self::Comprehension,
             Self::Tiered,
             Self::Vocabulary,
+            Self::Pattern,
         ]
         .into_iter()
         .find(|o| o.as_str() == s.trim())
@@ -237,6 +241,7 @@ impl Output {
             Self::Comprehension => "閱讀理解題",
             Self::Tiered => "差異化學習單",
             Self::Vocabulary => "單字學習單",
+            Self::Pattern => "句型學習單",
         }
     }
 
@@ -273,7 +278,7 @@ impl<'de> Deserialize<'de> for Output {
         let s = String::deserialize(d)?;
         Output::parse(&s).ok_or_else(|| {
             serde::de::Error::custom(format!(
-                "「{}」不是「要做什麼」的選項（worksheet、comprehension、tiered、vocabulary）。",
+                "「{}」不是「要做什麼」的選項（worksheet、comprehension、tiered、vocabulary、pattern）。",
                 clip_chars(&s, 40)
             ))
         })

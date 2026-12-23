@@ -20,6 +20,7 @@ use crate::prep::revision::{
 use crate::prep::{RawChange, CODE_CHARS};
 use crate::text::clip_chars;
 use crate::vocabulary::Lexicon;
+use crate::worksheet::checks::pattern_leak::{LeakRule, MSG_WOULD_TELL};
 use crate::worksheet::checks::{item_frame, item_hint};
 use crate::worksheet::images::{self, SlotState, WorksheetImages};
 use crate::worksheet::organizer::is_placeholder_label;
@@ -641,6 +642,15 @@ impl<'a> Work<'a> {
             return Err(ToolResult::fail(
                 "check_failed",
                 &[e],
+                Some(block.to_string()),
+            ));
+        }
+        // 自己找規則: Manna's change may not tell the students the rule first.
+        if LeakRule::of(&before).is_some_and(|rule| rule.adds_leak(&before, &self.content)) {
+            self.content = before;
+            return Err(ToolResult::fail(
+                "check_failed",
+                &[MSG_WOULD_TELL.to_string()],
                 Some(block.to_string()),
             ));
         }
@@ -1283,6 +1293,7 @@ impl<'a> Work<'a> {
                 Some(a.block_id),
             );
         }
+        let before = self.content.clone();
         let block = self.content.blocks.remove(from);
         let to = match after {
             Some(id) => match self.content.blocks.iter().position(|b| b.id == id) {
@@ -1298,7 +1309,9 @@ impl<'a> Work<'a> {
         if to == from {
             return ToolResult::ok("順序和現在一樣，沒有任何變動。", Some(a.block_id));
         }
-        self.refresh_labels();
+        if let Err(r) = self.validated(before, &a.block_id) {
+            return r;
+        }
         self.moved.push(a.block_id.clone());
         ToolResult::ok(
             format!(

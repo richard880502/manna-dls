@@ -51,6 +51,10 @@ fn reply(ctx: &Value, attempt: i32, has: &dyn Fn(&str) -> bool, invalid: bool) -
         Some("vocab_sheet_words") => crate::worksheet::fake::vocab_sheet::words(ctx, has),
         Some("vocab_sheet_extras") => crate::worksheet::fake::vocab_sheet::extras(ctx, has),
         Some("word_suggestions") => crate::worksheet::fake::vocab_sheet::suggestions(ctx),
+        // 句型學習單 (see `worksheet::fake::pattern_sheet`).
+        Some("pattern_sheet") => crate::worksheet::fake::pattern_sheet::sheet(ctx, has),
+        Some("pattern_suggestions") => crate::worksheet::fake::pattern_sheet::suggestions(ctx),
+        Some("pattern_rule") => crate::worksheet::fake::pattern_sheet::rule(ctx),
         // 逐區修改 (see `worksheet::fake`).
         Some("worksheet_block_revise") => crate::worksheet::fake::block_revise(ctx, attempt, has),
         // 備課對話 (see `prep::fake`).

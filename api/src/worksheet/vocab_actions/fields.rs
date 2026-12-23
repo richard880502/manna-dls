@@ -245,7 +245,7 @@ pub fn changeable_fields(content: &Content, level: Level) -> Vec<(FieldKey, Stri
 
 /// Where a text is, in the teacher's words: 「A 活動 · 第 4 題」.
 pub(super) fn label_of(sheet: &Sheet, content: &Content, key: &FieldKey) -> String {
-    let Some(sb) = sheet.blocks.iter().find(|b| b.id == key.block) else {
+    let Some(sb) = sheet.all_blocks().find(|b| b.id == key.block) else {
         return String::new();
     };
     let name = block_name(sb);

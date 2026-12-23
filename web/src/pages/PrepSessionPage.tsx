@@ -22,7 +22,7 @@ import {
   sameArticleDraft,
   type HomeRestore,
 } from "../lib/longMaterial";
-import { SAME_ARTICLE, isHomeTool, startLink, startToolOf } from "../lib/start";
+import { SAME_ARTICLE, SHEET_KINDS, isHomeTool, startLink, startToolOf } from "../lib/start";
 import type { SheetKind } from "../lib/create";
 import { useActiveClasses } from "../components/prep/ContextChips";
 import { FOLDED_COLUMNS, TEXT_FOLDED_COLUMNS, useSplitResize } from "../components/prep/useSplitResize";
@@ -235,9 +235,10 @@ function PrepSessionView({ id, openedSheet }: { id: number; openedSheet: SheetTo
     navigate("/", { state: { restore: draft } satisfies HomeRestore });
   }
 
-  /** 用同一篇做…: the other kind of worksheet, asked in the home page's chat window. */
-  const sheetOutput = sheetInfo?.output ?? (sheetTurn?.kind === "vocabulary" ? "vocabulary" : null);
-  const otherKind: SheetKind = sheetOutput === "vocabulary" ? "reading" : "vocabulary";
+  /** 用同一篇做…: the other kinds of worksheet, asked in the home page's chat window. */
+  const sheetOutput =
+    sheetInfo?.output ?? (sheetTurn?.kind === "vocabulary" || sheetTurn?.kind === "pattern" ? sheetTurn.kind : null);
+  const thisKind: SheetKind = sheetOutput === "vocabulary" || sheetOutput === "pattern" ? sheetOutput : "reading";
 
   function makeOther(kind: SheetKind) {
     if (!session?.material) return;
@@ -559,11 +560,12 @@ function PrepSessionView({ id, openedSheet }: { id: number; openedSheet: SheetTo
               >
                 {ACTIVITY_FROM_WORKSHEET}
               </button>
-              {session.material && (
-                <button type="button" className="prep-chip" disabled={chatLocked} onClick={() => makeOther(otherKind)}>
-                  {SAME_ARTICLE[otherKind]}
-                </button>
-              )}
+              {session.material &&
+                SHEET_KINDS.filter(({ kind }) => kind !== thisKind).map(({ kind }) => (
+                  <button key={kind} type="button" className="prep-chip" disabled={chatLocked} onClick={() => makeOther(kind)}>
+                    {SAME_ARTICLE[kind]}
+                  </button>
+                ))}
             </div>
           </div>
         )}

@@ -24,6 +24,7 @@ import {
   type BloomFilter,
 } from "../../lib/bloom";
 import { needsMaterial } from "../../lib/templates";
+import { isDiscover } from "../../lib/pattern";
 import { ErrorText } from "../common";
 import { BloomDistribution } from "./Bloom";
 import { SheetText } from "./SheetText";
@@ -208,7 +209,8 @@ export function ResultView({
           {code && <span className="ws-version">{studentVersionName(code)}</span>}
         </p>
 
-        {content.show_objectives && (
+        {/* 自己找規則: the teacher version only, whatever 顯示學習目標 says. */}
+        {(isDiscover(content, state.settings) ? audience === "teacher" : content.show_objectives) && (
           <section className="ws-block ws-objectives" aria-label="學習目標">
             <h3>Today I can …</h3>
             <ol>

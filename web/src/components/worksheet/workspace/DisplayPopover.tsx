@@ -1,3 +1,4 @@
+import { DISCOVER_OBJECTIVES_NOTE, isDiscover } from "../../../lib/pattern";
 import type { WorksheetController } from "../useWorksheet";
 import type { VocabFill } from "./useVocabFill";
 import { ToolbarPopover } from "./ToolbarPopover";
@@ -32,6 +33,9 @@ export function DisplayPopover({
         />
         <span>顯示學習目標</span>
       </label>
+      {isDiscover(content, ws.state?.settings) && (
+        <p className="quiet-note ws-display-note">{DISCOVER_OBJECTIVES_NOTE}</p>
+      )}
       <label className="check-row ws-vocab-at-end">
         <input
           type="checkbox"

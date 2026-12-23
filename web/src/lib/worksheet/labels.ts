@@ -115,6 +115,7 @@ export const STEP_LABEL: Record<WsJobStep, string> = {
   bloom_check: "檢查題目的 Bloom 層次",
   differentiate: "寫基礎版和進階版",
   words: "準備每個字的練習",
+  pattern: "設計句型活動",
 };
 
 export const SCAFFOLD_TYPE_LABEL: Record<WsScaffoldType, string> = {

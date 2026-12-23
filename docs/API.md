@@ -248,6 +248,13 @@
   - 產生
   - `POST /api/word-suggestions`
   - 詞族資料
+- 句型學習單
+  - 型別
+  - 步驟
+  - 自己找規則
+  - 產生
+  - `POST /api/pattern-suggestions`
+  - `POST /api/pattern-rule`
 - 圖像組織（Graphic organizers）
   - 八種類型與版面
   - 資料
@@ -345,6 +352,7 @@
     - `worksheet`（做學習單）
     - `comprehension`（閱讀理解題）、`tiered`（差異化學習單，原名分層練習）
     - `vocabulary`（單字學習單）
+    - `pattern`（句型學習單）
     - `assessment`（設計評量）
     - `activity`（規劃教學活動）
     - `kit`（教學套件）

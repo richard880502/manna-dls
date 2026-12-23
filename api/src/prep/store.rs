@@ -875,6 +875,7 @@ fn preview_text(row: &SummaryRow) -> Option<String> {
             | TurnKind::Comprehension
             | TurnKind::Tiered
             | TurnKind::Vocabulary
+            | TurnKind::Pattern
             | TurnKind::Kit,
         )
         | None => lines.extend(row.turn_request.clone()),
@@ -1346,7 +1347,8 @@ fn turn_progress(
         | TurnKind::Assessment
         | TurnKind::Comprehension
         | TurnKind::Tiered
-        | TurnKind::Vocabulary => {
+        | TurnKind::Vocabulary
+        | TurnKind::Pattern => {
             let mut list = Vec::new();
             if kind == TurnKind::Worksheet && r.template_id.is_some() {
                 list.push(sample_step(r, ocr));

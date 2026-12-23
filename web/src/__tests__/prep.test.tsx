@@ -1177,7 +1177,7 @@ describe("備課對話 (session page)", () => {
     expect(screen.getByText("接下來可以：")).toBeInTheDocument();
     const next = within(screen.getByRole("group", { name: "接下來可以" }));
     // 差異化學習單 is on the worksheet itself, not a chip here (#632).
-    expect(next.getAllByRole("button").map((b) => b.textContent)).toEqual(["依這份學習單做課堂活動", "用同一篇做單字學習單"]);
+    expect(next.getAllByRole("button").map((b) => b.textContent)).toEqual(["依這份學習單做課堂活動", "用同一篇做單字學習單", "用同一篇做句型學習單"]);
     await user.click(next.getByRole("button", { name: "依這份學習單做課堂活動" }));
     await waitFor(() => expect(api.callsTo("POST", `${S7}/turns`)).toHaveLength(2));
     expect(api.lastBody("POST", `${S7}/turns`)).toEqual({
@@ -1203,7 +1203,7 @@ describe("備課對話 (session page)", () => {
     const user = userEvent.setup();
     renderApp("/prep/7");
     const next = within(await screen.findByRole("group", { name: "接下來可以" }));
-    expect(next.getAllByRole("button").map((b) => b.textContent)).toEqual(["依這份學習單做課堂活動", "用同一篇做單字學習單"]);
+    expect(next.getAllByRole("button").map((b) => b.textContent)).toEqual(["依這份學習單做課堂活動", "用同一篇做單字學習單", "用同一篇做句型學習單"]);
     await user.click(next.getByRole("button", { name: "依這份學習單做課堂活動" }));
     await waitFor(() => expect(api.callsTo("POST", `${S7}/turns`)).toHaveLength(1));
     expect(api.lastBody("POST", `${S7}/turns`)).toEqual({

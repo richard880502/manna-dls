@@ -446,6 +446,107 @@ fn block_start(l: &Layout<'_>, b: &SheetBlock, heading_style: Style, teacher: bo
     }
 }
 
+/// One block: its heading and everything under it.
+fn pdf_block(l: &mut Layout<'_>, b: &SheetBlock, heading_style: Style, teacher: bool, body: Style) {
+    // Keep a heading with what follows it.
+    l.ensure(block_start(l, b, heading_style, teacher).clamp(80.0, PAGE_ROOM));
+    pdf_block_head(l, b, heading_style);
+    for img in &b.images {
+        l.picture(img, teacher);
+    }
+    if !b.steps_lead.is_empty() {
+        l.paragraph(&b.steps_lead, Style { after: 1.0, ..body });
+    }
+    for (i, s) in b.steps.iter().enumerate() {
+        l.paragraph(
+            &step_text(i, s),
+            Style {
+                color: MUTED,
+                size: 10.5,
+                indent: 8.0,
+                after: 1.0,
+                ..body
+            },
+        );
+    }
+    pdf_words(l, &b.vocabulary, teacher, body);
+    if !b.original_text.is_empty() {
+        l.paragraph(
+            ORIGINAL_TEXT,
+            Style {
+                weight: Weight::Bold,
+                before: 6.0,
+                after: 2.0,
+                ..body
+            },
+        );
+        for p in &b.original_text {
+            l.paragraph(
+                p,
+                Style {
+                    indent: 8.0,
+                    after: 3.0,
+                    ..body
+                },
+            );
+        }
+    }
+    for s in &b.supports {
+        let from = l.here();
+        pdf_support(l, s, body);
+        if let Some(kind) = s.added {
+            l.added_bar(from, MARGIN + 2.0, kind);
+        }
+    }
+    if let Some(n) = block_answer_lines(b) {
+        l.answer_lines(n, 0.0);
+    }
+    for it in &b.items {
+        pdf_item(l, it, teacher);
+    }
+    if !b.glosses.is_empty() {
+        l.ensure(40.0);
+        l.paragraph(
+            GLOSSARY,
+            Style {
+                weight: Weight::Bold,
+                before: 8.0,
+                after: 2.0,
+                ..body
+            },
+        );
+        for g in &b.glosses {
+            let from = l.here();
+            l.labelled(
+                &format!("{} ", g.word),
+                &g.text(),
+                Style {
+                    indent: 8.0,
+                    after: 1.0,
+                    ..body
+                },
+                Weight::Bold,
+            );
+            if g.added {
+                l.added_bar(from, MARGIN + 2.0, AddedKind::Gloss);
+            }
+        }
+    }
+    if let Some(n) = &b.teacher_notes {
+        l.labelled(
+            label::TEACHER_NOTES,
+            n,
+            Style {
+                color: GOLD,
+                size: 10.5,
+                before: 6.0,
+                ..body
+            },
+            Weight::Bold,
+        );
+    }
+}
+
 pub(crate) fn layout_sheet(l: &mut Layout<'_>, sheet: &Sheet) {
     let teacher = sheet.audience == Audience::Teacher;
     let body = Style::body();
@@ -529,103 +630,7 @@ pub(crate) fn layout_sheet(l: &mut Layout<'_>, sheet: &Sheet) {
         }
     }
     for b in &sheet.blocks {
-        // Keep a heading with what follows it.
-        l.ensure(block_start(l, b, heading_style, teacher).clamp(80.0, PAGE_ROOM));
-        pdf_block_head(l, b, heading_style);
-        for img in &b.images {
-            l.picture(img, teacher);
-        }
-        if !b.steps_lead.is_empty() {
-            l.paragraph(&b.steps_lead, Style { after: 1.0, ..body });
-        }
-        for (i, s) in b.steps.iter().enumerate() {
-            l.paragraph(
-                &step_text(i, s),
-                Style {
-                    color: MUTED,
-                    size: 10.5,
-                    indent: 8.0,
-                    after: 1.0,
-                    ..body
-                },
-            );
-        }
-        pdf_words(l, &b.vocabulary, teacher, body);
-        if !b.original_text.is_empty() {
-            l.paragraph(
-                ORIGINAL_TEXT,
-                Style {
-                    weight: Weight::Bold,
-                    before: 6.0,
-                    after: 2.0,
-                    ..body
-                },
-            );
-            for p in &b.original_text {
-                l.paragraph(
-                    p,
-                    Style {
-                        indent: 8.0,
-                        after: 3.0,
-                        ..body
-                    },
-                );
-            }
-        }
-        for s in &b.supports {
-            let from = l.here();
-            pdf_support(l, s, body);
-            if let Some(kind) = s.added {
-                l.added_bar(from, MARGIN + 2.0, kind);
-            }
-        }
-        if let Some(n) = block_answer_lines(b) {
-            l.answer_lines(n, 0.0);
-        }
-        for it in &b.items {
-            pdf_item(l, it, teacher);
-        }
-        if !b.glosses.is_empty() {
-            l.ensure(40.0);
-            l.paragraph(
-                GLOSSARY,
-                Style {
-                    weight: Weight::Bold,
-                    before: 8.0,
-                    after: 2.0,
-                    ..body
-                },
-            );
-            for g in &b.glosses {
-                let from = l.here();
-                l.labelled(
-                    &format!("{} ", g.word),
-                    &g.text(),
-                    Style {
-                        indent: 8.0,
-                        after: 1.0,
-                        ..body
-                    },
-                    Weight::Bold,
-                );
-                if g.added {
-                    l.added_bar(from, MARGIN + 2.0, AddedKind::Gloss);
-                }
-            }
-        }
-        if let Some(n) = &b.teacher_notes {
-            l.labelled(
-                label::TEACHER_NOTES,
-                n,
-                Style {
-                    color: GOLD,
-                    size: 10.5,
-                    before: 6.0,
-                    ..body
-                },
-                Weight::Bold,
-            );
-        }
+        pdf_block(l, b, heading_style, teacher, body);
     }
     pdf_words(l, &sheet.end_words, teacher, body);
     if let Some(t) = &sheet.end_text {
@@ -642,6 +647,11 @@ pub(crate) fn layout_sheet(l: &mut Layout<'_>, sheet: &Sheet) {
         for (i, p) in t.paragraphs.iter().enumerate() {
             l.paragraph(&format!("[{}] {}", i + 1, p), Style { after: 4.0, ..body });
         }
+    }
+    // 句型學習單: the rule comes after everything, on a page of its own.
+    if let Some(b) = &sheet.last_page {
+        l.page_break();
+        pdf_block(l, b, heading_style, teacher, body);
     }
 }
 

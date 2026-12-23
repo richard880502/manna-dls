@@ -103,6 +103,36 @@ describe("the prep preview prints the sheet as the exports do", () => {
     expect(block.compareDocumentPosition(end) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
+  it("does not write a block's letter twice", () => {
+    const base = sheet("student");
+    const first = base.blocks[0]!;
+    const view = (title: string) => {
+      const { unmount } = render(
+        <SheetPreview sheet={{ ...base, blocks: [{ ...first, label: "A", title }] }} pictures={NO_PICTURES} />,
+      );
+      const text = screen.getByRole("region", { name: /^區塊 A/ }).querySelector("h3")!.textContent;
+      unmount();
+      return text;
+    };
+    expect(view("Part A · Read the Sentences")).toBe("Part A · Read the Sentences");
+    expect(view("Read the Sentences")).toBe("A.Read the Sentences");
+  });
+
+  it("shows the rule of a 句型學習單 last and says it is a page of its own", () => {
+    const base = sheet("student");
+    const rule = { ...base.blocks[0]!, id: "ps-rule", label: "", title: "The Rule", items: [] };
+    render(
+      <SheetPreview
+        sheet={{ ...base, last_page: rule, end_words: [{ word: "umbrella", level: 2, definition: "雨傘" }] }}
+        pictures={NO_PICTURES}
+      />,
+    );
+    const last = screen.getByRole("region", { name: "區塊 The Rule" });
+    const words = screen.getByRole("region", { name: "字詞表（學習單最後）" });
+    expect(words.compareDocumentPosition(last) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByText("印出來時，下面自成一頁，放在最後")).toBeInTheDocument();
+  });
+
   it("prints Follow the steps below. above the numbered steps", () => {
     const base = sheet("student");
     const block = {

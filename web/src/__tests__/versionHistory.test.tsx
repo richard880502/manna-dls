@@ -236,6 +236,11 @@ describe("版本紀錄", () => {
     // Only the instructions differ: said as such, with no question numbers.
     const reworded: WsSheet = { ...base, blocks: [{ ...c, title: "Paragraph one" }, d] };
     expect(sheetChanges(older, reworded, 4)).toBe("和目前的第 4 版比：C 區的說明或步驟不同。");
+    // The rule's own last page (句型學習單) counts too.
+    const rule = { ...c, id: "ps-rule", label: "", title: "The Rule", items: [] };
+    const withRule: WsSheet = { ...older, last_page: rule };
+    const newRule: WsSheet = { ...older, last_page: { ...rule, instructions: "Read the rule twice." } };
+    expect(sheetChanges(withRule, newRule, 4)).toBe("和目前的第 4 版比：「The Rule」的說明或步驟不同。");
   });
 
   it("folds consecutive small automatic changes into one group", () => {

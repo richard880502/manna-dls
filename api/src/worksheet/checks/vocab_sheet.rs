@@ -4,11 +4,13 @@
 use serde::Deserialize;
 use serde_json::{json, Value};
 
+use super::sheet_text::{copied_from, english, flat, same_word, tidy};
+pub use super::sheet_text::{find_form, has_any_form};
 use super::Eval;
 use crate::ai::schema::{enum_of, nullable, obj, s_max, strings_max};
-use crate::text::{clean_markup, collapse_ws, contains_cjk};
-use crate::vocabulary::{self, inflection_candidates, Lexicon};
-use crate::word_family::{self, NOT_INFLECTED};
+use crate::text::contains_cjk;
+use crate::vocabulary::{self, Lexicon};
+use crate::word_family;
 use crate::worksheet::key_vocab::{listed_pos_of, resolve_pos};
 use crate::worksheet::words::POS_SET;
 use crate::worksheet::WordExtra;
@@ -21,85 +23,6 @@ pub const TOPIC_WORDS: usize = 15;
 pub const MEANING_ZH_CHARS: usize = 20;
 const CHOICE_WORDS: usize = 12;
 const SENTENCE_WORDS: usize = 40;
-
-// ---------------------------------------------------------------- finding a word in a text
-
-/// The words of `text` with their place (bytes), in lower case.
-fn tokens(text: &str) -> Vec<(usize, usize, String)> {
-    let inside = |c: char| c.is_alphabetic() || matches!(c, '\'' | '’' | '-');
-    let mut out = Vec::new();
-    let mut start = None;
-    for (i, c) in text
-        .char_indices()
-        .chain(std::iter::once((text.len(), ' ')))
-    {
-        match (inside(c), start) {
-            (true, None) => start = Some(i),
-            (false, Some(from)) => {
-                let raw = &text[from..i];
-                let word = raw.trim_matches(|c| matches!(c, '\'' | '’' | '-'));
-                if !word.is_empty() {
-                    let at = from + raw.find(word).unwrap_or(0);
-                    out.push((at, at + word.len(), word.to_lowercase().replace('’', "'")));
-                }
-                start = None;
-            }
-            _ => {}
-        }
-    }
-    out
-}
-
-/// Whether `token` of a text is `word` or one of its inflected forms (wasted, gave).
-fn same_word(token: &str, word: &str) -> bool {
-    let inflected = |a: &str, b: &str| {
-        !NOT_INFLECTED.contains(&a) && inflection_candidates(a, false).iter().any(|c| c == b)
-    };
-    token == word
-        || token.strip_suffix("'s") == Some(word)
-        || inflected(token, word)
-        // The teacher may give an inflected form (wasted) of the article's word.
-        || (word.len() >= 5 && inflected(word, token))
-}
-
-/// Where `word` (or a phrase) first stands in `text`, in any of its forms.
-pub fn find_form(text: &str, word: &str) -> Option<(usize, usize)> {
-    let parts: Vec<String> = word
-        .split_whitespace()
-        .map(|w| w.to_lowercase().replace('’', "'"))
-        .collect();
-    if parts.is_empty() {
-        return None;
-    }
-    tokens(text).windows(parts.len()).find_map(|w| {
-        w.iter()
-            .zip(&parts)
-            .all(|((_, _, t), p)| same_word(t, p))
-            .then(|| (w[0].0, w[w.len() - 1].1))
-    })
-}
-
-/// Whether any of `words` stands in `text` in any form.
-pub fn has_any_form<S: AsRef<str>>(text: &str, words: &[S]) -> bool {
-    words.iter().any(|w| find_form(text, w.as_ref()).is_some())
-}
-
-/// Lower case, single spaces, straight apostrophes: what 「copied, case and spacing aside」
-/// compares.
-fn flat(text: &str) -> String {
-    collapse_ws(&text.replace('’', "'")).to_lowercase()
-}
-
-/// Whether `piece` stands in `text` as whole words.
-fn copied_from(piece: &str, text: &str) -> bool {
-    let (piece, text) = (flat(piece), flat(text));
-    !piece.is_empty()
-        && text.match_indices(&piece).any(|(at, _)| {
-            let before = text[..at].chars().next_back();
-            let after = text[at + piece.len()..].chars().next();
-            !before.is_some_and(char::is_alphanumeric) && !after.is_some_and(char::is_alphanumeric)
-        })
-}
 
 // ---------------------------------------------------------------- word families (dictionary)
 
@@ -241,20 +164,6 @@ pub fn words_schema(words: &[String]) -> Value {
         "words",
         json!({ "type": "array", "items": entry, "minItems": words.len(), "maxItems": words.len() }),
     )])
-}
-
-fn tidy(text: &str) -> String {
-    collapse_ws(&clean_markup(text))
-}
-
-/// `text` when it is English of at most `words` words.
-fn english(text: &str, words: usize) -> Option<String> {
-    let t = tidy(text);
-    let fits = !t.is_empty()
-        && !contains_cjk(&t)
-        && t.chars().any(|c| c.is_ascii_alphabetic())
-        && t.split_whitespace().count() <= words;
-    fits.then_some(t)
 }
 
 /// A run of underscores as [`BLANK`]; `None` unless there is exactly one.

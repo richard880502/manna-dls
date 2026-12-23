@@ -740,7 +740,7 @@ prompt key：`worksheet_template_outline`、`worksheet_template_details`、`work
 
 ```ts
 type Bloom = "remember" | "understand" | "apply" | "analyze" | "evaluate" | "create";
-type WsOutput = "worksheet" | "comprehension" | "tiered" | "vocabulary";   // vocabulary 見「單字學習單」
+type WsOutput = "worksheet" | "comprehension" | "tiered" | "vocabulary" | "pattern";   // 後兩者見「單字學習單」「句型學習單」
 
 interface WorksheetSettings {
   /* …既有欄位… */
@@ -789,7 +789,7 @@ interface WsSheetBlock { /* …既有欄位… */
 - `question_count` 不在 3–30 →「題數需為 3 到 30 題；也可以不填。」
 - `bloom_counts` 有任一個不在 0–12，或合計不在 3–30 →「每個 Bloom 層次的題數需為 0 到 12 題，合計 3 到 30 題。」
 - `objective` 超過 300 字 →「學習目標最多 300 字。」；`request` 超過 2000 字 →「給 Manna 的要求最多 2000 字。」
-- `output` 不是三個值之一 →「「x」不是「要做什麼」的選項（worksheet、comprehension、tiered、vocabulary）。」
+- `output` 不是三個值之一 →「「x」不是「要做什麼」的選項（worksheet、comprehension、tiered、vocabulary、pattern）。」
 - **版型只用在完整學習單**：建立或儲存後，學習單有版型而 `output ≠ "worksheet"` →「版型只適用於完整學習單。」。要把有版型的學習單改成閱讀理解題，同一個請求送 `template_id: null`。
 
 ## 教師的要求與學習目標
@@ -1081,6 +1081,98 @@ interface WsJob { step: /* …既有… */ | "words"; }
 ## 詞族資料
 
 詞族只採詞典確認的字：**MorphyNet**（英語衍生詞資料），授權 **CC BY-SA 3.0**；隨程式附的檔案 `api/data/word_families.txt.gz` 依同一授權。有匯入大考中心字表時，只留字表裡的字。不教拉丁字根。
+
+---
+
+# 句型學習單
+
+老師指定一個英文句型並確認它的規則，Manna 做一份步驟固定、只教這個句型的學習單（#642）。`output = "pattern"`，Migration `0124_pattern_sheet.sql`。版型不適用。
+
+## 型別
+
+```ts
+interface WorksheetSettings {
+  /* …既有欄位… */
+  pattern?: WsPatternAsk;           // 沒有時 JSON 裡沒有這個欄位
+}
+interface WsPatternAsk {
+  pattern: string;                  // ≤ 120 字元
+  examples: string[];               // 課本例句，0–8 句，每句 ≤ 200
+  form: string;                     // 形式、意思、用法：英文，各 ≤ 200
+  meaning: string;
+  function: string;
+  approach: "discover" | "rule_first";   // 自己找規則（預設）／先看規則再練習
+}
+type WsPatternStep = "read" | "look" | "find" | "rule" | "check" | "practice" | "use" | "share";
+interface WsBlock { /* …既有欄位… */ pattern_step?: WsPatternStep; }   // 只有句型學習單的區塊有
+interface WsSheet { /* …既有欄位… */ last_page?: WsSheetBlock; }        // 自己找規則的規則頁
+interface WsJob { step: /* …既有… */ | "pattern"; }
+```
+
+儲存時只整理空白、丟掉空的例句、檢查長度和句數（400「句型最多 120 個字元。」「課本例句最多 8 句。」「每一句課本例句最多 200 個字元。」「每一欄最多 200 個字元。」），欄位可以是空的。產生或重新產生時才要求：沒有含英文字母的句型 → 400「請先填這次要教的句型。」；規則三欄有空的 → 400「請先確認句型的形式、意思和用法。」。
+
+## 步驟
+
+全部是 `kind = "activity"` 的區塊。學生版全是英文，只有 Manna 寫的例句後面有「（AI 編寫）」。
+
+| `pattern_step` | 內容 |
+|---|---|
+| `read` | 讀課文裡用到句型的句子（附段落），每句一題「在說什麼」；沒有找到時改用課本例句或 Manna 寫的，並在 `content.notices` 告訴老師 |
+| `look` | 編號例句 4–6 句（課本、課文、Manna 寫的，依此順序，出處由程式判定；課文的句子只收 Manna 指出、而且真的在課文裡、有固定字的，因為只有固定字不代表用了這個句型）和一句「Different:」對照句（只有自己找規則） |
+| `find` | 3–4 個引導問題，再用表格自己寫 Form／Meaning／When we use it（只有自己找規則） |
+| `check` | 2–3 題理解檢查 |
+| `practice` | 有引導的練習（選擇、完成句子、改寫） |
+| `use` | 一題和課文有關、一題和自己有關 |
+| `share` | 和同學口頭分享 |
+| `rule` | 老師確認的規則。自己找規則：標題「The Rule」、沒有字母，印在最後一頁；先看規則再練習：`read` 之後，附例句 |
+
+自己找規則的順序是 `read`、`look`、`find`、`check`、`practice`、`use`、`share`、`rule`；先看規則再練習是 `read`、`rule`、`check`、`practice`、`use`、`share`。學習目標由程式寫一條（`I can use "<form>" to <function>.`）。不寫暖身、Exit ticket、字詞表，不配圖，不呼叫評審。標題 `<教材標題>: Sentence Pattern`，檔名 `<教材標題> 句型學習單`，都不含句型。
+
+## 自己找規則
+
+以產生時的 `content.chosen.settings.pattern.approach` 為準，之後改設定不影響。
+
+- 規則區塊不在 `sheet.blocks` 裡，放在 `sheet.last_page`；預覽、DOCX、PDF 把它印在所有內容（含字詞表、「列印時附上課文」的課文）之後、換頁。老師在編輯器裡移動它不影響。
+- 學生版不印學習目標；教師版一定印。
+- 最後一頁之前，學生看到的文字不可以出現句型、形式、句型的文法名稱或 `S + V` 這類代號（例句除外）。產生、單區重新產生、差異化、和 Manna 對話改學習單、逐區修改都用同一個檢查（`worksheet::checks::pattern_leak`）。Manna 要做的改動會說出來時不套用：「這樣改會先告訴學生句型，和「自己找規則」的做法衝突。可以改在「The Rule」那一頁寫。」。老師自己打的字不擋。
+
+## 產生
+
+工作步驟 `pattern`（進度「準備句型的例句和練習」），一次呼叫 `pattern_sheet`（沒通過檢查時修正一次）。檢查在 `worksheet::checks::pattern_sheet`，組裝在 `worksheet::assemble::pattern_sheet`。呼叫失敗時仍做出學習單（課本的句子，句型有兩個以上固定字時加上課文裡有這些字的句子，固定的引導問題、規則、分享），`content.notices` 說缺什麼；缺的區塊可以按「重新產生」。
+
+**重新產生單一區塊**：`read`、`rule`、`share` 由程式重建（版本原因 `edit`，`action = "rebuild_pattern_step"`），其他重跑一次呼叫、只取那一區；沒有可用的內容就保留原本的。用的是 `content.chosen.settings.pattern`。`look` 重做後對照句換了，規則頁的對照句跟著換（老師改過的不動）。
+
+**差異化學習單**：只有 `practice`、`use` 做三版，其他步驟三版相同、不送給模型。
+
+## `POST /api/pattern-suggestions`
+
+「請 Manna 從文章挑」。請求欄位同 `POST /api/word-suggestions`（沒有教材 → 400「挑句型需要教材：請上傳檔案、從教材庫選，或貼上課文。」）。
+
+```ts
+{
+  status: "shown" | "error" | "timeout" | "disabled" | "blocked";
+  message: string | null;
+  patterns: { pattern: string; sentences: string[]; reason_zh: string }[];   // 2–3 個
+}
+```
+
+`sentences` 一定逐字出自課文：找不到的句子、沒有句子的句型都拿掉。一個都沒有時 `message`「這篇文章找不到適合教的句型，請自己填。」。prompt `pattern_suggestions`，用量紀錄 `patterns_suggested`，不含課文文字。
+
+## `POST /api/pattern-rule`
+
+請求：`material_id`／`material`／`paragraph_ids`／`class_id`、`pattern`、`examples`（課本例句）。
+
+```ts
+{
+  status: "shown" | "error" | "timeout" | "disabled" | "blocked";
+  message: string | null;
+  form: string; meaning: string; function: string;
+  article_sentences: string[];   // 逐字出自課文、含有句型的固定字
+  in_article: boolean;           // article_sentences 是否非空
+}
+```
+
+課文沒有這個句型時 `message` 是「這篇文章裡沒有這個句型，會改用你貼的課本例句。」，沒有貼例句時「這篇文章裡沒有這個句型，你也沒有貼課本例句，例句會由 AI 編寫。」。prompt `pattern_rule`，用量紀錄 `pattern_rule_asked`。
 
 ---
 

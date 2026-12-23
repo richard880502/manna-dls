@@ -541,7 +541,12 @@ fn pdf_embeds_pictures() {
 #[test]
 fn every_printed_field_with_chinese_needs_the_cjk_font() {
     type Edit = fn(&mut Sheet);
-    let edits: [(&str, Edit); 5] = [
+    let edits: [(&str, Edit); 6] = [
+        ("last page", |s| {
+            let mut b = s.blocks[0].clone();
+            b.title = "規則".into();
+            s.last_page = Some(b);
+        }),
         ("support box title", |s| {
             s.blocks[0].supports[0].heading = "句型".into()
         }),
@@ -824,4 +829,37 @@ fn the_reading_text_starts_on_a_page_of_its_own() {
             .all(|(_, _, _, t)| !t.contains("[1] Mrs. Lin")),
         "no reading text may be drawn when the sheet does not ask for one"
     );
+}
+
+// 句型學習單 (#642): the rule is on a page after everything else, the reading text included.
+#[test]
+fn the_rule_prints_on_a_last_page_of_its_own() {
+    use crate::worksheet::assemble::SheetText;
+
+    let mut s = sheet(Audience::Student);
+    let mut rule = s.blocks[0].clone();
+    rule.title = "The Rule".into();
+    rule.label = String::new();
+    rule.items.clear();
+    s.last_page = Some(rule);
+    s.end_text = Some(SheetText {
+        title: "The Umbrella Stand".into(),
+        paragraphs: vec!["Mrs. Lin opened a small stand.".into()],
+    });
+    let texts = pdf_texts(&s);
+    let page = |needle: &str| {
+        let found = texts.iter().filter(|(_, _, _, t)| t.contains(needle));
+        found.map(|(p, ..)| *p).max().unwrap()
+    };
+    assert!(page("[1] Mrs. Lin") > page("Question 30"));
+    assert!(page("The Rule") > page("[1] Mrs. Lin"));
+    assert_eq!(
+        page("The Rule"),
+        texts.iter().map(|(p, ..)| *p).max().unwrap()
+    );
+
+    let xml = document(docx(&s).unwrap());
+    let at = xml.find("The Rule<").unwrap();
+    let page_break = xml[..at].rfind("w:type=\"page\"").unwrap();
+    assert!(page_break > xml.find("[1] Mrs. Lin").unwrap());
 }

@@ -16,6 +16,7 @@ mod worksheet_differentiate;
 mod worksheet_history;
 mod worksheet_images;
 mod worksheet_organizers;
+mod worksheet_pattern;
 mod worksheet_pictures_add;
 mod worksheet_polish;
 mod worksheet_prep_chat;

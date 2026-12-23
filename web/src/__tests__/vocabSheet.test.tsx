@@ -76,7 +76,6 @@ describe("這次要做哪一種？", () => {
     expect(screen.getByText("第 2 題，共 3 題")).toBeInTheDocument();
     expect(kind.getByRole("button", { name: "閱讀學習單" })).toHaveAccessibleDescription("讀懂課文，邊讀邊做或讀完再做");
     expect(kind.getByRole("button", { name: "單字學習單" })).toHaveAccessibleDescription("教你選的字，從猜意思到自己造句");
-    expect(screen.queryByText("句型學習單")).not.toBeInTheDocument();
     await pick(user, "閱讀學習單");
     expect(await screen.findByRole("heading", { name: MODE })).toHaveFocus();
     expect(rowOf("種類")).toHaveTextContent("閱讀學習單");

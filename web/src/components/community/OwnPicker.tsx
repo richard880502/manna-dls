@@ -1,6 +1,7 @@
 import { api } from "../../api/client";
 import type { CommunityMine, CommunityPreviewBlock } from "../../api/types";
 import { useLoad } from "../../lib/useLoad";
+import { sheetBlocks } from "../../lib/worksheet";
 import { Dialog } from "../Dialog";
 import { ErrorText, Loading } from "../common";
 import { BlockPicker } from "./BlockPicker";
@@ -14,7 +15,7 @@ export function OwnPicker({ item, onClose }: { item: CommunityMine; onClose: () 
     () =>
       api
         .worksheetSheet(item.id, "student")
-        .then((sheet): CommunityPreviewBlock[] => sheet.blocks.map((b) => ({ id: b.id, label: b.label, title: b.title }))),
+        .then((sheet): CommunityPreviewBlock[] => sheetBlocks(sheet).map((b) => ({ id: b.id, label: b.label, title: b.title }))),
     item.id,
   );
 

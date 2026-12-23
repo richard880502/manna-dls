@@ -3,7 +3,7 @@ import type { AiContextItem } from "./ai";
 import type { JobStatus } from "./common";
 import type { SiopCheck } from "./siop";
 import type { LanguageCategory, ObjectiveKind } from "./sop";
-import type { Bloom, BloomCounts, WsPictureAsk, WsWordExtra } from "./worksheet";
+import type { Bloom, BloomCounts, WsPatternAsk, WsPictureAsk, WsWordExtra } from "./worksheet";
 import type { RunProgress } from "./worksheetRequests";
 import type { PictureOutcome } from "./worksheetRevisions";
 import type { WsTemplateStatus } from "./worksheetTemplates";
@@ -13,6 +13,7 @@ import type { WsTemplateStatus } from "./worksheetTemplates";
 /**
  * comprehension／tiered：output 為閱讀理解題／差異化學習單的學習單（像 worksheet）。
  * vocabulary：單字學習單（像 worksheet）。
+ * pattern：句型學習單（像 worksheet）。
  * kit：教學套件＝活動流程（result）＋差異化學習單（worksheet），兩者都好才 done。
  */
 export type PrepKind =
@@ -26,6 +27,7 @@ export type PrepKind =
   | "comprehension"
   | "tiered"
   | "vocabulary"
+  | "pattern"
   | "kit";
 
 export type PrepPhase = "引起動機" | "發展活動" | "統整與評量";
@@ -325,6 +327,8 @@ export interface PrepSessionOptions {
   /** 單字學習單要教的字與加選活動 */
   words?: string[];
   word_extras?: WsWordExtra[];
+  /** 句型學習單 */
+  pattern?: WsPatternAsk;
 }
 
 export interface PrepSession extends PrepSessionSummary {
@@ -390,6 +394,8 @@ export interface CreatePrepSessionRequest {
     /** 單字學習單（kind vocabulary） */
     words?: string[];
     word_extras?: WsWordExtra[];
+    /** 句型學習單（kind pattern） */
+    pattern?: WsPatternAsk;
   };
 }
 
@@ -505,4 +511,38 @@ export interface WordSuggestionResult {
   status: "shown" | "blocked" | "timeout" | "error" | "disabled";
   message: string | null;
   words: WordSuggestion[];
+}
+
+// ---- 句型學習單：挑句型、整理規則（#642）----
+
+/** POST /api/pattern-suggestions：欄位同 word-suggestions */
+export type PatternSuggestionRequest = WordSuggestionRequest;
+
+export interface PatternSuggestion {
+  pattern: string;
+  /** 文章裡用到這個句型的句子 */
+  sentences: string[];
+  reason_zh: string;
+}
+
+export interface PatternSuggestionResult {
+  status: WordSuggestionResult["status"];
+  message: string | null;
+  patterns: PatternSuggestion[];
+}
+
+/** POST /api/pattern-rule */
+export type PatternRuleRequest = Pick<ObjectiveDraftRequest, "material_id" | "material" | "paragraph_ids" | "class_id"> & {
+  pattern: string;
+  examples: string[];
+};
+
+export interface PatternRuleResult {
+  status: WordSuggestionResult["status"];
+  message: string | null;
+  form: string;
+  meaning: string;
+  function: string;
+  article_sentences: string[];
+  in_article: boolean;
 }

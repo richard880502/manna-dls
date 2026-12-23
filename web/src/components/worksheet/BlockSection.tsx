@@ -16,6 +16,7 @@ import { blockBloomLine, isBloom, matchesFilter, type BloomFilter } from "../../
 import { holdsBlock, type SheetSelection } from "../../lib/blockRevise";
 import { needsMaterial } from "../../lib/templates";
 import { SUPPLIED_NOTE } from "../../lib/prepDecisions";
+import { RULE_PAGE_NOTE, isDiscover } from "../../lib/pattern";
 import { SheetText } from "./SheetText";
 import { BlockReviseArea, ReviseForm, type BlockRevise } from "./BlockRevise";
 import { GlossaryBox } from "./Glossary";
@@ -212,6 +213,11 @@ export function BlockSection({
           </button>
         )}
       </h3>
+      {block.pattern_step === "rule" && ws.state && isDiscover(ws.state.content, ws.state.settings) && (
+        <p className="quiet-note" lang="zh-Hant" role="note">
+          {RULE_PAGE_NOTE}
+        </p>
+      )}
       <BlockSource ws={ws} blockId={block.id} />
       <BlockResources worksheetId={ws.state?.id ?? 0} blockId={block.id} />
       {teacher && bloomLine && (

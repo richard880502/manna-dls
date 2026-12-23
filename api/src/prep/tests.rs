@@ -1021,7 +1021,7 @@ fn labels_and_kit_errors() {
 
 #[test]
 fn turn_kinds_match_the_database_constraint() {
-    let migration = include_str!("../../migrations/0123_vocabulary_sheet.sql");
+    let migration = include_str!("../../migrations/0124_pattern_sheet.sql");
     let list = migration
         .split("CHECK (kind IN")
         .nth(1)
@@ -1149,6 +1149,13 @@ fn what_each_turn_kind_is() {
             true,
             true,
             Some(Output::Vocabulary),
+        ),
+        (
+            TurnKind::Pattern,
+            "句型學習單",
+            true,
+            true,
+            Some(Output::Pattern),
         ),
     ];
     assert_eq!(table.map(|row| row.0), TurnKind::ALL);
