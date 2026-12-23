@@ -397,7 +397,11 @@ describe("首頁的聊天視窗 (一次一個問題)", () => {
   };
 
   /** Answer 學生什麼時候做？ so the last card comes. */
+  const answerKind = async (user: ReturnType<typeof userEvent.setup>) => {
+    await user.click(options("這次要做哪一種？").getByRole("button", { name: "閱讀學習單" }));
+  };
   const answerWhen = async (user: ReturnType<typeof userEvent.setup>, answer = "邊讀邊做") => {
+    if (screen.queryByRole("group", { name: WHEN }) === null) await answerKind(user);
     await user.click(options(WHEN).getByRole("button", { name: answer }));
   };
 
@@ -485,6 +489,7 @@ describe("首頁的聊天視窗 (一次一個問題)", () => {
     expect(await screen.findByRole("region", { name: ARTICLE })).toBeInTheDocument();
     toolRow("Manna 幫我設計");
     await attachFromLibrary(user);
+    await answerKind(user);
     // 學生什麼時候做？ is a card of its own, and one of its two answers must be chosen.
     expect(screen.getByRole("button", { name: "邊讀邊做" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "讀完再做" })).toBeInTheDocument();
@@ -520,7 +525,7 @@ describe("首頁的聊天視窗 (一次一個問題)", () => {
     const { router } = renderApp("/start/worksheet");
     expect(await screen.findByRole("region", { name: ARTICLE })).toBeInTheDocument();
     await attachFromLibrary(user);
-    await user.click(options(WHEN).getByRole("button", { name: "讀完再做" }));
+    await answerWhen(user, "讀完再做");
     expect(settings().getByText("自動（8 題）")).toBeInTheDocument();
     // 改 reopens the card, and the other answer changes what 自動 means.
     await user.click(screen.getByRole("button", { name: "改學生什麼時候做" }));
@@ -838,6 +843,7 @@ describe("首頁的聊天視窗 (一次一個問題)", () => {
     expect(screen.queryByRole("textbox", { name: "題數" })).not.toBeInTheDocument();
 
     await attachFromLibrary(user);
+    await answerKind(user);
     expect(screen.getByRole("region", { name: WHEN })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "開始產生" })).not.toBeInTheDocument();
     await answerWhen(user);
@@ -1171,7 +1177,7 @@ describe("備課對話 (session page)", () => {
     expect(screen.getByText("接下來可以：")).toBeInTheDocument();
     const next = within(screen.getByRole("group", { name: "接下來可以" }));
     // 差異化學習單 is on the worksheet itself, not a chip here (#632).
-    expect(next.getAllByRole("button").map((b) => b.textContent)).toEqual(["依這份學習單做課堂活動"]);
+    expect(next.getAllByRole("button").map((b) => b.textContent)).toEqual(["依這份學習單做課堂活動", "用同一篇做單字學習單"]);
     await user.click(next.getByRole("button", { name: "依這份學習單做課堂活動" }));
     await waitFor(() => expect(api.callsTo("POST", `${S7}/turns`)).toHaveLength(2));
     expect(api.lastBody("POST", `${S7}/turns`)).toEqual({
@@ -1197,7 +1203,7 @@ describe("備課對話 (session page)", () => {
     const user = userEvent.setup();
     renderApp("/prep/7");
     const next = within(await screen.findByRole("group", { name: "接下來可以" }));
-    expect(next.getAllByRole("button").map((b) => b.textContent)).toEqual(["依這份學習單做課堂活動"]);
+    expect(next.getAllByRole("button").map((b) => b.textContent)).toEqual(["依這份學習單做課堂活動", "用同一篇做單字學習單"]);
     await user.click(next.getByRole("button", { name: "依這份學習單做課堂活動" }));
     await waitFor(() => expect(api.callsTo("POST", `${S7}/turns`)).toHaveLength(1));
     expect(api.lastBody("POST", `${S7}/turns`)).toEqual({

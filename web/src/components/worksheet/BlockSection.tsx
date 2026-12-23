@@ -186,7 +186,8 @@ export function BlockSection({
       />
 
       <h3 className="ws-block-head" tabIndex={-1}>
-        {label && <span className="ws-letter">{label}.</span>}
+        {/* 「Part A · …」 has the letter already: printed once, as in the export. */}
+        {label && !block.title.startsWith(`Part ${label} ·`) && <span className="ws-letter">{label}.</span>}
         <SheetText
           label={`區塊標題 ${name}`}
           polish={{ field: "block_title", block_id: block.id }}
@@ -321,6 +322,7 @@ export function BlockSection({
             key={row.item.id} row={row} blockId={block.id} level={level} levels={levels}
             locked={locked} editorLocked={editorLocked} showAnswers={showAnswers}
             differentiated={ws.state?.content.differentiated_from !== undefined}
+            sorting={block.word_step === "sorting"}
             supportMemory={supportMemory} edits={edits} promptPrintedAs={promptPrintedAs} setDraft={setDraft}
           />
         ))}

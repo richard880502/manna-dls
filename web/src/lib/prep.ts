@@ -47,6 +47,7 @@ export const KIND_LABEL: Record<PrepKind, string> = {
   chat: "和 Manna 對話",
   comprehension: "閱讀理解題",
   tiered: "差異化學習單",
+  vocabulary: "單字學習單",
   kit: "教學套件",
 };
 
@@ -63,9 +64,10 @@ export const SOURCE_SHEET_LABEL = "原本的學習單";
 export const ACTIVITY_FROM_WORKSHEET = "依這份學習單做課堂活動";
 
 /** Labels for the results of past prep turns. */
-export const NEXT_LABEL: Record<"comprehension" | "tiered" | "activity" | "kit" | "worksheet" | "assessment" | "resources", string> = {
+export const NEXT_LABEL: Record<"comprehension" | "tiered" | "vocabulary" | "activity" | "kit" | "worksheet" | "assessment" | "resources", string> = {
   comprehension: "閱讀理解題",
   tiered: "差異化學習單",
+  vocabulary: "單字學習單",
   activity: "課堂活動",
   kit: "教學套件",
   worksheet: "學習單",
@@ -87,7 +89,7 @@ export const sessionTitle = (s: { title: string }) => s.title.trim() || "未命�
 
 /** Turns that make a worksheet (a 教學套件 makes one beside its activity plan). */
 export const isWorksheetKind = (kind: PrepKind) =>
-  kind === "worksheet" || kind === "assessment" || kind === "comprehension" || kind === "tiered" || kind === "kit";
+  kind === "worksheet" || kind === "assessment" || kind === "comprehension" || kind === "tiered" || kind === "vocabulary" || kind === "kit";
 
 /** The session has a worksheet the bottom bar's words would revise (one it made, or the one it was opened for). */
 export const hasWorksheet = (session: PrepSession) =>

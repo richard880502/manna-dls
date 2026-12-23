@@ -58,12 +58,13 @@ pub const OUTPUT_CHARS: usize = 16000;
 
 /// The turn kinds whose output is checked: the /create tools (照我的學習單做 and 完整學習單 are
 /// `worksheet` turns).
-pub const CHECKED_KINDS: [TurnKind; 5] = [
+pub const CHECKED_KINDS: [TurnKind; 6] = [
     TurnKind::Worksheet,
     TurnKind::Comprehension,
     TurnKind::Tiered,
     TurnKind::Activity,
     TurnKind::Kit,
+    TurnKind::Vocabulary,
 ];
 
 pub fn is_checked(kind: TurnKind) -> bool {
@@ -768,6 +769,9 @@ fn output_label(kind: TurnKind, has_template: bool) -> &'static str {
         }
         TurnKind::Comprehension => "閱讀理解題學習單",
         TurnKind::Tiered => "分層學習單（同一篇文章的基礎版、一般版、進階版）",
+        TurnKind::Vocabulary => {
+            "單字學習單（教指定的單字：自評、猜意思、字形、搭配詞、造句、口頭分享）"
+        }
         TurnKind::Worksheet if has_template => "完整學習單（照教師自己的學習單樣式）",
         TurnKind::Worksheet
         | TurnKind::Assessment
@@ -1180,6 +1184,7 @@ async fn page_of(
         | TurnKind::Revise
         | TurnKind::Comprehension
         | TurnKind::Tiered
+        | TurnKind::Vocabulary
         | TurnKind::Chat => {
             if worksheet.is_none() {
                 return Ok(Err(MSG_WORKSHEET_GONE.to_string()));

@@ -19,9 +19,11 @@ import {
   draftFromSession,
   isLongMaterial,
   loadOrigin,
+  sameArticleDraft,
   type HomeRestore,
 } from "../lib/longMaterial";
-import { isHomeTool, startToolOf } from "../lib/start";
+import { SAME_ARTICLE, isHomeTool, startLink, startToolOf } from "../lib/start";
+import type { SheetKind } from "../lib/create";
 import { useActiveClasses } from "../components/prep/ContextChips";
 import { FOLDED_COLUMNS, TEXT_FOLDED_COLUMNS, useSplitResize } from "../components/prep/useSplitResize";
 import { CHAT_COLLAPSED_KEY } from "../lib/storage";
@@ -231,6 +233,17 @@ function PrepSessionView({ id, openedSheet }: { id: number; openedSheet: SheetTo
       ? restore
       : { ...restore, clicked: { tool: startToolOf(restore) } };
     navigate("/", { state: { restore: draft } satisfies HomeRestore });
+  }
+
+  /** 用同一篇做…: the other kind of worksheet, asked in the home page's chat window. */
+  const sheetOutput = sheetInfo?.output ?? (sheetTurn?.kind === "vocabulary" ? "vocabulary" : null);
+  const otherKind: SheetKind = sheetOutput === "vocabulary" ? "reading" : "vocabulary";
+
+  function makeOther(kind: SheetKind) {
+    if (!session?.material) return;
+    navigate(startLink("worksheet").to, {
+      state: { restore: sameArticleDraft(session, session.material, kind) } satisfies HomeRestore,
+    });
   }
 
   /** The material's text was edited: its paragraphs may be others now, so the selection is checked. */
@@ -546,6 +559,11 @@ function PrepSessionView({ id, openedSheet }: { id: number; openedSheet: SheetTo
               >
                 {ACTIVITY_FROM_WORKSHEET}
               </button>
+              {session.material && (
+                <button type="button" className="prep-chip" disabled={chatLocked} onClick={() => makeOther(otherKind)}>
+                  {SAME_ARTICLE[otherKind]}
+                </button>
+              )}
             </div>
           </div>
         )}

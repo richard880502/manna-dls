@@ -45,10 +45,12 @@ export const printedOption = (text: string, index: number) => `${optionLabel(ind
  */
 export function printedAnswer(format: string | null, answer: string, options: readonly string[]): string {
   if (format !== "選擇題") return answer;
-  const bare = (splitOptionLabel(answer)?.rest ?? answer).trim().toLowerCase();
+  // A choice of three words or more prints with a full stop its stored answer lacks.
+  const plain = (text: string) => text.trim().replace(/\.+$/, "").toLowerCase();
+  const bare = plain(splitOptionLabel(answer)?.rest ?? answer);
   for (const [i, o] of options.entries()) {
     const text = withoutOptionLabel(o, i).trim();
-    if (text !== "" && text.toLowerCase() === bare) return `${optionLabel(i)} ${text}`;
+    if (text !== "" && plain(text) === bare) return `${optionLabel(i)} ${text}`;
   }
   return answer;
 }

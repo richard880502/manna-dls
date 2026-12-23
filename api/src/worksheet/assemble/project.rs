@@ -15,7 +15,7 @@ use crate::worksheet::tiered;
 use crate::worksheet::AnswerFormat;
 use crate::worksheet::{
     uses_choices, Audience, Block, BlockKind, Bloom, Content, Item, Level, Origin, Scaffold,
-    ScaffoldType,
+    ScaffoldType, VocabLang,
 };
 
 /// Whether a projected block has anything to print besides its heading. A step that failed
@@ -333,7 +333,15 @@ pub fn project(title: &str, content: &Content, level: Level, audience: Audience)
                     word: v.word.trim().to_string(),
                     level: v.level,
                     pos: v.pos.trim().to_string(),
-                    definition: v.meaning(content.vocabulary_language).to_string(),
+                    // A 單字學習單 is all English: no Chinese stands in for a missing
+                    // English meaning.
+                    definition: if b.word_step.is_some()
+                        && content.vocabulary_language == VocabLang::En
+                    {
+                        v.definition.trim().to_string()
+                    } else {
+                        v.meaning(content.vocabulary_language).to_string()
+                    },
                     task_word: v.task_word,
                 })
                 .collect(),

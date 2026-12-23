@@ -537,6 +537,17 @@ impl Layout<'_> {
         self.y += 8.0;
     }
 
+    /// How tall an organizer that is never cut prints (a web, a Venn diagram), so its question
+    /// can stay with it; `None` for the ones a page break may divide.
+    pub(super) fn organizer_height(&self, o: &SheetOrganizer, indent: f32) -> Option<f32> {
+        if !matches!(o.kind.family(), Family::Web | Family::Venn) {
+            return None;
+        }
+        let mut scratch = Layout::new(self.fonts, self.bank);
+        scratch.organizer(o, indent);
+        (scratch.pages.len() == 1).then_some(scratch.y - MARGIN)
+    }
+
     /// Makes room for the next `h` points of an organizer (a new page if needed), drawing the
     /// title first while it has not been drawn.
     fn unit(&mut self, h: f32, title: &mut Vec<String>, x0: f32) {

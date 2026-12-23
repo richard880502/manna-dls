@@ -27,8 +27,9 @@ use crate::worksheet::store;
 use crate::worksheet::template::prefill_settings;
 use crate::worksheet::template::store as tpl_store;
 use crate::worksheet::{
-    auto_filename, auto_title, suggest_direct, Brief, Content, Level, Material, Objective, Origin,
-    Output, SeedExit, SeedTask, Settings, SettingsPatch, GEN_OBJECTIVES, MAX_TITLE_CHARS,
+    auto_filename, auto_title, suggest_direct, vocabulary_filename, vocabulary_title, Brief,
+    Content, Level, Material, Objective, Origin, Output, SeedExit, SeedTask, Settings,
+    SettingsPatch, GEN_OBJECTIVES, MAX_TITLE_CHARS,
 };
 use from_sop::suggest_from_sop;
 
@@ -303,16 +304,30 @@ impl<'a> WorksheetService<'a> {
         let mut brief = brief;
         brief.warmup.extend(overrides.warmup);
         brief.validate().map_err(AppError::bad_request)?;
-        let mut title = auto_title(&material);
+        let vocabulary = settings.output == Output::Vocabulary;
+        let mut title = if vocabulary {
+            vocabulary_title(&material)
+        } else {
+            auto_title(&material)
+        };
         if material.title.trim().is_empty() {
             if let Some(t) = &lesson_title {
-                title = format!("{}: Worksheet", t.trim());
+                let kind = if vocabulary {
+                    "Vocabulary"
+                } else {
+                    "Worksheet"
+                };
+                title = format!("{}: {kind}", t.trim());
             }
         }
         if let Some(t) = overrides.title {
             title = crate::text::clip_chars(t.trim(), MAX_TITLE_CHARS - 1);
         }
-        let filename = auto_filename(&material, lesson_title.as_deref());
+        let filename = if vocabulary {
+            vocabulary_filename(&material)
+        } else {
+            auto_filename(&material, lesson_title.as_deref())
+        };
         let content = Content {
             objectives,
             levels: vec![Level::Standard],

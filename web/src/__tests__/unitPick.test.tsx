@@ -46,6 +46,7 @@ async function toLastCard(user: ReturnType<typeof userEvent.setup>) {
   const dialog = within(await screen.findByRole("dialog"));
   await user.type(dialog.getByRole("textbox", { name: /內容|文字|課文/ }), "Bees help plants grow.");
   await user.click(dialog.getByRole("button", { name: /^(加入|附上|用這段|確定)/ }));
+  await user.click(await screen.findByRole("button", { name: "閱讀學習單" }));
   await user.click(await screen.findByRole("button", { name: "邊讀邊做" }));
 }
 

@@ -18,6 +18,7 @@ mod terms;
 #[cfg(test)]
 mod tests;
 mod text_units;
+pub mod vocab_sheet;
 
 pub use blocks::{activity_block, exit_block, lift_frames, placeholder, target_of, warmup_block};
 pub(crate) use labels::letter;

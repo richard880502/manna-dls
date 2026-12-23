@@ -113,6 +113,13 @@ describe("the table editor", () => {
     expect(screen.getByText(/有欄名還是空白/)).toBeInTheDocument();
   });
 
+  it("a 分類 table of a 單字學習單 needs no row labels", () => {
+    render(
+      <WritingArea item={tableItem("Put these words into the groups: waste, protect.")} no={1} lines={0} disabled={false} sorting onChange={() => {}} />,
+    );
+    expect(screen.queryByText(/還沒有列標籤/)).not.toBeInTheDocument();
+  });
+
   it("adds row labels, edits them, keeps them while rows change, and takes them away", async () => {
     const user = userEvent.setup();
     const saved: WsItem[] = [];

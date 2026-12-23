@@ -1,5 +1,6 @@
 import { useState, type Dispatch, type ReactNode, type RefObject, type SetStateAction } from "react";
-import type { SchoolClass, Unit, WsOutput, WsPictureAsk } from "../../api/types";
+import type { SchoolClass, Unit, WsOutput, WsPictureAsk, WsWordExtra } from "../../api/types";
+import { ExtraChecks } from "../worksheet/WordFields";
 import { MANNA_DECIDES, MANNA_DECIDES_HINT } from "../../lib/pictureAsks";
 import { PictureAsks } from "../worksheet/PictureAsks";
 import { ErrorText } from "../common";
@@ -88,6 +89,10 @@ export interface StartSettingsProps {
   picturesDraft: WsPictureAsk[];
   setPicturesDraft: (pictures: WsPictureAsk[]) => void;
   setPictures: (pictures: WsPictureAsk[]) => void;
+  /** 加選活動 of a 單字學習單: the card's ticks, kept apart until 好了. */
+  extrasDraft: WsWordExtra[];
+  setExtrasDraft: (extras: WsWordExtra[]) => void;
+  setWordExtras: (extras: WsWordExtra[]) => void;
   units: Unit[] | null;
   setUnitPick: (unitId: number | null) => void;
 }
@@ -188,6 +193,9 @@ export function StartSettings({
   picturesDraft,
   setPicturesDraft,
   setPictures,
+  extrasDraft,
+  setExtrasDraft,
+  setWordExtras,
   units,
   setUnitPick,
 }: StartSettingsProps) {
@@ -406,6 +414,28 @@ export function StartSettings({
     );
   }
 
+  function extrasCard() {
+    return (
+      <StartCard step={STEP_CONFIRM} title={SETTING_Q.extras} headingRef={headingRef}>
+        <ExtraChecks value={extrasDraft} disabled={busy} onChange={setExtrasDraft} />
+        <div className="start-go">
+          <button
+            type="button"
+            className="primary-button"
+            disabled={busy}
+            onClick={() => {
+              setWordExtras(extrasDraft);
+              settled();
+            }}
+          >
+            {FORMATS_DONE}
+          </button>
+        </div>
+        {settingQuiet}
+      </StartCard>
+    );
+  }
+
   function unitCard() {
     return (
       <StartCard step={STEP_CONFIRM} title={SETTING_Q.unit} headingRef={headingRef}>
@@ -456,6 +486,8 @@ export function StartSettings({
     formatsCard()
   ) : setting === "pictures" ? (
     picturesCard()
+  ) : setting === "extras" ? (
+    extrasCard()
   ) : (
     unitCard()
   );

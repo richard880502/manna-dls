@@ -1,6 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { createPortal } from "react-dom";
-import type { WorksheetState } from "../../api/types";
+import type { WorksheetState, WsOutput } from "../../api/types";
+import { outputOf } from "../../lib/bloom";
 import { useCommunityResourcesEnabled } from "../../context/AppContext";
 import type { SheetFlush } from "../../lib/prep";
 import { sheetBlockNames } from "../../lib/worksheet";
@@ -24,6 +25,8 @@ export type { SheetFlush } from "../../lib/prep";
 /** What the page needs to know of the worksheet in the pane: its lesson (for the path) and whether Manna is making it. */
 export interface SheetInfo {
   lesson: WorksheetState["lesson"];
+  /** What kind of worksheet it is. */
+  output: WsOutput;
   running: boolean;
   /** It has content: the conversation can change it. */
   generated: boolean;
@@ -160,13 +163,14 @@ export function PrepSheetPane({
   const lesson = ws.state?.lesson ?? null;
   const running = ws.state?.running ?? false;
   const generated = ws.state?.generated ?? true;
-  const infoKey = JSON.stringify([lesson, running, generated]);
+  const output = outputOf(ws.state?.settings);
+  const infoKey = JSON.stringify([lesson, running, generated, output]);
   const onInfoRef = useRef(onInfo);
   useLayoutEffect(() => {
     onInfoRef.current = onInfo;
   });
   useEffect(() => {
-    onInfoRef.current?.({ lesson, running, generated });
+    onInfoRef.current?.({ lesson, running, generated, output });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `infoKey` stands for all of them
   }, [infoKey]);
   useEffect(() => () => onInfoRef.current?.(null), []);

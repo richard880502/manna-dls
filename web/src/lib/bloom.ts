@@ -38,6 +38,7 @@ export const OUTPUT_LABEL: Record<WsOutput, string> = {
   worksheet: "學習單",
   comprehension: "閱讀理解題",
   tiered: "差異化學習單",
+  vocabulary: "單字學習單",
 };
 
 export const isOutput = (output: string): output is WsOutput => Object.hasOwn(OUTPUT_LABEL, output);

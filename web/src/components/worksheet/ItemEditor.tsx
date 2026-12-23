@@ -23,7 +23,7 @@ import { VersionHelp } from "./VersionHelp";
 
 export function ItemEditor({
   row: { item, no, lines }, blockId, level, levels, locked, editorLocked, showAnswers,
-  differentiated, supportMemory, edits: { patch, patchItem, patchTier }, promptPrintedAs, setDraft,
+  differentiated, sorting, supportMemory, edits: { patch, patchItem, patchTier }, promptPrintedAs, setDraft,
 }: {
   row: SheetItem;
   blockId: string;
@@ -34,6 +34,8 @@ export function ItemEditor({
   showAnswers: boolean;
   /** The 差異化學習單 button made this sheet's versions: a question without a part prints as 一般版. */
   differentiated: boolean;
+  /** 分類 of a 單字學習單: its table has groups as columns and needs no row labels. */
+  sorting: boolean;
   supportMemory: SupportMemory;
   edits: BlockPatch;
   promptPrintedAs: (text: string) => string | null;
@@ -136,7 +138,7 @@ export function ItemEditor({
           onChange={(org) => changeItem((it) => ({ ...it, organizer: org }))}
         />
       ) : (
-        <WritingArea item={item} no={no} lines={lines} disabled={locked} onChange={changeItem} />
+        <WritingArea item={item} no={no} lines={lines} disabled={locked} sorting={sorting} onChange={changeItem} />
       )}
       {showAnswers && (
         <div className="ws-answer" lang="zh-Hant">

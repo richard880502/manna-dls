@@ -37,7 +37,9 @@ pub mod revise;
 mod run;
 mod steps;
 pub mod template;
+pub mod vocab_sheet;
 
+pub(crate) use candidates::whole_sentences;
 pub use candidates::{candidate_line, key_word_candidates};
 pub use jobs::{is_running, jobs, progress, run_steps, running, runs_steps, Job, JobStep, RunRef};
 pub use run::RunInput;
@@ -163,11 +165,16 @@ enum Pipeline {
     Template(Box<template::TemplateUse>),
     /// 「差異化學習單」 on a finished worksheet ([`differentiate`]).
     Versions,
+    /// 單字學習單 ([`vocab_sheet`]).
+    Words,
 }
 
 impl Pipeline {
     async fn for_generation(db: &PgPool, worksheet: &Worksheet) -> AppResult<Self> {
-        if worksheet.settings.output == Output::Tiered {
+        if worksheet.settings.output == Output::Vocabulary {
+            vocab_sheet::check_words(&worksheet.settings.words)?;
+            Ok(Self::Words)
+        } else if worksheet.settings.output == Output::Tiered {
             Ok(Self::LevelsAndVersions)
         } else if worksheet.settings.output.by_bloom() {
             Ok(Self::Levels)
@@ -190,6 +197,7 @@ impl Pipeline {
             Self::LevelsAndVersions => &[JobStep::Bloom, JobStep::BloomCheck, JobStep::Versions],
             Self::Template(_) => &[JobStep::Template],
             Self::Versions => &[JobStep::Versions],
+            Self::Words => &[JobStep::Words],
         }
     }
 
@@ -199,7 +207,9 @@ impl Pipeline {
         worksheet: &Worksheet,
         ids: &HashMap<JobStep, i64>,
     ) -> AppResult<Self> {
-        if ids.contains_key(&JobStep::Template) {
+        if ids.contains_key(&JobStep::Words) {
+            Ok(Self::Words)
+        } else if ids.contains_key(&JobStep::Template) {
             let tpl = template::for_generation(db, worksheet)
                 .await?
                 .ok_or_else(|| AppError::bad_request("這份學習單用的版型已經不能用了。"))?;
@@ -225,15 +235,28 @@ impl Pipeline {
         ids: HashMap<JobStep, i64>,
         how: Start,
     ) {
+        // On the heap: a caller that waits for the run (a prep turn, a lesson kit) would otherwise
+        // carry the largest pipeline inside its own future and run out of stack in a debug build.
         match self {
-            Self::Classic => classic::begin_generation(state, input, run_no, ids, how).await,
+            Self::Classic => {
+                Box::pin(classic::begin_generation(state, input, run_no, ids, how)).await
+            }
             Self::Levels | Self::LevelsAndVersions => {
-                levels::begin_generation(state, input, run_no, ids, how).await
+                Box::pin(levels::begin_generation(state, input, run_no, ids, how)).await
             }
             Self::Template(tpl) => {
-                template::begin_generation(state, input, *tpl, run_no, ids, how).await
+                Box::pin(template::begin_generation(
+                    state, input, *tpl, run_no, ids, how,
+                ))
+                .await
             }
-            Self::Versions => differentiate::begin(state, input, run_no, ids, how).await,
+            Self::Versions => Box::pin(differentiate::begin(state, input, run_no, ids, how)).await,
+            Self::Words => {
+                Box::pin(vocab_sheet::begin_generation(
+                    state, input, run_no, ids, how,
+                ))
+                .await
+            }
         }
     }
 }
@@ -242,6 +265,7 @@ enum BlockPipeline {
     Classic,
     Level(super::Bloom),
     Template(Box<template::TemplateUse>, usize),
+    Words,
 }
 
 impl BlockPipeline {
@@ -250,12 +274,18 @@ impl BlockPipeline {
             Self::Classic => classic::block_steps(block),
             Self::Level(_) => &[JobStep::Bloom, JobStep::BloomCheck],
             Self::Template(..) => &[JobStep::Template],
+            Self::Words => &[JobStep::Words],
         }
     }
 
     // Regeneration follows the current block, with template sections taking priority.
     async fn for_block(db: &PgPool, input: &RunInput, block: &Block) -> AppResult<Self> {
-        if let Some((tpl, section)) = template::for_block(db, &input.worksheet, block).await? {
+        if block.word_step.is_some() {
+            vocab_sheet::check_words(vocab_sheet::sheet_words(input))?;
+            Ok(Self::Words)
+        } else if let Some((tpl, section)) =
+            template::for_block(db, &input.worksheet, block).await?
+        {
             Ok(Self::Template(Box::new(tpl), section))
         } else if let Some(level) = levels::level_of_block(input, block) {
             Ok(Self::Level(level))
@@ -274,12 +304,26 @@ impl BlockPipeline {
         how: Start,
     ) {
         match self {
-            Self::Classic => classic::begin_block(state, input, block, run_no, ids, how).await,
+            Self::Classic => {
+                Box::pin(classic::begin_block(state, input, block, run_no, ids, how)).await
+            }
             Self::Level(level) => {
-                levels::begin_block(state, input, block, level, run_no, ids, how).await
+                Box::pin(levels::begin_block(
+                    state, input, block, level, run_no, ids, how,
+                ))
+                .await
             }
             Self::Template(tpl, section) => {
-                template::begin_block(state, input, block, *tpl, section, run_no, ids, how).await
+                Box::pin(template::begin_block(
+                    state, input, block, *tpl, section, run_no, ids, how,
+                ))
+                .await
+            }
+            Self::Words => {
+                Box::pin(vocab_sheet::begin_block(
+                    state, input, block, run_no, ids, how,
+                ))
+                .await
             }
         }
     }

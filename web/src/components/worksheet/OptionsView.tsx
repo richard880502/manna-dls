@@ -36,6 +36,8 @@ import { asksFor, picturesHint } from "../../lib/pictureAsks";
 import { scrollToEl } from "../../lib/scroll";
 import { TemplateOption } from "./TemplateOption";
 import type { WorksheetController } from "./useWorksheet";
+import { ExtraChecks, WordsBox } from "./WordFields";
+import { EXTRAS_LABEL, WORDS_LABEL, WORDS_REQUIRED, parseWords } from "../../lib/vocab";
 import { MetaList } from "../MetaList";
 
 type ListField = "student_tasks" | "answer_formats" | "generation";
@@ -45,12 +47,14 @@ const OUTPUT_HINT: Record<WsOutput, string> = {
   worksheet: "完整學習單，可以照你的版型",
   comprehension: "依 Bloom 六個層次出題，附答案與文本依據",
   tiered: "同一篇文章做成基礎／一般／進階三個版本。三個版本目標相同，差在題目用字、怎麼開始和怎麼分享。",
+  vocabulary: "教你選的字：自評、猜意思、字形、搭配詞、造句到口頭分享",
 };
 
 const GENERATE_LABEL: Record<WsOutput, string> = {
   worksheet: "產生學習單",
   comprehension: "產生閱讀理解題",
   tiered: "產生差異化學習單",
+  vocabulary: "產生單字學習單",
 };
 
 const SHOW_OBJECTIVES = "顯示學習目標";
@@ -93,6 +97,10 @@ export function OptionsView({
   // 自訂 stays 自訂 even while its counts happen to equal a preset's.
   const [presetChoice, setPresetChoice] = useState<BloomPresetId | null>(null);
   const state = ws.state;
+  // 要教的字 as typed (null: as the settings have them). Only a list the server takes is saved.
+  const [typedWords, setTypedWords] = useState<{ text: string; saved: string } | null>(null);
+  /** 產生 was pressed without a word. */
+  const [wordsMissing, setWordsMissing] = useState(false);
   const topRef = useRef<HTMLDivElement>(null);
   const running0 = state?.running ?? false;
   // When a run starts, bring the top of the column into view only if it is scrolled out of sight.
@@ -108,6 +116,13 @@ export function OptionsView({
   const fromLesson = state.lesson !== null;
   const output = outputOf(settings);
   const fullWorksheet = output === "worksheet";
+  const vocabulary = output === "vocabulary";
+  const savedWords = settings.words ?? [];
+  const savedKey = savedWords.join("\n");
+  // Words changed from elsewhere (an earlier version, another tab) replace what was typed here.
+  const wordsText = typedWords && typedWords.saved === savedKey ? typedWords.text : savedKey;
+  const parsedWords = parseWords(wordsText);
+  const wordsError = parsedWords.error ?? (wordsMissing && parsedWords.words.length === 0 ? WORDS_REQUIRED : null);
   const derived = planFromSettings(settings);
   const plan: BloomPlan = { ...derived, preset: presetChoice ?? derived.preset };
   const countsSet = countsTotal(fullCounts(settings.bloom_counts)) > 0;
@@ -199,10 +214,21 @@ export function OptionsView({
     </p>
   ) : null;
 
+  const setWords = (text: string) => {
+    const next = parseWords(text);
+    setWordsMissing(false);
+    setTypedWords({ text, saved: next.error ? savedKey : next.words.join("\n") });
+    if (!next.error && next.words.join("\n") !== savedKey) ws.setSettings((s) => ({ ...s, words: next.words }));
+  };
+
   async function generate() {
     if (blockedReason !== null) return;
+    if (vocabulary && (parsedWords.error || parsedWords.words.length === 0)) {
+      setWordsMissing(true);
+      return;
+    }
     // What the picker shows is what is asked for: the default preset is written before it is sent.
-    if (!fullWorksheet && !countsSet) ws.setSettings((s) => ({ ...s, ...settingsFromPlan(plan) }));
+    if (!fullWorksheet && !vocabulary && !countsSet) ws.setSettings((s) => ({ ...s, ...settingsFromPlan(plan) }));
     const ok = await ws.generate();
     if (ok) onGenerated();
   }
@@ -228,25 +254,44 @@ export function OptionsView({
         </div>
       </section>
 
-      <section className="ws-opt" aria-labelledby={`${ids}-goal`}>
-        <h2 id={`${ids}-goal`}>學習目標</h2>
-        <WorksheetPolish worksheetId={state.id} ws={ws}>
-          <ObjectiveFields
-            content={settings.content_objective ?? ""}
-            language={settings.language_objective ?? ""}
-            disabled={locked}
-            hint={OPTIONS_OBJECTIVES_HINT}
-            contentAction={<TextPolishButton target={{ field: "objective_setting", kind: "content" }}
-              label="內容目標" value={settings.content_objective ?? ""} disabled={locked} />}
-            languageAction={<TextPolishButton target={{ field: "objective_setting", kind: "language" }}
-              label="語言目標" value={settings.language_objective ?? ""} disabled={locked} />}
-            onContent={(value) => setObjective("content_objective", value)}
-            onLanguage={(value) => setObjective("language_objective", value)}
-          />
-        </WorksheetPolish>
-      </section>
+      {vocabulary ? (
+        <>
+          <section className="ws-opt" aria-labelledby={`${ids}-words`}>
+            <h2 id={`${ids}-words`}>{WORDS_LABEL}</h2>
+            <div>
+              <WordsBox value={wordsText} error={wordsError} disabled={locked} onChange={setWords} />
+            </div>
+          </section>
+          <section className="ws-opt" aria-labelledby={`${ids}-extras`}>
+            <h2 id={`${ids}-extras`}>{EXTRAS_LABEL}</h2>
+            <ExtraChecks
+              value={settings.word_extras ?? []}
+              disabled={locked}
+              onChange={(word_extras) => ws.setSettings((s) => ({ ...s, word_extras }))}
+            />
+          </section>
+        </>
+      ) : (
+        <section className="ws-opt" aria-labelledby={`${ids}-goal`}>
+          <h2 id={`${ids}-goal`}>學習目標</h2>
+          <WorksheetPolish worksheetId={state.id} ws={ws}>
+            <ObjectiveFields
+              content={settings.content_objective ?? ""}
+              language={settings.language_objective ?? ""}
+              disabled={locked}
+              hint={OPTIONS_OBJECTIVES_HINT}
+              contentAction={<TextPolishButton target={{ field: "objective_setting", kind: "content" }}
+                label="內容目標" value={settings.content_objective ?? ""} disabled={locked} />}
+              languageAction={<TextPolishButton target={{ field: "objective_setting", kind: "language" }}
+                label="語言目標" value={settings.language_objective ?? ""} disabled={locked} />}
+              onContent={(value) => setObjective("content_objective", value)}
+              onLanguage={(value) => setObjective("language_objective", value)}
+            />
+          </WorksheetPolish>
+        </section>
+      )}
 
-      {!fullWorksheet && (
+      {!fullWorksheet && !vocabulary && (
         <>
           <section className="ws-opt" aria-labelledby={`${ids}-bloom`}>
             <h2 id={`${ids}-bloom`}>Bloom 認知層次</h2>
@@ -302,7 +347,7 @@ export function OptionsView({
         </>
       )}
 
-      {(fullWorksheet || state.template) && <TemplateOption ws={ws} locked={locked} />}
+      {(fullWorksheet || (state.template && !vocabulary)) && <TemplateOption ws={ws} locked={locked} />}
 
       <section className="ws-opt" aria-labelledby={`${ids}-ask`}>
         <h2 id={`${ids}-ask`}>給 Manna 的要求</h2>
@@ -380,7 +425,9 @@ export function OptionsView({
         </div>
       ) : (
         <div className="ws-gen-bar">
-          <MetaList className="ws-summary" role="status" aria-label="這次會出" items={planSummary(plan.counts)} />
+          {!vocabulary && (
+            <MetaList className="ws-summary" role="status" aria-label="這次會出" items={planSummary(plan.counts)} />
+          )}
           <span className="ws-grow" />
           {onBack && !running && (
             <button type="button" className="ghost-button" onClick={onBack}>
@@ -413,7 +460,9 @@ export function OptionsView({
       <p className="quiet-note">
         {fullWorksheet
           ? "會同時產生學生版和教師版。Exit ticket 預設放在最後，之後可以關掉。"
-          : "會同時產生學生版和教師版；教師版每一題都標出 Bloom 層次。"}
+          : vocabulary
+            ? "會同時產生學生版和教師版。"
+            : "會同時產生學生版和教師版；教師版每一題都標出 Bloom 層次。"}
         {state.generated ? "再產生一次會換掉目前的區塊；之前的內容仍在版本紀錄裡。" : ""}
       </p>
     </div>

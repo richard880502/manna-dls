@@ -740,7 +740,7 @@ prompt key：`worksheet_template_outline`、`worksheet_template_details`、`work
 
 ```ts
 type Bloom = "remember" | "understand" | "apply" | "analyze" | "evaluate" | "create";
-type WsOutput = "worksheet" | "comprehension" | "tiered";
+type WsOutput = "worksheet" | "comprehension" | "tiered" | "vocabulary";   // vocabulary 見「單字學習單」
 
 interface WorksheetSettings {
   /* …既有欄位… */
@@ -789,7 +789,7 @@ interface WsSheetBlock { /* …既有欄位… */
 - `question_count` 不在 3–30 →「題數需為 3 到 30 題；也可以不填。」
 - `bloom_counts` 有任一個不在 0–12，或合計不在 3–30 →「每個 Bloom 層次的題數需為 0 到 12 題，合計 3 到 30 題。」
 - `objective` 超過 300 字 →「學習目標最多 300 字。」；`request` 超過 2000 字 →「給 Manna 的要求最多 2000 字。」
-- `output` 不是三個值之一 →「「x」不是「要做什麼」的選項（worksheet、comprehension、tiered）。」
+- `output` 不是三個值之一 →「「x」不是「要做什麼」的選項（worksheet、comprehension、tiered、vocabulary）。」
 - **版型只用在完整學習單**：建立或儲存後，學習單有版型而 `output ≠ "worksheet"` →「版型只適用於完整學習單。」。要把有版型的學習單改成閱讀理解題，同一個請求送 `template_id: null`。
 
 ## 教師的要求與學習目標
@@ -1014,6 +1014,73 @@ interface WsSheetBlock { /* …既有欄位… */
 ## 測試用假模型
 
 `worksheet_differentiate`：兩版的題目是原題加一句開頭（人名、數字、空格不變），選項同樣加一個字；兩個引導問題、各版一段分享中段、一般版的建議、每區三個步驟。`FAKE_DIFF_BAD`：每一次呼叫第一題的基礎版題目是中文、只有一個選項與一個引導問題、分享沒有空格。`FAKE_BLOCK`：不回任何題目。
+
+---
+
+# 單字學習單
+
+老師指定這次要教的字，Manna 做一份步驟固定、**只教這些字**的學習單（#642）。`output = "vocabulary"`，Migration `0123_vocabulary_sheet.sql`。版型不適用。
+
+## 型別
+
+```ts
+interface WorksheetSettings {
+  /* …既有欄位… */
+  words?: string[];                 // 1–12 個英文單字或片語；沒有時 JSON 裡沒有這個欄位
+  word_extras?: WordExtra[];        // 加選活動，依固定順序、去重；沒有時沒有這個欄位
+}
+type WordExtra = "synonyms" | "sorting" | "concept_map";   // 同反義、分類、概念圖
+type WordStep = "rate" | "guess" | "family" | "chunks" | "synonyms" | "sorting"
+              | "concept_map" | "write" | "share" | "rate_again";
+interface WsBlock { /* …既有欄位… */ word_step?: WordStep; }   // 只有單字學習單的區塊有
+interface WsJob { step: /* …既有… */ | "words"; }
+```
+
+- `words`：每個最多 40 個字元、4 個詞，只能是英文字母與空格、連字號、撇號（彎引號改直引號）；前後空白去掉、連續空白併成一個、不分大小寫去重（留第一次的寫法）。超過 12 個 →「一份單字學習單最多 12 個字，請分成兩份。」；不合格 →「「x」不是英文單字或片語。」。
+- 沒有 `words` 就產生或重新產生 → 400「請先填這次要教的字。」。
+
+## 步驟
+
+全部是 `kind = "activity"` 的區塊，標題「Part A · …」。學生版全是英文。
+
+| `word_step` | 內容 |
+|---|---|
+| `rate` | 自評表：列是這些字，三個空欄 |
+| `guess` | 每個字一題 3 選 1（程式決定選項順序，同一份學習單固定）；區塊的 `vocabulary` 是這次的字（`vocabulary_at_end = true`，字詞表印在最後，只印英文解釋） |
+| `family` | 詞族框與字形題；只有詞典確認有詞族的字，都沒有就沒有這一區 |
+| `chunks` | 逐字抄自課文的搭配詞，用整個片語造句；沒有就沒有這一區 |
+| `synonyms`／`sorting`／`concept_map` | 老師加選的活動 |
+| `write` | 每個字一題造句（示範句只在教師版） |
+| `share` | 和同學口頭分享（沒有書寫行，有分享句型） |
+| `rate_again` | 再自評一次，加一題「最想再練哪個字」 |
+
+自評表、字詞表、造句題和 `settings.words` 一定是同一份清單：某個字或某次呼叫沒有做好，只是那個字在有問題的活動裡缺席，`content.notices` 說缺什麼。課文沒有的字由 Manna 寫例句，並告訴老師。學習目標由程式寫一條。不寫暖身、Exit ticket，不呼叫評審，不配圖。
+
+## 產生
+
+工作步驟 `words`（進度「準備每個字的練習」，有加選活動時再加 `word_extras`「加上你選的活動」）。`vocab_sheet_words`：每 4 個字一次呼叫、同時最多 3 個；`vocab_sheet_extras`：有加選活動時一次。檢查在 `worksheet::checks::vocab_sheet`，組裝在 `worksheet::assemble::vocab_sheet`。
+
+**重新產生單一區塊**：`rate`、`share`、`rate_again` 由程式重建（不呼叫模型，版本原因是 `edit`，`action = "rebuild_word_step"`）；其他區塊重跑對應的呼叫。用的字是這份學習單產生時的字（`content.chosen.settings.words`），所以各區的字一直一致；設定裡後來改的字，要重新產生整份才會用到。已經做成差異化學習單的，新的一區三版都有、題目相同。
+
+**差異化學習單**：`rate`、`share`、`rate_again` 三版相同；其他題目照常做三版，基礎版加的中文註解會拿掉。
+
+## `POST /api/word-suggestions`
+
+「請 Manna 從文章挑」。請求欄位與錯誤同 `POST /api/objective-drafts` 的 `material_id`／`material`／`paragraph_ids`／`class_id`／`request`（沒有教材 → 400「挑單字需要教材：請上傳檔案、從教材庫選，或貼上課文。」）。
+
+```ts
+{
+  status: "shown" | "error" | "timeout" | "disabled" | "blocked";
+  message: string | null;
+  words: { word: string; level: number | null; pos: string; sentence: string; reason_zh: string }[];
+}
+```
+
+候選字由程式依大考中心字表從課文找（沒有字表時取較長的字），模型只從中挑 5–8 個（prompt `word_suggestions`）。候選不到 5 個：全部列出、不呼叫模型，`reason_zh` 是 `""`。一個都沒有：`words = []`，`message`「這篇文章找不到適合教的字，請自己填。」。用量紀錄 `words_suggested`，不含課文文字。
+
+## 詞族資料
+
+詞族只採詞典確認的字：**MorphyNet**（英語衍生詞資料），授權 **CC BY-SA 3.0**；隨程式附的檔案 `api/data/word_families.txt.gz` 依同一授權。有匯入大考中心字表時，只留字表裡的字。不教拉丁字根。
 
 ---
 

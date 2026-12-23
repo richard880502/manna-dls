@@ -153,6 +153,17 @@ describe("社群: tabs and explore", () => {
     await waitFor(() => expect(api.calls.at(-1)?.url).toContain("output=tiered"));
   });
 
+  it("filters 單字學習單 by its 類型 (#642)", async () => {
+    signIn();
+    const api = mockApi(on());
+    const user = userEvent.setup();
+    renderApp("/community");
+    await screen.findByRole("list", { name: "分享的學習單" });
+    expect(within(screen.getByLabelText("類型")).getByRole("option", { name: "單字學習單" })).toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText("類型"), "vocabulary");
+    await waitFor(() => expect(api.calls.at(-1)?.url).toContain("output=vocabulary"));
+  });
+
   it("sorts by 最相關 while searching and shows where the words were found", async () => {
     signIn();
     const api = mockApi(

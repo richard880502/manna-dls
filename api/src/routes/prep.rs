@@ -44,11 +44,11 @@ use crate::worksheet::store as ws_store;
 use crate::worksheet::template::extract as tpl_extract;
 use crate::worksheet::template::store as tpl_store;
 use crate::worksheet::thumbnail as ws_thumbnail;
-use crate::worksheet::Output;
+use crate::worksheet::{Output, MSG_NEED_WORDS};
 use crate::AppState;
 
 const MSG_KIND: &str =
-    "kind 需為 worksheet、assessment、comprehension、tiered、kit、activity、resources 或 chat。";
+    "kind 需為 worksheet、assessment、comprehension、tiered、kit、vocabulary、activity、resources 或 chat。";
 const MSG_LEGACY_KIND: &str = "「直接問」和「修改學習單」已經合併成對話：請用 kind = chat。";
 const MSG_NOT_KIT: &str = "這一輪不是教學套件，沒有教學套件可以下載。";
 const MSG_KIT_RUNNING: &str = "教學套件還在產生，好了之後再下載。";
@@ -94,6 +94,14 @@ fn check_kind(kind: &str) -> AppResult<TurnKind> {
         return Err(AppError::bad_request(MSG_TIERED_MOVED));
     }
     Ok(kind)
+}
+
+/// A 單字學習單 needs the words it teaches.
+fn check_words(kind: TurnKind, options: &SessionOptions) -> AppResult<()> {
+    if kind == TurnKind::Vocabulary && options.words.is_empty() {
+        return Err(AppError::bad_request(MSG_NEED_WORDS));
+    }
+    Ok(())
 }
 
 fn check_request(request: &str) -> AppResult<String> {
@@ -303,6 +311,7 @@ pub async fn create(
     }
     let request = check_request(req.request.as_deref().unwrap_or_default())?;
     let options = checked_options(req.options.clone())?;
+    check_words(kind, &options)?;
     let topic = req
         .topic
         .as_deref()
@@ -334,6 +343,7 @@ pub async fn create(
         | TurnKind::Revise
         | TurnKind::Comprehension
         | TurnKind::Tiered
+        | TurnKind::Vocabulary
         | TurnKind::Kit => {
             if !has_material {
                 return Err(AppError::bad_request(MSG_NEEDS_MATERIAL));
@@ -868,6 +878,7 @@ pub async fn create_turn(
             "只有對話或課堂活動可以指定來源學習單。",
         ));
     }
+    check_words(kind, &session.options.0)?;
     let image_ids = prep_images::check_ids(db, teacher.id(), id, &req.image_ids).await?;
     let has_material = session.material_id.is_some();
     let has_topic = session
@@ -898,6 +909,7 @@ pub async fn create_turn(
         | TurnKind::Comprehension
         | TurnKind::Tiered
         | TurnKind::Kit
+        | TurnKind::Vocabulary
         | TurnKind::Activity
             if !has_material =>
         {
@@ -925,6 +937,7 @@ pub async fn create_turn(
         | TurnKind::Revise
         | TurnKind::Comprehension
         | TurnKind::Tiered
+        | TurnKind::Vocabulary
         | TurnKind::Kit => {}
     }
     if turns

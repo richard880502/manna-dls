@@ -26,3 +26,4 @@ mod worksheet_templates;
 mod worksheet_transactions;
 mod worksheet_versions;
 mod worksheet_vocab_actions;
+mod worksheet_vocabulary;

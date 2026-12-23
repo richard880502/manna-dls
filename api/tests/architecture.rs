@@ -380,6 +380,7 @@ const ORDER: &[&str] = &[
     "accounts",
     "curriculum",
     "vocabulary",
+    "word_family",
     "kb_import",
     "kb_embeddings",
     "notifications",

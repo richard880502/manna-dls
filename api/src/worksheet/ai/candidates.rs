@@ -41,6 +41,25 @@ pub(super) fn sentences(paragraph: &str) -> Vec<&str> {
     out
 }
 
+/// Words that end with a full stop inside a sentence.
+const ABBREVIATIONS: [&str; 8] = ["Mr.", "Mrs.", "Ms.", "Dr.", "Prof.", "St.", "Mt.", "e.g."];
+
+/// [`sentences`], with a sentence cut after 「Mrs.」 and the like put back together: for a
+/// sentence that is printed for students.
+pub(crate) fn whole_sentences(paragraph: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for piece in sentences(paragraph) {
+        match out.last_mut() {
+            Some(last) if ABBREVIATIONS.iter().any(|a| last.ends_with(a)) => {
+                last.push(' ');
+                last.push_str(piece);
+            }
+            _ => out.push(piece.to_string()),
+        }
+    }
+    out
+}
+
 pub(super) fn words_of(text: &str) -> Vec<&str> {
     text.split(|c: char| !(c.is_ascii_alphabetic() || c == '\'' || c == '’'))
         .map(|w| w.trim_matches(|c| c == '\'' || c == '’'))

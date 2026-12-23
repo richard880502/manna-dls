@@ -53,6 +53,8 @@ pub(crate) const CONTENT_W: f32 = PAGE_W - 2.0 * MARGIN;
 /// The height a page holds between its margins (what [`Layout::ensure`] leaves room for): a
 /// thing to keep together that is taller than this starts on a new page and runs over.
 pub(super) const PAGE_ROOM: f32 = PAGE_H - 2.0 * MARGIN - 14.0;
+const TABLE_HEAD_SIZE: f32 = 10.0;
+const TABLE_PAD: f32 = 3.0;
 
 #[derive(Clone, Copy)]
 pub(crate) struct Style {
@@ -382,6 +384,29 @@ impl<'a> Layout<'a> {
         }
     }
 
+    /// The headings of a table wrapped to their columns, and how tall their row is.
+    fn table_heads(&self, indent: f32, t: &SheetTable) -> (Vec<Vec<String>>, f32) {
+        let (size, pad) = (TABLE_HEAD_SIZE, TABLE_PAD);
+        let cell_w = (CONTENT_W - indent) / t.columns.len().max(1) as f32;
+        let heads: Vec<Vec<String>> = t
+            .columns
+            .iter()
+            .map(|c| self.wrap(c, Weight::Bold, size, cell_w - 2.0 * pad))
+            .collect();
+        let lines = heads.iter().map(Vec::len).max().unwrap_or(1).max(1);
+        (heads, lines as f32 * Self::line_height(size) + 2.0 * pad)
+    }
+
+    /// The room [`Layout::answer_table`] keeps on one page.
+    pub(super) fn answer_table_height(&self, indent: f32, t: &SheetTable, row_h: f32) -> f32 {
+        let head_h = if t.has_headings() {
+            self.table_heads(indent, t).1
+        } else {
+            0.0
+        };
+        head_h + row_h * f32::from(t.rows) + 8.0
+    }
+
     /// A 表格整理 table: the headings in bold in the first row (when there are any), then
     /// `rows` empty rows of `row_h`.
     pub(super) fn answer_table(&mut self, indent: f32, t: &SheetTable, row_h: f32) {
@@ -390,18 +415,11 @@ impl<'a> Layout<'a> {
             self.grid(indent, cols, t.rows.into(), row_h, &t.row_labels);
             return;
         }
-        let size = 10.0;
-        let pad = 3.0;
+        let (size, pad) = (TABLE_HEAD_SIZE, TABLE_PAD);
         let cell_w = (CONTENT_W - indent) / cols as f32;
-        let heads: Vec<Vec<String>> = t
-            .columns
-            .iter()
-            .map(|c| self.wrap(c, Weight::Bold, size, cell_w - 2.0 * pad))
-            .collect();
-        let head_lines = heads.iter().map(Vec::len).max().unwrap_or(1).max(1);
-        let head_h = head_lines as f32 * Self::line_height(size) + 2.0 * pad;
+        let (heads, head_h) = self.table_heads(indent, t);
         // The headings stay with their rows.
-        self.ensure(head_h + row_h * f32::from(t.rows) + 8.0);
+        self.ensure(self.answer_table_height(indent, t, row_h));
         let x = MARGIN + indent;
         let top = self.y + 4.0;
         let style = Style {

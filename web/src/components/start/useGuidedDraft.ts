@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
 import { useLocation } from "react-router";
 import { api } from "../../api/client";
-import type { WsPictureAsk } from "../../api/types";
+import type { WsPictureAsk, WsWordExtra } from "../../api/types";
 import { choiceTitle } from "../material/AttachDialog";
 import type { MaterialChoice } from "../material/MaterialChooser";
 import { sampleName, type Sample } from "../template/SampleChooser";
 import type { FixedPresetId } from "../../lib/bloom";
-import { READING_MODES, type HomeTool, type ReadingMode } from "../../lib/create";
+import { READING_MODES, type HomeTool, type ReadingMode, type SheetKind } from "../../lib/create";
+import { parseWords, wordsValue } from "../../lib/vocab";
 import {
   isLongMaterial,
   loadHomeDraft,
@@ -14,15 +15,19 @@ import {
   selectedLine,
   type HomeDraft,
   type HomeRestore,
+  type WordSuggestions,
 } from "../../lib/longMaterial";
 import {
   LATER,
   ROW_ARTICLE,
   ROW_ARTICLE_MIMIC,
+  ROW_KIND,
   ROW_LONG,
   ROW_MODE,
   ROW_SAMPLE,
   ROW_SHEET,
+  ROW_WORDS,
+  SHEET_KINDS,
   SHEET_KEPT,
   USE_ALL,
   lastMode,
@@ -75,6 +80,16 @@ export function useGuidedDraft({
   /** 學生什麼時候做？ and 題數 as typed ("": Manna decides). */
   const [mode, setMode] = useState<ReadingMode>(initial?.mode ?? lastMode() ?? "during");
   const [count, setCount] = useState(initial?.count ?? "");
+  /** 這次要做哪一種？ (null: not answered yet). */
+  const [sheetKind, setSheetKind] = useState<SheetKind | null>(
+    // A draft from before 種類 was asked had already answered 學生什麼時候做: a reading worksheet.
+    initial?.sheetKind ?? (initial?.modeDone ? "reading" : null),
+  );
+  /** 單字學習單: the words box, whether it was answered, 加選活動 and Manna's suggestions. */
+  const [words, setWords] = useState(initial?.words ?? "");
+  const [wordsDone, setWordsDone] = useState(initial?.wordsDone ?? false);
+  const [wordExtras, setWordExtras] = useState<WsWordExtra[]>(initial?.wordExtras ?? []);
+  const [suggestions, setSuggestions] = useState<WordSuggestions | null>(initial?.suggestions ?? null);
   /** 這次的設定 (#328): 班級 (null: 不指定), a Bloom preset (null: 自動) and 題型 (empty: 自動). */
   const [classPick, setClassPick] = useState<number | null>(initial?.classId ?? null);
   const [bloom, setBloom] = useState<FixedPresetId | null>(initial?.bloom ?? null);
@@ -106,8 +121,13 @@ export function useGuidedDraft({
       bloom,
       formats,
       pictures,
+      sheetKind: sheetKind ?? undefined,
+      words,
+      wordsDone,
+      wordExtras,
+      suggestions,
     }),
-    [text, choice, sample, tool, keptAsText, selection, longOk, unitPick, mode, count, modeDone, later, classPick, bloom, formats, pictures],
+    [text, choice, sample, tool, keptAsText, selection, longOk, unitPick, mode, count, modeDone, later, classPick, bloom, formats, pictures, sheetKind, words, wordsDone, wordExtras, suggestions],
   );
   // Kept per history entry: Back finds the page as it was, even after it was left for a session.
   useEffect(() => {
@@ -131,6 +151,10 @@ export function useGuidedDraft({
   const longId = choice?.way === "paste" ? PASTED_KEY : (picked?.id ?? null);
   const longApplies = !stepwise && isLongMaterial(paragraphCount) && longId !== null;
   const sheetApplies = designing && picked?.looks_like_worksheet === true;
+  const vocabulary = designing && sheetKind === "vocabulary";
+  const parsedWords = parseWords(words);
+  /** The question after 種類: the words to teach, or when the students do the reading sheet. */
+  const lastQuestion: StepKey = vocabulary ? "words" : "mode";
 
   // The steps that apply now, in the order they are asked.
   const steps: StepKey[] = [];
@@ -143,10 +167,11 @@ export function useGuidedDraft({
     steps.push("article");
     if (sheetApplies) steps.push("sheet");
     if (longApplies) steps.push("long");
-    steps.push("mode", "confirm");
+    if (designing) steps.push("kind");
+    steps.push(lastQuestion, "confirm");
   }
   /** The numbered questions: 這份檔案 and 段落 are what Manna found, 最後確認 is the last card. */
-  const mainSteps: StepKey[] = stepwise ? ["article", "lesson"] : mimic ? ["sample", "article"] : ["article", "mode"];
+  const mainSteps: StepKey[] = stepwise ? ["article", "lesson"] : mimic ? ["sample", "article"] : ["article", "kind", lastQuestion];
 
   // A step that no longer applies (the material it was about is gone) is left: the page moves on.
   /** The step reopened with 改, while it still applies (a step whose material is gone is simply left). */
@@ -162,8 +187,12 @@ export function useGuidedDraft({
         return picked !== null && keptAsText.has(picked.id);
       case "long":
         return selection !== null || longOk === longId;
+      case "kind":
+        return sheetKind !== null;
       case "mode":
         return modeDone;
+      case "words":
+        return wordsDone && parsedWords.error === null && parsedWords.words.length > 0;
       default:
         return false;
     }
@@ -192,6 +221,12 @@ export function useGuidedDraft({
               ? selectedLine(selection.length, picked.paragraph_count)
               : USE_ALL,
         };
+      case "kind": {
+        const value = SHEET_KINDS.find((k) => k.kind === sheetKind)?.label;
+        return value ? { key: step, label: ROW_KIND, value } : null;
+      }
+      case "words":
+        return { key: step, label: ROW_WORDS, value: wordsValue(parsedWords.words) };
       case "mode":
         return { key: step, label: ROW_MODE, value: READING_MODES.find((m) => m.mode === mode)?.label ?? mode };
       default:
@@ -228,6 +263,17 @@ export function useGuidedDraft({
     setPictures,
     modeDone,
     setModeDone,
+    sheetKind,
+    setSheetKind,
+    words,
+    setWords,
+    wordsDone,
+    setWordsDone,
+    wordExtras,
+    setWordExtras,
+    suggestions,
+    setSuggestions,
+    vocabulary,
     later,
     setLater,
     editing,

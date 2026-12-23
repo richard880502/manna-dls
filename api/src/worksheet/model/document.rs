@@ -622,6 +622,30 @@ pub struct SuppliedMaterial {
     pub title: String,
 }
 
+/// The step of a 單字學習單 a block is (#642): what 重新產生 makes again, and which blocks a
+/// 差異化學習單 leaves alone.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum WordStep {
+    Rate,
+    Guess,
+    Family,
+    Chunks,
+    Synonyms,
+    Sorting,
+    ConceptMap,
+    Write,
+    Share,
+    RateAgain,
+}
+
+impl WordStep {
+    /// The steps every version of a 差異化學習單 prints the same.
+    pub fn same_in_all_versions(self) -> bool {
+        matches!(self, Self::Rate | Self::Share | Self::RateAgain)
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct Block {
@@ -676,6 +700,9 @@ pub struct Block {
     /// Never printed, never counted as a scaffold of the block; absent from the JSON when empty.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub scaffolds_removed: Vec<Scaffold>,
+    /// 單字學習單: which fixed step this block is; absent from the JSON for every other block.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub word_step: Option<WordStep>,
 }
 
 /// One entry of a block's Glossary (詞彙級別檢查「提供字義」): a word above the target level
@@ -808,6 +835,7 @@ impl Default for Block {
             glosses: Vec::new(),
             vocabulary_removed: Vec::new(),
             scaffolds_removed: Vec::new(),
+            word_step: None,
         }
     }
 }

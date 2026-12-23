@@ -178,7 +178,7 @@ export function ResultView({
         </p>
       )}
       {content.notices.length > 0 && (
-        <ul className="ws-notices" aria-label="產生時的提醒">
+        <ul className="ws-made-notes" aria-label="產生時的提醒">
           {content.notices.map((n) => (
             <li key={n}>{n}</li>
           ))}

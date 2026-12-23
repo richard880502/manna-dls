@@ -24,7 +24,7 @@ pub struct Meta {
     pub is_mine: bool,
     pub saved: bool,
     pub allow_remix: bool,
-    /// `worksheet`, `comprehension` or `tiered`: the kind of worksheet.
+    /// `worksheet`, `comprehension`, `tiered` or `vocabulary`: the kind of worksheet.
     pub output: Option<String>,
     pub levels: Vec<Level>,
 }
@@ -76,7 +76,7 @@ pub struct Query {
     pub q: Option<String>,
     /// Default: `relevance` while `q` has words, `newest` otherwise.
     pub sort: Option<Sort>,
-    /// `worksheet`, `comprehension` or `tiered`.
+    /// `worksheet`, `comprehension`, `tiered` or `vocabulary`.
     pub output: Option<String>,
     /// `basic`, `standard` or `advanced`: worksheets that have this version.
     pub level: Option<String>,
@@ -339,7 +339,7 @@ pub(super) fn check_query(q: &Query) -> AppResult<(search::Query, Option<&str>, 
     let output = q.output.as_deref().filter(|o| !o.is_empty());
     if output.is_some_and(|o| crate::worksheet::Output::parse(o).is_none()) {
         return Err(AppError::bad_request(
-            "output 需為 worksheet、comprehension 或 tiered。",
+            "output 需為 worksheet、comprehension、tiered 或 vocabulary。",
         ));
     }
     let level = q.level.as_deref().filter(|l| !l.is_empty());

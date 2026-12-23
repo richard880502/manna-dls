@@ -37,6 +37,7 @@ mod supports;
 mod tasks;
 #[cfg(test)]
 mod tests;
+pub mod vocab_sheet;
 mod warmup;
 
 pub(crate) use super::frames::{

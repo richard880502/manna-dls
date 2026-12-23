@@ -212,7 +212,7 @@
 }
 
 .ws-failed,
-.ws-notices {
+.ws-made-notes {
   max-width: var(--measure);
   margin-top: var(--space-xs);
   padding-left: 1.25em;

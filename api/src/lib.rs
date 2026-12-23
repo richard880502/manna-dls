@@ -64,6 +64,7 @@ pub(crate) mod unit_store;
 pub(crate) mod validation;
 pub mod vocabulary;
 mod wiring;
+mod word_family;
 pub mod worksheet;
 
 use std::path::PathBuf;

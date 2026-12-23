@@ -466,6 +466,7 @@ describe("首頁: a tool from the card page drafts objectives first", () => {
     await user.type(dialog.getByRole("textbox", { name: "貼上教材文字" }), "Bees help plants.");
     await user.click(dialog.getByRole("button", { name: "附上" }));
     // 學生什麼時候做？ must be answered before 「可以開始了」 is there; 邊讀邊做 is the worksheet.
+    await user.click(await screen.findByRole("button", { name: "閱讀學習單" }));
     await user.click(await screen.findByRole("button", { name: "邊讀邊做" }));
     await user.type(await screen.findByRole("textbox", { name: "還有要交代 Manna 的嗎？（可以不寫）" }), "多一點討論");
     await user.click(await screen.findByRole("button", { name: "開始產生" }));

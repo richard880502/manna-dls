@@ -102,7 +102,9 @@ fn chunks<'a>(
     printed: &HashMap<String, usize>,
 ) -> Vec<Vec<(&'a Block, &'a Item)>> {
     let mut out: Vec<Vec<(&Block, &Item)>> = vec![Vec::new()];
-    for b in standard.blocks.iter().filter(|b| b.enabled) {
+    // A 單字學習單's rating tables and sharing are the same in every version: not sent.
+    let differs = |b: &&Block| b.enabled && !b.word_step.is_some_and(|s| s.same_in_all_versions());
+    for b in standard.blocks.iter().filter(differs) {
         let items: Vec<(&Block, &Item)> = b
             .items
             .iter()

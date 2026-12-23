@@ -37,7 +37,7 @@ const FILTERS: { key: Filter; label: string }[] = [
 ];
 const isFilter = (v: string | null): v is Filter => FILTERS.some((f) => f.key === v);
 
-const WORKSHEET_KINDS: readonly PrepKind[] = ["worksheet", "comprehension", "tiered", "kit", "assessment", "revise"];
+const WORKSHEET_KINDS: readonly PrepKind[] = ["worksheet", "comprehension", "tiered", "vocabulary", "kit", "assessment", "revise"];
 
 /**
  * A conversation opened for a worksheet (用對話修改) stands for that worksheet: while it has no turn
@@ -72,6 +72,7 @@ const filterRank = (kind: PrepKind) => {
 const KIND_TAG: Record<PrepKind, string> = {
   comprehension: TOOL_NAME.comprehension,
   tiered: TIERED_NAME,
+  vocabulary: NEXT_LABEL.vocabulary,
   activity: TOOL_NAME.activity,
   kit: TOOL_NAME.kit,
   worksheet: TOOL_NAME.worksheet,

@@ -84,7 +84,7 @@ describe("逐步開始的一頁一題", () => {
     renderApp("/start/worksheet");
     expect(await screen.findByRole("region", { name: ARTICLE })).toBeInTheDocument();
     expect(await rowOf("要做什麼")).toHaveTextContent("Manna 幫我設計");
-    expect(screen.getByText("第 1 題，共 2 題")).toBeInTheDocument();
+    expect(screen.getByText("第 1 題，共 3 題")).toBeInTheDocument();
     expect(screen.getByRole("region", { name: ARTICLE })).toBeInTheDocument();
     expect(screen.queryByText("學生什麼時候做？")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "開始產生" })).not.toBeInTheDocument();
@@ -97,8 +97,9 @@ describe("逐步開始的一頁一題", () => {
     await pasteText(user, "Bees help plants grow.");
     expect(await rowOf("文章")).toHaveTextContent(/（3 段）/);
     expect(screen.getByRole("button", { name: "改文章" })).toBeInTheDocument();
-    expect(screen.getByText("第 2 題，共 2 題")).toBeInTheDocument();
+    expect(screen.getByText("第 2 題，共 3 題")).toBeInTheDocument();
 
+    await user.click(await screen.findByRole("button", { name: "閱讀學習單" }));
     await user.click(screen.getByRole("button", { name: "讀完再做" }));
     expect(await rowOf("學生什麼時候做")).toHaveTextContent("讀完再做");
     expect(await screen.findByRole("heading", { name: "可以開始了" })).toBeInTheDocument();
@@ -110,6 +111,7 @@ describe("逐步開始的一頁一題", () => {
     const user = userEvent.setup();
     renderApp("/start/worksheet");
     await pasteText(user, "Bees help plants grow.");
+    await user.click(await screen.findByRole("button", { name: "閱讀學習單" }));
     await user.click(await screen.findByRole("button", { name: "邊讀邊做" }));
     expect(await screen.findByRole("heading", { name: "可以開始了" })).toHaveFocus();
   });
@@ -119,6 +121,7 @@ describe("逐步開始的一頁一題", () => {
     const user = userEvent.setup();
     renderApp("/start/worksheet");
     await pasteText(user, "Bees help plants grow.");
+    await user.click(await screen.findByRole("button", { name: "閱讀學習單" }));
     await user.click(await screen.findByRole("button", { name: "邊讀邊做" }));
 
     await user.click(await screen.findByRole("button", { name: "改學生什麼時候做" }));
@@ -140,6 +143,7 @@ describe("逐步開始的一頁一題", () => {
     const user = userEvent.setup();
     renderApp("/start/worksheet");
     await pasteText(user, "Bees help plants grow.");
+    await user.click(await screen.findByRole("button", { name: "閱讀學習單" }));
     await user.click(await screen.findByRole("button", { name: "邊讀邊做" }));
     await user.type(await requestBox(), "請多著重在字彙。");
 
@@ -162,6 +166,7 @@ describe("逐步開始的一頁一題", () => {
     renderApp("/start/worksheet");
     await pasteText(user, "Bees help plants grow.");
 
+    await user.click(await screen.findByRole("button", { name: "閱讀學習單" }));
     const group = await screen.findByRole("group", { name: MODE });
     const after = within(group).getByRole("button", { name: "讀完再做" });
     const during = within(group).getByRole("button", { name: "邊讀邊做" });
@@ -180,7 +185,7 @@ describe("逐步開始的一頁一題", () => {
     renderApp("/start/worksheet");
     await user.click(await screen.findByRole("button", { name: "用範例試試" }));
     expect(await screen.findByRole("button", { name: "改文章" })).toBeInTheDocument();
-    expect(await screen.findByRole("button", { name: "邊讀邊做" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "閱讀學習單" })).toBeInTheDocument();
   });
 
   it("takes the draft saved for this history entry", async () => {
@@ -243,6 +248,7 @@ describe("逐步開始的一頁一題", () => {
     const user = userEvent.setup();
     renderApp("/start/worksheet");
     await pasteText(user, "Bees help plants grow.");
+    await user.click(await screen.findByRole("button", { name: "閱讀學習單" }));
     await user.click(await screen.findByRole("button", { name: "邊讀邊做" }));
     await user.click(await screen.findByRole("button", { name: "開始產生" }));
     expect(await screen.findByRole("button", { name: "再試一次" })).toBeInTheDocument();
@@ -279,7 +285,7 @@ describe("逐步開始的一頁一題", () => {
     await screen.findByRole("dialog");
     await user.keyboard("{Escape}");
     await user.click(await screen.findByRole("button", { name: "不改了" }));
-    expect(await screen.findByRole("heading", { name: MODE })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "這次要做哪一種？" })).toBeInTheDocument();
     expect(await rowOf("段落")).toHaveTextContent("全部都用");
   });
 
@@ -304,6 +310,7 @@ describe("沒選班級的提醒（#635）", () => {
     const user = userEvent.setup();
     renderApp("/start/worksheet");
     await pasteText(user, "Bees help plants grow.");
+    await user.click(await screen.findByRole("button", { name: "閱讀學習單" }));
     await user.click(await screen.findByRole("button", { name: "讀完再做" }));
     await rowOf("班級");
     return user;
@@ -331,6 +338,7 @@ describe("需要配圖（#655）", () => {
   async function atConfirm(user: User, mode: "邊讀邊做" | "讀完再做" = "邊讀邊做") {
     renderApp("/start/worksheet");
     await pasteText(user, "Bees help plants grow.");
+    await user.click(await screen.findByRole("button", { name: "閱讀學習單" }));
     await user.click(await screen.findByRole("button", { name: mode }));
     await screen.findByRole("heading", { name: "可以開始了" });
   }

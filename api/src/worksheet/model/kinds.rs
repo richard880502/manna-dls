@@ -206,6 +206,8 @@ pub enum Output {
     Worksheet,
     Comprehension,
     Tiered,
+    /// 單字學習單 (#642): fixed steps that teach exactly the teacher's words.
+    Vocabulary,
 }
 
 impl Output {
@@ -214,13 +216,19 @@ impl Output {
             Self::Worksheet => "worksheet",
             Self::Comprehension => "comprehension",
             Self::Tiered => "tiered",
+            Self::Vocabulary => "vocabulary",
         }
     }
 
     pub fn parse(s: &str) -> Option<Self> {
-        [Self::Worksheet, Self::Comprehension, Self::Tiered]
-            .into_iter()
-            .find(|o| o.as_str() == s.trim())
+        [
+            Self::Worksheet,
+            Self::Comprehension,
+            Self::Tiered,
+            Self::Vocabulary,
+        ]
+        .into_iter()
+        .find(|o| o.as_str() == s.trim())
     }
 
     pub fn label(self) -> &'static str {
@@ -228,12 +236,13 @@ impl Output {
             Self::Worksheet => "學習單",
             Self::Comprehension => "閱讀理解題",
             Self::Tiered => "差異化學習單",
+            Self::Vocabulary => "單字學習單",
         }
     }
 
     /// Generated per Bloom level (`worksheet::ai::levels`).
     pub fn by_bloom(self) -> bool {
-        self != Self::Worksheet
+        matches!(self, Self::Comprehension | Self::Tiered)
     }
 
     pub const fn shows_objectives(self) -> bool {
@@ -264,7 +273,7 @@ impl<'de> Deserialize<'de> for Output {
         let s = String::deserialize(d)?;
         Output::parse(&s).ok_or_else(|| {
             serde::de::Error::custom(format!(
-                "「{}」不是「要做什麼」的選項（worksheet、comprehension、tiered）。",
+                "「{}」不是「要做什麼」的選項（worksheet、comprehension、tiered、vocabulary）。",
                 clip_chars(&s, 40)
             ))
         })

@@ -1,7 +1,9 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { useNavigate } from "react-router";
 import { api, errorMessage } from "../../api/client";
-import type { ObjectiveDraftKind, Unit, WsPictureAsk } from "../../api/types";
+import type { ObjectiveDraftKind, Unit, WsPictureAsk, WsWordExtra } from "../../api/types";
+import { VOCAB_NAME, extrasValue, parseWords } from "../../lib/vocab";
+import { WordsCard, useWordSuggestions } from "./WordsCard";
 import { asksValue, cleanAsks } from "../../lib/pictureAsks";
 import { ErrorText } from "../common";
 import { StepwiseForm } from "../home/StepwiseDialog";
@@ -39,6 +41,7 @@ import {
   type HomeTool,
   type KindTool,
   type ReadingMode,
+  type SheetKind,
   type Tool,
 } from "../../lib/create";
 import {
@@ -76,11 +79,14 @@ import {
   HINT_USE_ALL,
   LAST_TIME_TAG,
   LATER,
+  KIND_Q,
   LESSON_Q,
+  SHEET_KINDS,
   MODE_Q,
   MIMIC_PLACEHOLDER,
   NO_EDIT,
   QUICK_PLACEHOLDER,
+  VOCAB_PLACEHOLDER,
   REQUEST_LABEL,
   ROW_TOOL,
   SAMPLE_Q,
@@ -173,6 +179,15 @@ export function GuidedStart({
     pictures,
     setPictures,
     setModeDone,
+    setSheetKind,
+    words,
+    setWords,
+    setWordsDone,
+    wordExtras,
+    setWordExtras,
+    suggestions,
+    setSuggestions,
+    vocabulary,
     setLater,
     setEditing,
     draftNow,
@@ -201,6 +216,10 @@ export function GuidedStart({
   const [formatsDraft, setFormatsDraft] = useState<string[]>([]);
   /** The 需要配圖 card's ticks and words, kept apart until 好了 like 題型. */
   const [picturesDraft, setPicturesDraft] = useState<WsPictureAsk[]>([]);
+  /** The 加選活動 card's ticks, kept apart until 好了. */
+  const [extrasDraft, setExtrasDraft] = useState<WsWordExtra[]>([]);
+  /** The words box as it was when 改 opened it, so 不改了 can put it back. */
+  const wordsBefore = useRef(words);
   const classes = useActiveClasses();
   const [dialog, setDialog] = useState<StartDialog | null>(null);
   /** 上次用這個 on the mode card: what this browser chose last time, read once. */
@@ -211,8 +230,10 @@ export function GuidedStart({
   const { openDialog, returnFocus } = useDialogOpener<StartDialog>(setDialog, headingRef);
   useAutoGrow(boxRef, text);
 
-  const genTool: Tool | null = stepwise ? null : designing ? toolOfMode(mode) : "mimic";
-  const kind: KindTool | null = genTool ? kindOf(genTool) : null;
+  const genTool: Tool | null = stepwise || vocabulary ? null : designing ? toolOfMode(mode) : "mimic";
+  const kind: KindTool | "vocabulary" | null = vocabulary ? "vocabulary" : genTool ? kindOf(genTool) : null;
+  /** The reading sheet's own settings (題數, Bloom, 題型, 需要配圖). */
+  const readingSettings = designing && !vocabulary;
   const asksUnit = !stepwise;
   const unitId = asksUnit ? pickedUnit(units, unitPick) : null;
   const material = choice ? materialFields(choice) : null;
@@ -220,6 +241,9 @@ export function GuidedStart({
   const flow = useStartFlow(attachedKey);
   const { busy, setBusy, error, setError, ocrBusy, drafts } = flow;
   const typed = text.trim();
+  /** What Manna's suggested words are about: the article and the paragraphs used of it. */
+  const articleKey = JSON.stringify([material, selection]);
+  const suggest = useWordSuggestions(articleKey, setSuggestions);
   const countValue = count.trim() === "" ? null : Number(count);
   /** A class kept from before that is gone (archived, deleted) is not sent, as the row then says. */
   const classId = classPick !== null && (classes === null || classes.some((c) => c.id === classPick)) ? classPick : null;
@@ -255,6 +279,7 @@ export function GuidedStart({
     setChoice(next);
     setSelection(null);
     setLongOk(null);
+    setSuggestions(null);
   }
 
   /** 修改課文: pasted text in its own dialog; a library material (pasted before) in the text editor. */
@@ -303,6 +328,7 @@ export function GuidedStart({
         ? { ...c, picked: { ...c.picked, title: detail.title, paragraph_count: usedParagraphCount(detail.paragraphs) } }
         : c,
     );
+    setSuggestions(null);
     setSelection((now) => {
       if (!now) return now;
       const still = now.filter((id) => detail.paragraphs.some((p) => p.id === id));
@@ -347,6 +373,16 @@ export function GuidedStart({
     void send();
   }
 
+  /** The material fields as the drafts and the word suggestions are asked with. */
+  function materialRequest(attached: NonNullable<typeof material>) {
+    return {
+      ...attached,
+      ...(selection && "material_id" in attached ? { paragraph_ids: selection } : {}),
+      ...(classId !== null ? { class_id: classId } : {}),
+      ...(typed || levelPrefix ? { request: [levelPrefix, typed].filter(Boolean).join("\n") } : {}),
+    };
+  }
+
   async function send() {
     if (busy || kind === null || draftsOpen) return;
     // Nothing to send with: the card that asks for it comes back instead of a message.
@@ -358,14 +394,13 @@ export function GuidedStart({
       setEditing("article");
       return;
     }
+    // A 單字學習單 has one objective, written by the server: nothing to draft.
+    if (kind === "vocabulary") {
+      await create("", "");
+      return;
+    }
     // A tool: the chat window has no objective fields, so Manna drafts them first (SIOP G2).
-    const none = await flow.askDrafts({
-      kind: kind as ObjectiveDraftKind,
-      ...material,
-      ...(selection && "material_id" in material ? { paragraph_ids: selection } : {}),
-      ...(classId !== null ? { class_id: classId } : {}),
-      ...(typed || levelPrefix ? { request: [levelPrefix, typed].filter(Boolean).join("\n") } : {}),
-    });
+    const none = await flow.askDrafts({ kind: kind as ObjectiveDraftKind, ...materialRequest(material) });
     if (none) await create("", "");
   }
 
@@ -377,17 +412,21 @@ export function GuidedStart({
   async function create(content: string, language: string) {
     if (kind === null) return;
     await flow.submit(async () => {
-      const request = [levelPrefix, typed || TOOL_CHIP[kind]].filter(Boolean).join("\n");
-      const asked = designing ? cleanAsks(pictures, pictureOutput) : [];
+      const request = [levelPrefix, typed || (kind === "vocabulary" ? VOCAB_NAME : TOOL_CHIP[kind])]
+        .filter(Boolean)
+        .join("\n");
+      const asked = readingSettings ? cleanAsks(pictures, pictureOutput) : [];
       const options = {
         ...objectiveOptions(content, language),
         ...(selection && material && "material_id" in material ? { paragraph_ids: selection } : {}),
-        ...(designing && countValue !== null ? { question_count: countValue } : {}),
+        ...(vocabulary ? { words: parseWords(words).words } : {}),
+        ...(vocabulary && wordExtras.length > 0 ? { word_extras: wordExtras } : {}),
+        ...(readingSettings && countValue !== null ? { question_count: countValue } : {}),
         // A Bloom preset needs a total: the 題數 chosen, else the tool's default (said on its card).
-        ...(designing && bloom !== null
+        ...(readingSettings && bloom !== null
           ? { bloom_counts: nonZeroCounts(countsFor(bloom, bloomTotal, null)), question_count: bloomTotal }
           : {}),
-        ...(designing && pickedFormats.length > 0 ? { answer_formats: pickedFormats } : {}),
+        ...(readingSettings && pickedFormats.length > 0 ? { answer_formats: pickedFormats } : {}),
         ...(asked.length > 0 ? { pictures: asked } : {}),
       };
       const session = await api.createPrepSession(
@@ -457,7 +496,7 @@ export function GuidedStart({
             rows={2}
             maxLength={REQUEST_MAX}
             value={text}
-            placeholder={mimic ? MIMIC_PLACEHOLDER : QUICK_PLACEHOLDER}
+            placeholder={mimic ? MIMIC_PLACEHOLDER : vocabulary ? VOCAB_PLACEHOLDER : QUICK_PLACEHOLDER}
             disabled={busy || draftsOpen}
             aria-describedby={!atConfirm && !draftsOpen ? `${ids}-kept` : undefined}
             onChange={(e) => setText(e.target.value)}
@@ -614,6 +653,60 @@ export function GuidedStart({
     );
   }
 
+  function kindCard() {
+    const choose = (next: SheetKind) => {
+      setSheetKind(next);
+      setEditing(null);
+    };
+    return (
+      <StartCard step={stepLineOf("kind")} title={KIND_Q} headingRef={headingRef}>
+        <StartOptions label={KIND_Q}>
+          {SHEET_KINDS.map((k) => (
+            <StartOption key={k.kind} title={k.label} hint={k.hint} disabled={busy} onClick={() => choose(k.kind)} />
+          ))}
+        </StartOptions>
+        {quietRow}
+      </StartCard>
+    );
+  }
+
+  function wordsCard() {
+    return (
+      <WordsCard
+        step={stepLineOf("words")}
+        headingRef={headingRef}
+        busy={busy}
+        words={words}
+        setWords={setWords}
+        suggestions={suggestions?.key === articleKey ? suggestions : null}
+        loading={suggest.loading}
+        onSuggest={() => {
+          if (material) void suggest.ask(materialRequest(material));
+        }}
+        onDone={() => {
+          setWordsDone(true);
+          setEditing(null);
+        }}
+        quiet={
+          editingStep === "words" && (
+            <div className="start-quiet">
+              <button
+                type="button"
+                className="text-link is-plain"
+                onClick={() => {
+                  setWords(wordsBefore.current);
+                  setEditing(null);
+                }}
+              >
+                {NO_EDIT}
+              </button>
+            </div>
+          )
+        }
+      />
+    );
+  }
+
   /** The settings this tool takes: 照我的範本設計's 題數, Bloom and 題型 come from its sample. */
   function settingRows(): Array<{ key: SettingKey; label: string; value: string }> {
     const rows: Array<{ key: SettingKey; label: string; value: string }> = [];
@@ -626,7 +719,10 @@ export function GuidedStart({
     if (classId === null) {
       rows.push({ key: "level", label: SETTING_LABEL.level, value: levelValue(studentLevel) });
     }
-    if (designing) {
+    if (vocabulary) {
+      rows.push({ key: "extras", label: SETTING_LABEL.extras, value: extrasValue(wordExtras) });
+    }
+    if (readingSettings) {
       rows.push({
         key: "count",
         label: SETTING_LABEL.count,
@@ -651,6 +747,7 @@ export function GuidedStart({
     setCountError(false);
     setFormatsDraft(formats);
     setPicturesDraft(pictures);
+    setExtrasDraft(wordExtras);
   }
 
   /** An answer on a setting's card: back to the last card, whose heading takes the focus. */
@@ -719,6 +816,10 @@ export function GuidedStart({
       sheetCard()
     ) : current === "long" ? (
       longCard()
+    ) : current === "kind" ? (
+      kindCard()
+    ) : current === "words" ? (
+      wordsCard()
     ) : current === "mode" ? (
       modeCard()
     ) : settingOpen !== null ? (
@@ -755,6 +856,9 @@ export function GuidedStart({
         picturesDraft={picturesDraft}
         setPicturesDraft={setPicturesDraft}
         setPictures={setPictures}
+        extrasDraft={extrasDraft}
+        setExtrasDraft={setExtrasDraft}
+        setWordExtras={setWordExtras}
         units={units}
         setUnitPick={setUnitPick}
       />
@@ -771,7 +875,10 @@ export function GuidedStart({
         disabled={busy || draftsOpen}
         onEdit={(key) => {
           if (key === "tool") onLeave(draftNow());
-          else setEditing(key);
+          else {
+            if (key === "words") wordsBefore.current = words;
+            setEditing(key);
+          }
         }}
       />
       {card}

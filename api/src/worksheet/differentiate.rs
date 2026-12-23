@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use super::assemble::hint_shown;
+use super::checks::without_cjk_glosses;
 use super::from_text;
 use super::tiered::student_order_for;
 use super::{
@@ -514,10 +515,15 @@ pub fn with_versions(
     out.differentiated_from = Some(from);
     let mut k = 0;
     for b in &mut out.blocks {
+        // The steps of a 單字學習單 that every version prints the same.
+        let same = b.word_step.is_some_and(|s| s.same_in_all_versions());
         for item in &mut b.items {
             item.levels = Level::ALL.to_vec();
-            if let Some(made) = made.get(item.id.as_str()) {
+            if let Some(made) = made.get(item.id.as_str()).filter(|_| !same) {
                 add_versions(item, made, k);
+                if b.word_step.is_some() {
+                    english_only_versions(item);
+                }
             }
             if let Some(org) = &mut item.organizer {
                 for cell in org.sections.iter_mut().flat_map(|s| s.cells.iter_mut()) {
@@ -543,7 +549,7 @@ pub fn with_versions(
                 Level::ALL.to_vec()
             };
         }
-        if !b.items.is_empty() {
+        if !b.items.is_empty() && !same {
             let lines = steps
                 .get(&b.id)
                 .cloned()
@@ -560,16 +566,34 @@ pub fn with_versions(
         }
     }
     if !words.is_empty() && !listed(&out, words) {
-        if let Some(b) = out
-            .blocks
-            .iter_mut()
-            .find(|b: &&mut Block| b.enabled && !b.items.is_empty())
-        {
+        if let Some(b) = out.blocks.iter_mut().find(|b: &&mut Block| {
+            b.enabled
+                && !b.items.is_empty()
+                && !b.word_step.is_some_and(|s| s.same_in_all_versions())
+        }) {
             let list = word_list(&b.id, words);
             b.scaffolds.push(list);
         }
     }
     out
+}
+
+/// A 單字學習單 is all English: the Chinese glosses a 基礎版 adds come off again, and a
+/// wording with other Chinese is not used.
+fn english_only_versions(item: &mut Item) {
+    let english = |text: &str| without_cjk_glosses(text).unwrap_or_default();
+    for t in &mut item.tiers {
+        if t.level == Level::Standard {
+            continue;
+        }
+        t.prompt = english(&t.prompt);
+        let options: Vec<String> = t.options.iter().map(|o| english(o)).collect();
+        t.options = if options.iter().all(|o| !o.is_empty()) {
+            options
+        } else {
+            Vec::new()
+        };
+    }
 }
 
 #[cfg(test)]
