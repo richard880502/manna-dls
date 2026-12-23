@@ -37,7 +37,8 @@ describe("the first visit", () => {
     mockApi(loginRoutes());
     renderApp("/login");
     const box = within(await findDialog());
-    expect(box.getByText(/In Lak'ech Ala K'in!/).closest("p")).toHaveFocus();
+    // The window opens by itself, so its focus may move a moment after it is there.
+    await waitFor(() => expect(box.getByText(/In Lak'ech Ala K'in!/).closest("p")).toHaveFocus());
     expect(await findDialog()).toHaveAccessibleDescription(GREETING);
     for (const point of POINTS) expect(box.getByText(point)).toBeInTheDocument();
     expect(box.getByText("本平台由國科會研究計畫支持。")).toBeInTheDocument();

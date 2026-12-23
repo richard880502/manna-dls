@@ -46,7 +46,8 @@ describe("首頁的更新公告", () => {
     const box = await findDialog();
     expect(screen.getAllByRole("dialog")).toHaveLength(1);
     expect(titles(box)).toEqual(["公告 3", "公告 1"]);
-    expect(box.getByRole("heading", { name: "公告 3" })).toHaveFocus();
+    // The window opens by itself, so its focus may move a moment after it is there.
+    await waitFor(() => expect(box.getByRole("heading", { name: "公告 3" })).toHaveFocus());
     const before = api.callsTo("GET", "/api/notifications").length;
     await user.click(box.getByRole("button", { name: "知道了" }));
     expect(dialog()).not.toBeInTheDocument();
