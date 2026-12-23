@@ -1,13 +1,14 @@
 //! The semantic index of the teaching materials, and the semantic half of their
 //! search (docs/SEARCH.md「語意搜尋」).
 //!
-//! * **What is embedded**: every material (`purpose = 'material'`) with text, the platform's
-//!   and the teachers' own. A teacher's own are searched only by that teacher ([`similar`]);
-//!   the privacy page (`web/src/pages/PrivacyPage.tsx`) says that they are sent.
+//! * **What is embedded**: every material (`purpose = 'material'`) with text or described
+//!   pictures, the platform's and the teachers' own. A teacher's own are searched only by that
+//!   teacher ([`similar`]); the privacy page (`web/src/pages/PrivacyPage.tsx`) says that they
+//!   are sent.
 //! * **Chunks**: a material is cut into passages of at most [`CHUNK_CHARS`] characters
 //!   ([`chunk_spans`]); each is embedded as `標題｜類別：passage` ([`embed_text`]). What the
-//!   pictures of a PDF show ([`crate::materials::pictures`]) is one more passage per page with
-//!   pictures. Search takes each material's best passage.
+//!   pictures of a material show ([`crate::materials::pictures`]) is one more passage per page
+//!   or picture. Search takes each material's best passage.
 //! * **Idempotent and resumable**, like [`crate::kb_embeddings`] (whose guard and retries it
 //!   shares): a material is current when its stored model, dimensions and content hash match,
 //!   and only the others are rebuilt. A material is rebuilt as a whole, in one transaction
@@ -33,7 +34,7 @@ use sqlx::PgPool;
 use crate::embedding::{vector_literal, Embedder};
 use crate::kb_embeddings::{embed_with_retries, finish, BATCH};
 use crate::materials::catalog::{PURPOSE_MATERIAL, SCOPE_PERSONAL, SCOPE_PLATFORM};
-use crate::materials::pictures::PagePictures;
+use crate::materials::pictures::{self, PagePictures};
 use crate::AppState;
 
 /// Longest passage, in characters. The chunker is mirrored by the evaluation of
@@ -64,14 +65,23 @@ pub const KEYWORD_ENOUGH: i64 = 3;
 /// Characters of the passage shown on a card that matched by similarity only.
 const PASSAGE_CHARS: usize = 110;
 
-/// The rows the index covers (`m` is `materials`): every material with text, except the own
+/// The materials the index may cover (`m` is `materials`): all of them, except the own
 /// materials of a disabled or deleted account.
-pub(crate) fn eligible() -> String {
+pub(crate) fn covered() -> String {
     format!(
-        "m.purpose = '{PURPOSE_MATERIAL}' AND btrim(m.text) <> ''
+        "m.purpose = '{PURPOSE_MATERIAL}'
          AND (m.scope = '{SCOPE_PLATFORM}' OR NOT EXISTS (SELECT 1 FROM teachers t
               WHERE t.id = m.teacher_id
                 AND (t.disabled_at IS NOT NULL OR t.deleted_at IS NOT NULL)))"
+    )
+}
+
+/// The rows the index covers: those of [`covered`] with text or with described pictures.
+fn eligible() -> String {
+    format!(
+        "{} AND (btrim(m.text) <> ''
+              OR jsonb_array_length(COALESCE(m.pictures, '[]'::jsonb)) > 0)",
+        covered()
     )
 }
 
@@ -128,7 +138,7 @@ fn passage(chars: &[char], (start, len): (usize, usize)) -> String {
     chars[start..start + len].iter().collect()
 }
 
-/// A passage of the index: a piece of the text (`span`), or what the pictures of a page show.
+/// A passage of the index: a piece of the text (`span`), or what a page or picture shows.
 struct Passage {
     span: Option<(usize, usize)>,
     picture: Option<String>,
@@ -147,8 +157,8 @@ pub fn embed_text(title: &str, category: &str, passage: &str) -> String {
     text.chars().take(EMBED_CHARS).collect()
 }
 
-/// SHA-256 of the recipe version, title, category, text and, for every page of pictures, its
-/// page number and text. Without pictures this is unchanged, so nothing is rebuilt.
+/// SHA-256 of the recipe version, title, category, text and, for every entry of `pictures`, its
+/// number and text. Without pictures this is unchanged, so nothing is rebuilt.
 pub fn content_hash(title: &str, category: &str, text: &str, pictures: &[PagePictures]) -> String {
     let mut h = Sha256::new();
     for part in [RECIPE_VERSION, title, category, text] {
@@ -213,9 +223,15 @@ async fn index_material(
     id: i64,
 ) -> Result<(), String> {
     // Re-read because the text or eligibility may have changed since the run started.
-    type Row = (String, String, String, Option<Json<Vec<PagePictures>>>);
+    type Row = (
+        String,
+        String,
+        String,
+        Option<Json<Vec<PagePictures>>>,
+        Option<String>,
+    );
     let row: Option<Row> = sqlx::query_as(&format!(
-        "SELECT m.title, m.category, m.text, m.pictures FROM materials m
+        "SELECT m.title, m.category, m.text, m.pictures, m.ext FROM materials m
           WHERE m.id = $1 AND {}",
         eligible()
     ))
@@ -223,7 +239,7 @@ async fn index_material(
     .fetch_optional(db)
     .await
     .map_err(|e| format!("database error: {e}"))?;
-    let Some((title, category, text, pictures)) = row else {
+    let Some((title, category, text, pictures, ext)) = row else {
         return Ok(());
     };
     let pictures = pictures.map(|p| p.0).unwrap_or_default();
@@ -236,7 +252,7 @@ async fn index_material(
     let passages: Vec<Passage> = spans
         .chain(pictures.iter().map(|p| Passage {
             span: None,
-            picture: Some(format!("第 {} 頁的圖：{}", p.page, p.text)),
+            picture: Some(pictures::labelled(ext.as_deref(), p)),
         }))
         .collect();
     let texts: Vec<String> = passages
@@ -330,8 +346,8 @@ pub(crate) async fn run_once(
     started_by: Option<i64>,
     force: bool,
 ) -> sqlx::Result<Option<i64>> {
-    // What no longer qualifies (its text was emptied) is never read; a deleted material took
-    // its rows with it.
+    // What no longer qualifies (its text was emptied, with no described pictures) is never read;
+    // a deleted material took its rows with it.
     for table in ["material_chunks", "material_embedding_state"] {
         sqlx::query(&format!(
             "DELETE FROM {table} x USING materials m
@@ -621,6 +637,19 @@ mod tests {
         ] {
             assert_ne!(base, other);
         }
+    }
+
+    #[test]
+    fn the_hash_of_a_pdf_with_pictures_is_the_stored_one() {
+        // A changed value would embed every such material again.
+        let pictures = [PagePictures {
+            page: 2,
+            text: "照片：一座燈塔。".into(),
+        }];
+        assert_eq!(
+            content_hash("港口", "其他", "Boats come home.", &pictures),
+            "f55eb35be28d4f4c7d9b106be0f874e8b6f897631b19db618a9cba69374f52f4"
+        );
     }
 
     fn hit(id: i64, similarity: f32) -> Similar {

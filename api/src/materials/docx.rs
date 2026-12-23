@@ -8,13 +8,19 @@
 use std::collections::{HashMap, HashSet};
 use std::io::{Read, Seek};
 
+use image::ImageFormat;
 use quick_xml::events::{BytesStart, Event};
 use quick_xml::Reader;
+use sha2::{Digest, Sha256};
 
 use crate::text::collapse_ws;
 
 /// Each part of the zip is read up to this many bytes (a zip can inflate without bound).
 const MAX_XML_BYTES: u64 = 64 * 1024 * 1024;
+/// A picture is read up to this many bytes.
+const MAX_PICTURE_BYTES: u64 = 32 * 1024 * 1024;
+/// No more pictures are read from a file once this many bytes came out of it for them.
+const MAX_PICTURES_BYTES: u64 = 256 * 1024 * 1024;
 /// Raised when Word files are read differently, so the platform's are read again
 /// ([`super::reread`]).
 pub const READER_VERSION: i16 = 1;
@@ -55,13 +61,13 @@ impl Paragraph {
 /// headings and labels.
 pub fn paragraphs(data: &[u8]) -> Option<Vec<Paragraph>> {
     let mut archive = zip::ZipArchive::new(std::io::Cursor::new(data)).ok()?;
-    let document = part(&mut archive, "word/document.xml").ok()??;
-    let styles = part(&mut archive, "word/styles.xml")
+    let document = part(&mut archive, "word/document.xml", MAX_XML_BYTES).ok()??;
+    let styles = part(&mut archive, "word/styles.xml", MAX_XML_BYTES)
         .ok()
         .flatten()
         .and_then(|xml| Styles::parse(&xml))
         .unwrap_or_default();
-    let numbering = part(&mut archive, "word/numbering.xml")
+    let numbering = part(&mut archive, "word/numbering.xml", MAX_XML_BYTES)
         .ok()
         .flatten()
         .and_then(|xml| Numbering::parse(&xml))
@@ -73,19 +79,198 @@ pub fn paragraphs(data: &[u8]) -> Option<Vec<Paragraph>> {
 fn part<R: Read + Seek>(
     archive: &mut zip::ZipArchive<R>,
     name: &str,
+    limit: u64,
 ) -> Result<Option<Vec<u8>>, ()> {
     let file = match archive.by_name(name) {
         Ok(file) => file,
         Err(zip::result::ZipError::FileNotFound) => return Ok(None),
         Err(_) => return Err(()),
     };
-    let mut xml = Vec::new();
-    if file.take(MAX_XML_BYTES + 1).read_to_end(&mut xml).is_err()
-        || xml.len() as u64 > MAX_XML_BYTES
-    {
+    let mut bytes = Vec::new();
+    if file.take(limit + 1).read_to_end(&mut bytes).is_err() || bytes.len() as u64 > limit {
         return Err(());
     }
-    Ok(Some(xml))
+    Ok(Some(bytes))
+}
+
+// ---------------------------------------------------------------- pictures
+
+/// The share of a picture cut off at its left, top, right and bottom.
+pub type Crop = [f32; 4];
+
+/// A picture the body of a DOCX shows.
+#[derive(Debug)]
+pub struct Picture {
+    /// The file as stored: the whole picture, also what the document crops off.
+    pub bytes: Vec<u8>,
+    /// Its format, by its bytes: png, jpg, webp or gif.
+    pub ext: &'static str,
+    pub crop: Crop,
+}
+
+/// The pictures the body of a DOCX shows that the server can draw (PNG, JPEG, WebP, GIF), in
+/// document order: each once, those linked from outside left out. Headers and footers are not
+/// read (logos). One is read at a time. None when the file cannot be read.
+pub fn pictures(data: &[u8]) -> impl Iterator<Item = Picture> + '_ {
+    let mut opened = shown_pictures(data);
+    let mut left = MAX_PICTURES_BYTES;
+    let mut seen = HashSet::new();
+    std::iter::from_fn(move || {
+        let (archive, shown) = opened.as_mut()?;
+        for (target, crop) in shown {
+            let (read, picture) = picture_part(archive, &target);
+            left = left.checked_sub(read)?;
+            let Some((ext, bytes)) = picture else {
+                continue;
+            };
+            if seen.insert(<[u8; 32]>::from(Sha256::digest(&bytes))) {
+                return Some(Picture { bytes, ext, crop });
+            }
+        }
+        None
+    })
+}
+
+type Shown<'a> = (
+    zip::ZipArchive<std::io::Cursor<&'a [u8]>>,
+    std::vec::IntoIter<(String, Crop)>,
+);
+
+/// The zip, and the parts the document shows as pictures, with how each is first cropped.
+fn shown_pictures(data: &[u8]) -> Option<Shown<'_>> {
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(data)).ok()?;
+    // Entries that share their data would have it inflated again and again.
+    if archive.has_overlapping_files().ok()? {
+        return None;
+    }
+    let document = part(&mut archive, "word/document.xml", MAX_XML_BYTES).ok()??;
+    let rels = part(&mut archive, "word/_rels/document.xml.rels", MAX_XML_BYTES).ok()??;
+    let targets = targets(&rels)?;
+    let mut seen = HashSet::new();
+    let shown: Vec<_> = picture_ids(&document)?
+        .into_iter()
+        .filter_map(|(id, crop)| {
+            let target = targets.get(&id)?;
+            seen.insert(target).then(|| (target.clone(), crop))
+        })
+        .collect();
+    Some((archive, shown.into_iter()))
+}
+
+/// How many bytes were read of a part and, when it is a picture the server can draw, its format
+/// and content. A part of another format is not read past its first bytes.
+fn picture_part<R: Read + Seek>(
+    archive: &mut zip::ZipArchive<R>,
+    name: &str,
+) -> (u64, Option<(&'static str, Vec<u8>)>) {
+    const HEAD: u64 = 16;
+    let Ok(mut file) = archive.by_name(name) else {
+        return (0, None);
+    };
+    let mut bytes = Vec::new();
+    let head = (&mut file).take(HEAD).read_to_end(&mut bytes);
+    let ext = match image::guess_format(&bytes) {
+        Ok(ImageFormat::Png) => "png",
+        Ok(ImageFormat::Jpeg) => "jpg",
+        Ok(ImageFormat::WebP) => "webp",
+        Ok(ImageFormat::Gif) => "gif",
+        _ => return (bytes.len() as u64, None),
+    };
+    let rest = file
+        .take(MAX_PICTURE_BYTES + 1 - HEAD)
+        .read_to_end(&mut bytes);
+    let read = bytes.len() as u64;
+    let whole = head.is_ok() && rest.is_ok() && read <= MAX_PICTURE_BYTES;
+    (read, whole.then_some((ext, bytes)))
+}
+
+/// The part each relationship of the document points at, by id; external ones are left out.
+fn targets(xml: &[u8]) -> Option<HashMap<String, String>> {
+    let mut reader = Reader::from_reader(xml);
+    let mut buf = Vec::new();
+    let mut out = HashMap::new();
+    loop {
+        match reader.read_event_into(&mut buf) {
+            Ok(Event::Start(e) | Event::Empty(e))
+                if e.local_name().as_ref() == "Relationship"
+                    && attr(&e, "TargetMode").as_deref() != Some("External") =>
+            {
+                if let (Some(id), Some(target)) = (attr(&e, "Id"), attr(&e, "Target")) {
+                    let name = match target.strip_prefix('/') {
+                        Some(absolute) => absolute.to_string(),
+                        None => format!("word/{target}"),
+                    };
+                    out.insert(id, name);
+                }
+            }
+            Ok(Event::Eof) => return Some(out),
+            Ok(_) => {}
+            Err(_) => return None,
+        }
+        buf.clear();
+    }
+}
+
+/// The relationship ids of the pictures the document shows (DrawingML and VML) and their crops,
+/// in order; those in a tracked deletion are gone.
+fn picture_ids(xml: &[u8]) -> Option<Vec<(String, Crop)>> {
+    let mut reader = Reader::from_reader(xml);
+    let mut buf = Vec::new();
+    let mut out = Vec::new();
+    let mut deleted = 0usize;
+    // The last `blip` added a picture, which a `srcRect` after it crops.
+    let mut cropping = false;
+    loop {
+        let event = reader.read_event_into(&mut buf);
+        match &event {
+            Ok(Event::Start(e)) if e.name().as_ref() == "w:del" => deleted += 1,
+            Ok(Event::End(e)) if e.name().as_ref() == "w:del" => {
+                deleted = deleted.saturating_sub(1)
+            }
+            Ok(Event::Start(e) | Event::Empty(e)) if deleted == 0 => {
+                match e.local_name().as_ref() {
+                    "blip" => {
+                        let id = attr(e, "r:embed");
+                        cropping = id.is_some();
+                        out.extend(id.map(|id| (id, Crop::default())));
+                    }
+                    "srcRect" if cropping => {
+                        cropping = false;
+                        if let Some((_, crop)) = out.last_mut() {
+                            *crop =
+                                ["l", "t", "r", "b"].map(|side| share(attr(e, side), 100_000.0));
+                        }
+                    }
+                    "imagedata" => {
+                        cropping = false;
+                        let crop = ["cropleft", "croptop", "cropright", "cropbottom"]
+                            .map(|side| share(attr(e, side), 1.0));
+                        out.extend(attr(e, "r:id").map(|id| (id, crop)));
+                    }
+                    _ => {}
+                }
+            }
+            Ok(Event::Eof) => return Some(out),
+            Ok(_) => {}
+            Err(_) => return None,
+        }
+        buf.clear();
+    }
+}
+
+/// A crop as Word writes it: in `unit`s of the whole (`25000` of 100000 in DrawingML, `0.25`
+/// in VML), as `25%`, or as `16384f` of 65536. A negative one adds a margin and crops nothing.
+fn share(value: Option<String>, unit: f32) -> f32 {
+    let Some(value) = value else { return 0.0 };
+    let (number, unit) = match (value.strip_suffix('%'), value.strip_suffix('f')) {
+        (Some(number), _) => (number, 100.0),
+        (_, Some(number)) => (number, 65536.0),
+        _ => (value.as_str(), unit),
+    };
+    number
+        .trim()
+        .parse::<f32>()
+        .map_or(0.0, |n| (n / unit).clamp(0.0, 1.0))
 }
 
 /// The `name` attribute (`w:val`, `w:styleId`, …), unescaped.
@@ -868,6 +1053,124 @@ pub(crate) mod tests {
             ]
         );
         assert!(got[..12].iter().all(|p| p.cell.is_none()));
+    }
+
+    /// A DOCX of just the body, the relationships of the document and the media files.
+    fn with_pictures(body: &str, rels: &str, media: &[(&str, &[u8])]) -> Vec<u8> {
+        let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        let document = format!("<w:document><w:body>{body}</w:body></w:document>");
+        let rels = format!("<Relationships>{rels}</Relationships>");
+        let parts = [
+            ("word/document.xml", document.as_bytes()),
+            ("word/_rels/document.xml.rels", rels.as_bytes()),
+        ];
+        for (name, bytes) in parts.iter().chain(media) {
+            zip.start_file(*name, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            std::io::Write::write_all(&mut zip, bytes).unwrap();
+        }
+        zip.finish().unwrap().into_inner()
+    }
+
+    #[test]
+    fn the_pictures_of_the_body_come_once_each_in_document_order() {
+        let drawing = |id: &str| format!("<w:drawing><a:blip r:embed=\"{id}\"/></w:drawing>");
+        let body = [
+            drawing("second"),
+            // Word writes a picture twice, for new and old readers.
+            format!(
+                "<mc:AlternateContent><mc:Choice>{}</mc:Choice>\
+                 <mc:Fallback><v:imagedata r:id=\"first\"/></mc:Fallback></mc:AlternateContent>",
+                drawing("first")
+            ),
+            drawing("second"),
+            drawing("same"),
+            drawing("linked"),
+            drawing("missing"),
+            format!("<w:del>{}</w:del>", drawing("deleted")),
+            "<v:shape><v:imagedata r:id=\"old\"></v:imagedata></v:shape>".to_string(),
+        ]
+        .concat();
+        let rel =
+            |id: &str, target: &str| format!("<Relationship Id=\"{id}\" Target=\"{target}\"/>");
+        let rels = [
+            rel("first", "media/image1.png"),
+            rel("second", "/word/media/image2.png"),
+            rel("same", "media/image3.png"),
+            "<Relationship Id=\"linked\" Target=\"media/image4.png\" TargetMode=\"External\"/>"
+                .to_string(),
+            rel("missing", "media/none.png"),
+            rel("deleted", "media/image4.png"),
+            rel("old", "media/image5.wmf"),
+        ]
+        .concat();
+        let file = with_pictures(
+            &body,
+            &rels,
+            &[
+                ("word/media/image1.png", &png("one")),
+                ("word/media/image2.png", &png("two")),
+                ("word/media/image3.png", &png("one")),
+                ("word/media/image4.png", &png("four")),
+                ("word/media/image5.wmf", &png("old")),
+            ],
+        );
+        assert_eq!(files(&file), [png("two"), png("one"), png("old")]);
+        assert!(files(b"not a zip").is_empty());
+        let broken = with_pictures("<w:p></w:r>", &rels, &[]);
+        assert!(files(&broken).is_empty());
+    }
+
+    #[test]
+    fn a_picture_comes_with_its_crop_and_only_in_a_format_the_server_draws() {
+        let body = "<a:blip r:embed=\"emf\"/>\
+                    <pic:blipFill><a:blip r:embed=\"cut\"><a:extLst/></a:blip>\
+                    <a:srcRect l=\"25000\" b=\"10%\" r=\"-5000\"/></pic:blipFill>\
+                    <v:imagedata r:id=\"old\" croptop=\"16384f\" cropright=\"0.5\"/>";
+        let rels: String = ["emf", "cut", "old"]
+            .map(|id| format!("<Relationship Id=\"{id}\" Target=\"media/{id}\"/>"))
+            .concat();
+        let file = with_pictures(
+            body,
+            &rels,
+            &[
+                ("word/media/emf", b"\x01\x00\x00\x00 a drawing"),
+                ("word/media/cut", &png("cut")),
+                ("word/media/old", &png("old")),
+            ],
+        );
+        let got: Vec<_> = pictures(&file).map(|p| (p.ext, p.crop)).collect();
+        assert_eq!(
+            got,
+            [
+                ("png", [0.25, 0.0, 0.0, 0.1]),
+                ("png", [0.0, 0.25, 0.5, 0.0])
+            ]
+        );
+    }
+
+    #[test]
+    fn a_zip_whose_entries_share_their_data_gives_no_pictures() {
+        let rels = "<Relationship Id=\"a\" Target=\"media/a.png\"/>";
+        let file = with_pictures(
+            "<a:blip r:embed=\"a\"/>",
+            rels,
+            &[("word/media/a.png", &png("a"))],
+        );
+        assert_eq!(files(&file).len(), 1);
+        let mut zip = zip::ZipWriter::new_append(std::io::Cursor::new(file)).unwrap();
+        zip.shallow_copy_file("word/media/a.png", "word/media/b.png")
+            .unwrap();
+        assert!(files(&zip.finish().unwrap().into_inner()).is_empty());
+    }
+
+    /// Bytes that pass for a PNG; nothing here decodes them.
+    fn png(name: &str) -> Vec<u8> {
+        [b"\x89PNG\r\n\x1a\n".as_slice(), name.as_bytes()].concat()
+    }
+
+    fn files(data: &[u8]) -> Vec<Vec<u8>> {
+        pictures(data).map(|p| p.bytes).collect()
     }
 
     #[test]

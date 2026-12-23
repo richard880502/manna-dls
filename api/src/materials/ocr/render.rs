@@ -24,8 +24,8 @@ pub const PAGE_WIDTH_PX: u32 = 1400;
 pub const MAX_IMAGE_SIDE: u32 = 1600;
 /// An image that cannot be decoded is sent as it is only below this size.
 pub const MAX_RAW_IMAGE_BYTES: usize = 4 * 1024 * 1024;
-/// Memory the decoder may use for one image (a 48-megapixel photo fits).
-const MAX_DECODE_BYTES: u64 = 256 * 1024 * 1024;
+/// Memory the decoder may use for one image (a 108-megapixel photo fits).
+const MAX_DECODE_BYTES: u64 = 320 * 1024 * 1024;
 const RENDER_TIMEOUT: Duration = Duration::from_secs(90);
 const JPEG_QUALITY: u8 = 90;
 
@@ -207,32 +207,29 @@ async fn pdftoppm(pdf: &Path, dir: &Path, page: i32, scale: &[String]) -> Result
 /// What is sent for an uploaded image (see the module comment). CPU-bound: call it from
 /// `spawn_blocking`.
 pub fn prepare_image(data: &[u8], ext: &str) -> Result<PageImage, String> {
-    let raw_mime = match ext {
-        "png" => "image/png",
-        "jpg" => "image/jpeg",
-        "webp" => "image/webp",
-        "gif" => "image/gif",
-        _ => return Err(MSG_IMAGE_UNREADABLE.to_string()),
-    };
-    let as_is = || {
-        if data.len() <= MAX_RAW_IMAGE_BYTES {
-            Ok(PageImage {
-                bytes: data.to_vec(),
-                mime: raw_mime,
-            })
-        } else {
-            Err(MSG_IMAGE_UNREADABLE.to_string())
-        }
-    };
-    let Ok((image, orientation)) = decode(data) else {
-        return as_is();
-    };
+    raw_mime(ext)?;
+    match decode(data) {
+        Ok((image, orientation)) => prepare_decoded(image, orientation, ext, Some(data)),
+        Err(_) => as_is(data, ext),
+    }
+}
+
+/// [`prepare_image`] for an image already decoded. `file` is what it was decoded from, sent as
+/// it is where that will do; `None` when the image is no longer that of the file (cropped).
+pub(crate) fn prepare_decoded(
+    mut image: DynamicImage,
+    orientation: Orientation,
+    ext: &str,
+    file: Option<&[u8]>,
+) -> Result<PageImage, String> {
     let too_big = image.width().max(image.height()) > MAX_IMAGE_SIDE;
     let upright = orientation == Orientation::NoTransforms;
-    if !too_big && upright && matches!(ext, "png" | "jpg") && data.len() <= MAX_RAW_IMAGE_BYTES {
-        return as_is();
+    let small = |data: &&[u8]| data.len() <= MAX_RAW_IMAGE_BYTES;
+    if !too_big && upright && matches!(ext, "png" | "jpg") {
+        if let Some(data) = file.filter(small) {
+            return as_is(data, ext);
+        }
     }
-    let mut image = image;
     image.apply_orientation(orientation);
     if too_big {
         image = image.resize(MAX_IMAGE_SIDE, MAX_IMAGE_SIDE, FilterType::Triangle);
@@ -240,13 +237,36 @@ pub fn prepare_image(data: &[u8], ext: &str) -> Result<PageImage, String> {
     encode(&image, ext).map_err(|_| MSG_IMAGE_UNREADABLE.to_string())
 }
 
+fn raw_mime(ext: &str) -> Result<&'static str, String> {
+    match ext {
+        "png" => Ok("image/png"),
+        "jpg" => Ok("image/jpeg"),
+        "webp" => Ok("image/webp"),
+        "gif" => Ok("image/gif"),
+        _ => Err(MSG_IMAGE_UNREADABLE.to_string()),
+    }
+}
+
+/// The file itself, when it is small enough to send.
+fn as_is(data: &[u8], ext: &str) -> Result<PageImage, String> {
+    if data.len() > MAX_RAW_IMAGE_BYTES {
+        return Err(MSG_IMAGE_UNREADABLE.to_string());
+    }
+    Ok(PageImage {
+        bytes: data.to_vec(),
+        mime: raw_mime(ext)?,
+    })
+}
+
 /// Decodes an image within the memory limit, with its EXIF orientation (not yet applied).
 pub(crate) fn decode(data: &[u8]) -> image::ImageResult<(DynamicImage, Orientation)> {
     let mut reader = ImageReader::new(Cursor::new(data)).with_guessed_format()?;
     let mut limits = Limits::default();
     limits.max_alloc = Some(MAX_DECODE_BYTES);
-    reader.limits(limits);
+    reader.limits(limits.clone());
     let mut decoder = reader.into_decoder()?;
+    // `from_decoder` allocates the whole image without asking the limits.
+    limits.reserve(decoder.total_bytes())?;
     let orientation = decoder.orientation().unwrap_or(Orientation::NoTransforms);
     Ok((DynamicImage::from_decoder(decoder)?, orientation))
 }
@@ -322,6 +342,19 @@ mod tests {
             prepare_image(&big_junk, "png"),
             Err(MSG_IMAGE_UNREADABLE.to_string())
         );
+    }
+
+    #[test]
+    fn an_image_too_large_to_decode_is_refused() {
+        let mut jpeg = Cursor::new(Vec::new());
+        DynamicImage::ImageRgb8(image::RgbImage::new(8, 8))
+            .write_to(&mut jpeg, ImageFormat::Jpeg)
+            .unwrap();
+        let mut jpeg = jpeg.into_inner();
+        // The frame header says 20000 × 20000: 1.2 GB decoded.
+        let frame = jpeg.windows(2).position(|w| w == [0xff, 0xc0]).unwrap();
+        jpeg[frame + 5..frame + 9].copy_from_slice(&[0x4e, 0x20, 0x4e, 0x20]);
+        assert!(matches!(decode(&jpeg), Err(image::ImageError::Limits(_))));
     }
 
     #[test]

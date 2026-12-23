@@ -14,7 +14,7 @@ use std::time::Duration;
 use axum::http::StatusCode;
 use manna_api::config::Config;
 use manna_api::embedding::EmbeddingConfig;
-use manna_api::material_embeddings::{embed_text, similar};
+use manna_api::material_embeddings::{embed_text, similar, Similar};
 use manna_api::materials::ocr::{self, OcrConfig};
 use manna_api::materials::pictures;
 use manna_api::storage::StorageConfig;
@@ -1041,10 +1041,9 @@ async fn a_pdf_is_found_by_what_its_pictures_show() {
         return;
     }
     let dir = TempDir::new();
-    let app = test_app!(|c: &mut Config| {
-        dir.configure(None, Some(OcrConfig::fake()))(c);
-        c.embedding = EmbeddingConfig::fake();
-    });
+    let Some(app) = picture_app(&dir).await else {
+        return;
+    };
     let (t, teacher_id) = app.teacher_with_id("T-OCR-1", "general").await;
     let two_pages = pdf(&[LINES.to_vec(), LINES.to_vec()]);
     let one_page = pdf(&[LINES.to_vec()]);
@@ -1061,13 +1060,7 @@ async fn a_pdf_is_found_by_what_its_pictures_show() {
             // The provider was down: left for the next run.
             (down, Value::Null),
         ] {
-            let stored: Option<Value> =
-                sqlx::query_scalar("SELECT pictures FROM materials WHERE id = $1")
-                    .bind(id)
-                    .fetch_one(&app.db)
-                    .await
-                    .unwrap();
-            assert_eq!(stored.unwrap_or_default(), expected);
+            assert_eq!(stored_pictures(&app, id).await, expected);
         }
         let down_tries: i32 =
             sqlx::query_scalar("SELECT pictures_tries FROM materials WHERE id = $1")
@@ -1077,28 +1070,191 @@ async fn a_pdf_is_found_by_what_its_pictures_show() {
                 .unwrap();
         assert_eq!(down_tries, tries);
     }
-    let asked: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM ai_interactions
-          WHERE module = 'material_pictures' AND input_snapshot->>'material_id' = $1",
-    )
-    .bind(turtle.to_string())
-    .fetch_one(&app.db)
-    .await
-    .unwrap();
-    assert_eq!(asked, 2);
+    assert_eq!(pictures_asked(&app, turtle).await, [1, 2]);
 
-    manna_api::kb_embeddings::spawn_sync(&app.state, "manual", None, false);
     let picture = "第 1 頁的圖：照片：一隻海龜。\nPhoto: a turtle.";
     let query = embed_text("FAKE_PICTURE", "其他", picture);
+    let hits = indexed_hits(&app, &query, teacher_id, 2).await;
+    assert_eq!((hits[0].id, hits[0].passage.as_str()), (turtle, picture));
+}
+
+/// The app with OCR, embeddings and the file storage in `dir`, all fake.
+async fn picture_app(dir: &TempDir) -> Option<common::TestApp> {
+    common::TestApp::new(|c: &mut Config| {
+        dir.configure(None, Some(OcrConfig::fake()))(c);
+        c.embedding = EmbeddingConfig::fake();
+    })
+    .await
+}
+
+async fn stored_pictures(app: &common::TestApp, id: i64) -> Value {
+    sqlx::query_scalar::<_, Option<Value>>("SELECT pictures FROM materials WHERE id = $1")
+        .bind(id)
+        .fetch_one(&app.db)
+        .await
+        .unwrap()
+        .unwrap_or_default()
+}
+
+/// The numbers of the pages or pictures the picture model was asked about.
+async fn pictures_asked(app: &common::TestApp, id: i64) -> Vec<i32> {
+    sqlx::query_scalar(
+        "SELECT (input_snapshot->>'page')::int FROM ai_interactions
+          WHERE module = 'material_pictures' AND input_snapshot->>'material_id' = $1
+          ORDER BY id",
+    )
+    .bind(id.to_string())
+    .fetch_all(&app.db)
+    .await
+    .unwrap()
+}
+
+/// Runs the index and waits until `count` of the teacher's materials are near `query`.
+async fn indexed_hits(
+    app: &common::TestApp,
+    query: &str,
+    teacher_id: i64,
+    count: usize,
+) -> Vec<Similar> {
+    manna_api::kb_embeddings::spawn_sync(&app.state, "manual", None, false);
     let mut hits = Vec::new();
     for _ in 0..100 {
-        hits = similar(&app.db, &app.state.embedder, &query, Some(teacher_id))
+        hits = similar(&app.db, &app.state.embedder, query, Some(teacher_id))
             .await
             .unwrap_or_default();
-        if hits.len() == 2 {
+        if hits.len() == count {
             break;
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
-    assert_eq!((hits[0].id, hits[0].passage.as_str()), (turtle, picture));
+    hits
+}
+
+/// The teacher's material is found by `passage`, in the index and in the list; another teacher
+/// finds nothing with it.
+async fn found_only_by_its_owner(
+    app: &common::TestApp,
+    (t, teacher_id): (&str, i64),
+    id: i64,
+    passage: &str,
+    title: &str,
+) {
+    let (other, other_id) = app.teacher_with_id("T-OCR-2", "general").await;
+    let query = embed_text(title, "其他", passage);
+    let hits = indexed_hits(app, &query, teacher_id, 1).await;
+    assert_eq!((hits[0].id, hits[0].passage.as_str()), (id, passage));
+    assert!(
+        similar(&app.db, &app.state.embedder, &query, Some(other_id))
+            .await
+            .is_none()
+    );
+
+    // No word of this is in the file: it is in the list by its picture alone.
+    let encoded: String = passage.bytes().map(|b| format!("%{b:02X}")).collect();
+    let path = format!("/api/browse/materials?area=mine&q={encoded}");
+    let (s, v) = app.get(&path, Some(t)).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["total"], 1, "{v}");
+    let card = &v["items"][0];
+    assert_eq!(card["id"], id);
+    let snippet = passage.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert_eq!(
+        card["match"],
+        json!({ "fields": ["similar"], "snippet": snippet })
+    );
+    assert_eq!(
+        (&card["excerpt"], &card["word_count"]),
+        (&json!(""), &json!(0))
+    );
+    let (s, v) = app.get(&path, Some(&other)).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["total"], 0, "{v}");
+}
+
+/// A DOCX without text whose body shows `shown` (indexes into `media`), in that order.
+fn docx_of_pictures(media: &[Vec<u8>], shown: &[usize]) -> Vec<u8> {
+    let body: String = shown
+        .iter()
+        .map(|i| format!("<w:p><w:r><w:drawing><a:blip r:embed=\"r{i}\"/></w:drawing></w:r></w:p>"))
+        .collect();
+    let rels: String = (0..media.len())
+        .map(|i| format!("<Relationship Id=\"r{i}\" Target=\"media/image{i}.png\"/>"))
+        .collect();
+    let document = format!(
+        "<w:document xmlns:w=\"w\" xmlns:a=\"a\" xmlns:r=\"r\"><w:body>{body}</w:body></w:document>"
+    );
+    let mut parts = vec![
+        ("[Content_Types].xml".to_string(), b"<Types/>".to_vec()),
+        ("word/document.xml".to_string(), document.into_bytes()),
+        (
+            "word/_rels/document.xml.rels".to_string(),
+            format!("<Relationships>{rels}</Relationships>").into_bytes(),
+        ),
+    ];
+    for (i, bytes) in media.iter().enumerate() {
+        parts.push((format!("word/media/image{i}.png"), bytes.clone()));
+    }
+    let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    for (name, bytes) in parts {
+        zip.start_file(name, zip::write::SimpleFileOptions::default())
+            .unwrap();
+        std::io::Write::write_all(&mut zip, &bytes).unwrap();
+    }
+    zip.finish().unwrap().into_inner()
+}
+
+#[tokio::test]
+async fn a_word_file_is_found_by_what_its_pictures_show() {
+    let dir = TempDir::new();
+    let Some(app) = picture_app(&dir).await else {
+        return;
+    };
+    let (t, teacher_id) = app.teacher_with_id("T-OCR-1", "general").await;
+    // A tiny icon, a picture shown twice and another picture.
+    let media = [png(16, 16), png(320, 200), png(200, 150)];
+    let file = docx_of_pictures(&media, &[0, 1, 1, 2]);
+    let id = id_of(&upload(&app, &t, "FAKE_PICTURE.docx", &file).await);
+    let plain = common::fixtures::docx(&LINES);
+    let without = id_of(&upload(&app, &t, "plain.docx", &plain).await);
+
+    for _ in 0..2 {
+        pictures::describe_new(&app.state).await.unwrap();
+    }
+    assert_eq!(
+        stored_pictures(&app, id).await,
+        json!([{ "page": 1, "text": "照片：一隻海龜。\nPhoto: a turtle." }])
+    );
+    assert_eq!(pictures_asked(&app, id).await, [1, 2]);
+    assert_eq!(stored_pictures(&app, without).await, json!([]));
+    assert!(pictures_asked(&app, without).await.is_empty());
+
+    // Away again, so that the list below has one material to find.
+    let (s, v) = app
+        .delete(&format!("/api/materials/{without}"), Some(&t))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let passage = "第 1 張圖：照片：一隻海龜。\nPhoto: a turtle.";
+    found_only_by_its_owner(&app, (&t, teacher_id), id, passage, "FAKE_PICTURE").await;
+}
+
+#[tokio::test]
+async fn an_image_without_text_is_found_by_what_it_shows() {
+    let dir = TempDir::new();
+    let Some(app) = picture_app(&dir).await else {
+        return;
+    };
+    let (t, teacher_id) = app.teacher_with_id("T-OCR-1", "general").await;
+    let name = "FAKE_PICTURE FAKE_OCR_BLANK.png";
+    let id = id_of(&upload(&app, &t, name, &png(320, 200)).await);
+    let read = finished_ocr(&app, &t, id).await;
+    assert_eq!(
+        (&read["ocr"]["status"], &read["text"]),
+        (&json!("done"), &json!(""))
+    );
+
+    pictures::describe_new(&app.state).await.unwrap();
+    assert_eq!(pictures_asked(&app, id).await, [1]);
+    let passage = "圖片內容：照片：一隻海龜。\nPhoto: a turtle.";
+    let title = "FAKE_PICTURE FAKE_OCR_BLANK";
+    found_only_by_its_owner(&app, (&t, teacher_id), id, passage, title).await;
 }

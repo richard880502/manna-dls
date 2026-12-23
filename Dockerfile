@@ -32,7 +32,7 @@ RUN cargo build --release --locked \
 # ---------- runtime ----------
 FROM debian:bookworm-slim
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates fonts-wqy-microhei poppler-utils \
+ && apt-get install -y --no-install-recommends ca-certificates fonts-wqy-microhei poppler-utils poppler-data \
  && rm -rf /var/lib/apt/lists/* \
  && useradd --system --uid 10001 app \
  && mkdir -p /app/data/materials \
@@ -42,6 +42,8 @@ COPY --from=api /usr/local/bin/manna-api /app/manna-api
 COPY --from=web /src/web/dist /app/web-dist
 # fonts-wqy-microhei: Chinese glyphs for worksheet PDFs (teacher notes); Latin fonts are built in.
 # poppler-utils: pdftoppm/pdfinfo render scanned PDF pages for OCR (docs/API.md「Phase 2.10」).
+# poppler-data: without it a PDF whose Chinese font is not embedded is drawn without those
+# characters (看原檔, OCR, picture descriptions).
 ENV STATIC_DIR=/app/web-dist \
     WORKSHEET_CJK_FONT=/usr/share/fonts/truetype/wqy/wqy-microhei.ttc \
     PORT=8080 \
