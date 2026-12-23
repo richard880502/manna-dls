@@ -333,6 +333,20 @@ pub fn accept_upload(filename: &str) -> AppResult<(u64, String)> {
     }
 }
 
+/// The finished upload: its type, its size, then whether the bytes are what the name says
+/// (`unreadable` if not).
+pub fn check_upload(filename: &str, data: &[u8], unreadable: &str) -> AppResult<()> {
+    let file_type = crate::materials::picture_type_for_name(filename)
+        .ok_or_else(|| AppError::bad_request(MSG_IMAGE_TYPE))?;
+    if data.len() as u64 > MAX_IMAGE_BYTES {
+        return Err(AppError::bad_request(MSG_IMAGE_TOO_BIG));
+    }
+    if !crate::materials::content_matches(file_type, data) {
+        return Err(AppError::bad_request(unreadable));
+    }
+    Ok(())
+}
+
 /// Adds one picture to the owner's post, unpublished: nobody else sees it until the owner's
 /// 分享／儲存 lists it ([`keep_images`]). `data` is within [`MAX_IMAGE_BYTES`] already.
 pub async fn add_image(
@@ -343,14 +357,7 @@ pub async fn add_image(
     data: Bytes,
 ) -> AppResult<ImageRef> {
     let storage = state.storage()?;
-    let file_type = crate::materials::picture_type_for_name(filename)
-        .ok_or_else(|| AppError::bad_request(MSG_IMAGE_TYPE))?;
-    if data.len() as u64 > MAX_IMAGE_BYTES {
-        return Err(AppError::bad_request(MSG_IMAGE_TOO_BIG));
-    }
-    if !crate::materials::content_matches(file_type, &data) {
-        return Err(AppError::bad_request(MSG_IMAGE_UNREADABLE));
-    }
+    check_upload(filename, &data, MSG_IMAGE_UNREADABLE)?;
     // Decoding and writing JPEG again is what drops EXIF, GPS and every other metadata block.
     let (bytes, width, height) = tokio::task::spawn_blocking(move || {
         crate::materials::thumbnail::normalize_jpeg(

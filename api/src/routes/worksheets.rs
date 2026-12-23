@@ -663,16 +663,7 @@ pub async fn upload_image(
     let ws = store::owned(&state.db, id, teacher.id()).await?;
     state.storage()?;
     let _slot = upload_slot(&state).await?;
-    let file = single_file(
-        &mut form,
-        |name| match crate::materials::file_type_for_name(name) {
-            Some(t) if t.kind == crate::materials::Kind::Image => any_material(name),
-            _ => Err(AppError::bad_request(
-                "只能上傳圖片（.png、.jpg、.webp、.gif）。",
-            )),
-        },
-    )
-    .await?;
+    let file = single_file(&mut form, picture_upload).await?;
     let Some((filename, data)) = file else {
         return Err(AppError::bad_request("請選擇要上傳的圖片。"));
     };

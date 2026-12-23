@@ -13,7 +13,7 @@ use serde::Serialize;
 use serde_json::json;
 
 use crate::audit::log_usage;
-use crate::community::attachments::{MAX_IMAGE_BYTES, MSG_IMAGE_TOO_BIG, MSG_IMAGE_TYPE};
+use crate::community::attachments::check_upload;
 use crate::error::{AppError, AppResult};
 use crate::AppState;
 
@@ -146,14 +146,7 @@ pub async fn upload(
     data: Bytes,
 ) -> AppResult<Changed> {
     let storage = state.storage()?;
-    let file_type = crate::materials::picture_type_for_name(filename)
-        .ok_or_else(|| AppError::bad_request(MSG_IMAGE_TYPE))?;
-    if data.len() as u64 > MAX_IMAGE_BYTES {
-        return Err(AppError::bad_request(MSG_IMAGE_TOO_BIG));
-    }
-    if !crate::materials::content_matches(file_type, &data) {
-        return Err(AppError::bad_request(MSG_UNREADABLE));
-    }
+    check_upload(filename, &data, MSG_UNREADABLE)?;
     let bytes = tokio::task::spawn_blocking(move || square_jpeg(&data))
         .await
         .map_err(|e| AppError::Internal(anyhow::anyhow!("avatar task failed: {e}")))?
