@@ -3,7 +3,8 @@
 //! `worksheet` / `assessment` / `comprehension` / `tiered` create an ordinary worksheet (the
 //! same code as `POST /api/worksheets`, with the session's options and request) and start its
 //! generation while the request is still there; the turn then stays `running` until the
-//! worksheet's jobs are over ([`super::store::refresh`]). A `kit` does the same with a tiered
+//! worksheet's jobs are over (closed by the queue's `worksheet_run` job, or by the next
+//! [`super::store::refresh`]). A `kit` does the same with a tiered
 //! worksheet and also spawns the activity plan; it is closed when both are over
 //! ([`super::store::close_kit`]). Every other kind is one spawned task that ends with
 //! [`super::store::finish`].

@@ -15,7 +15,7 @@
 ## 資料
 
 - `prep_sessions`：`id`、`teacher_id`（只有擁有者能存取，其他人的 id 回 404）、`title`（≤200；預設為教材標題，沒有教材時為主題，再沒有就是第一個請求的前 40 字）、`material_id`（教材庫教材；教材刪除時變成 null）、`topic`（≤200，沒有教材時用）、`class_id`、`template_id`（刪除時都變成 null）、`options`（JSONB，出題選項，預設 `{}`）、`created_at`、`updated_at`。
-- `prep_turns`：`id`、`session_id`（刪除對話時一起刪除）、`seq`（對話內從 1 起編號）、`kind`、`request`（≤2000：老師打的字，或按鈕的名稱）、`status`（`running`｜`done`｜`failed`）、`error`（失敗原因，中文）、`worksheet_id`（這一輪做出的學習單）、`result`（JSONB）、`interaction_id`（產生結果的 `ai_interactions`）、`created_at`、`finished_at`。同一個對話同時只會有一輪在跑（部分唯一索引）。
+- `prep_turns`：`id`、`session_id`（刪除對話時一起刪除）、`seq`（對話內從 1 起編號）、`kind`、`request`（≤2000：老師打的字，或按鈕的名稱）、`status`（`running`｜`done`｜`failed`）、`error`（失敗原因，中文）、`worksheet_id`（這一輪做出的學習單）、`result`（JSONB）、`interaction_id`（產生結果的 `ai_interactions`）、`created_at`、`finished_at`（佇列開啟時，學習單一產生完就記下，不必等老師打開對話，#638）。同一個對話同時只會有一輪在跑（部分唯一索引）。
 - **刪除備課＝整份隱藏**（migration 0033）：對話和在對話裡做的每一份學習單在同一個交易裡標成已刪除（`prep_sessions.deleted_at`、`worksheets.deleted_at`），教師從此看不到（都回 404、不在任何清單裡），資料連同所有輪次保留給研究紀錄。教師附上的圖片（`prep_images`）仍真的刪掉：先刪儲存空間裡的檔案（失敗就整個不刪並告訴教師），再刪它們的列。學習單保存的預覽圖也刪掉。記 `prep_session_deleted`。0033 以前刪掉的對話是真的刪除，它們的學習單留在 /worksheets（`prep_session_id` 為 null）。
 - `worksheets` 新增 `prep_session_id`（做出這份學習單的對話）。`worksheet_versions.cause` 新增 `revise`。
 - `prompt_versions` 新增 `prep_activity`（第 1、2、3、4 版）、`prep_ask`、`prep_revise`、`siop_selfcheck`。`scaffolds` 新增 `SC-PREP-ACTIVITY`（第 4 版的 prompt 起用 scaffold 第 2 版）、`SC-PREP-ASK`、`SC-PREP-REVISE`、`SC-SIOP-SELFCHECK`。

@@ -329,7 +329,7 @@ for attempt in 0..=AI_RATE_LIMIT_RETRIES:
 ### 決定
 
 - **整份學習單重跑 = 從頭重做**（不是跳過 `done` 的步驟）。理由：一次產生的結果只在最後組合、存成一個版本，中間步驟的輸出只在記憶體裡，跳過已完成的步驟就沒有東西可接；而且各步驟的提示會用到前面步驟的輸出。重跑前把這次的工作列全部設回 `queued`、清掉結果。已知的小缺口：存完新版本、還沒結束最後一個工作之間當機，重跑會多出一個內容相近的版本（`AI_JOB_MAX_ATTEMPTS` 限制最多重跑次數）。
-- **備課輪次與學習單的兩筆佇列不會互相等待，所以不會死結**：做學習單的輪次（`worksheet`／`assessment`／`comprehension`／`tiered`）**自己沒有佇列項目**，它的工作就是它的學習單那一筆 `worksheet_run`；輪次在 `store::refresh` 裡等學習單的工作列結束才關閉（原本就是這樣）。教學套件有兩筆（活動規劃的 `prep_turn`、學習單的 `worksheet_run`），兩筆都只做自己的事、不等對方，由 `close_kit` 在兩邊都結束後關閉。教學套件的活動規劃是在學習單**建立（`start_worksheet`）之後**才排隊（不在建立輪次的交易裡），因為它要知道學習單有沒有成功開始（`params.worksheet_error` 是系統固定訊息，不含老師打的字）。等範本讀完的 `worksheet` 輪次（`spawn_after_template`）仍是一般的背景任務，不進佇列，因為它大部分時間在等別的工作，佔著名額只會卡住；等範本好了才呼叫 `start_worksheet`，那時才排學習單那一筆。
+- **備課輪次與學習單的兩筆佇列不會互相等待，所以不會死結**：做學習單的輪次（`worksheet`／`assessment`／`comprehension`／`tiered`）**自己沒有佇列項目**，它的工作就是它的學習單那一筆 `worksheet_run`；學習單的工作列結束後，`worksheet_run` 處理器馬上用 `store::refresh_waiting_on` 關閉輪次，不必等老師打開對話（#638）；打開對話時的 `store::refresh` 仍會補關，當作備援。教學套件有兩筆（活動規劃的 `prep_turn`、學習單的 `worksheet_run`），兩筆都只做自己的事、不等對方，由 `close_kit` 在兩邊都結束後關閉。教學套件的活動規劃是在學習單**建立（`start_worksheet`）之後**才排隊（不在建立輪次的交易裡），因為它要知道學習單有沒有成功開始（`params.worksheet_error` 是系統固定訊息，不含老師打的字）。等範本讀完的 `worksheet` 輪次（`spawn_after_template`）仍是一般的背景任務，不進佇列，因為它大部分時間在等別的工作，佔著名額只會卡住；等範本好了才呼叫 `start_worksheet`，那時才排學習單那一筆。
 - **stale 規則**：`prep/store.rs` `refresh` 與 `worksheet/ai.rs` `expire_stale` 對「有排隊中或執行中的佇列工作」的輪次／工作列不判失敗（執行中的是否還活著由租約決定）；沒有佇列工作的照舊以年齡判斷（所以關閉佇列時行為不變）。
 - `resources`（找教學資源）不呼叫文字模型，不進佇列。
 
