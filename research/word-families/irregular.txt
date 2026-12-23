@@ -1,0 +1,86 @@
+# Common word families the MorphyNet table does not join, one family per line.
+# Only words that share a meaning a high-school teacher would teach together. When in doubt,
+# leave it out.
+succeed success successful successfully unsuccessful
+science scientific scientifically scientist
+strong strongly strength strengthen
+high highly height heighten
+long length lengthen lengthy
+wide widely width widen
+broad breadth broaden
+deep deeply depth deepen
+hot heat
+proud proudly pride
+die death dead deadly
+live life alive lively living
+choose choice
+advise advice adviser advisor
+believe belief believer believable unbelievable
+relieve relief
+analyze analyse analysis analytical analyst
+describe description descriptive
+prescribe prescription
+subscribe subscription
+receive receipt reception receiver receptive
+deceive deceit deception deceptive
+perceive perception perceptive
+conceive concept conception conceivable
+produce production product productive productivity producer
+reduce reduction
+introduce introduction introductory
+reproduce reproduction
+satisfy satisfaction satisfactory unsatisfactory
+classify classification
+justify justification
+identify identification identity
+modify modification
+qualify qualification
+recognize recognise recognition recognizable
+apply application applicant applicable
+poor poverty
+sell sale
+speak speech spoken speaker
+give gift
+see sight
+know knowledge
+lose loss
+prove proof
+save safe safely safety
+grow growth
+weigh weight
+decide decision decisive decisively indecisive
+depend dependent dependence independent independence
+compete competition competitive competitor
+economy economic economical economically economist
+technology technological technologically
+pollute pollution pollutant polluted
+destroy destruction destructive
+explode explosion explosive
+explain explanation
+pronounce pronunciation
+announce announcement announcer
+maintain maintenance
+enter entrance entry
+please pleasant pleasure
+curious curiosity
+generous generosity
+anxious anxiety
+able ability unable disable disability
+respond response responsible responsibility
+occur occurrence
+prefer preference
+permit permission
+admit admission
+divide division
+conclude conclusion
+include inclusion inclusive
+expand expansion
+extend extension extensive
+attend attendance
+defend defense defensive
+offend offense offensive
+suspend suspension
+repeat repetition
+compare comparison comparative
+vary various variety variation variable
+important importantly importance unimportant
