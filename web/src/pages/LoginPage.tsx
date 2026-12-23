@@ -1,6 +1,8 @@
 import { useLoad } from "../lib/useLoad";
 import { Link, Navigate, useSearchParams } from "react-router";
 import { api } from "../api/client";
+import { AboutDialog } from "../components/about/AboutDialog";
+import { useAboutDialog } from "../components/about/useAboutDialog";
 import { DemoBanner, ErrorText, LoadError, Loading } from "../components/common";
 import { Lupine } from "../components/shell/Lupine";
 import { GoogleButton } from "../components/GoogleButton";
@@ -15,6 +17,7 @@ export function LoginPage() {
   const next = safeNext(params.get("next"));
   const googleError = googleErrorMessage(params.get("error"));
   const { data: auth, loading, error, reload } = useLoad(api.authConfig);
+  const about = useAboutDialog(!params.has("error") && !sessionNotice);
 
   if (token && teacher) return <Navigate to={isOwnPage(next) ? "/" : next} replace />;
   const google = auth?.google === true;
@@ -32,7 +35,21 @@ export function LoginPage() {
             </div>
           </div>
           <h1 id="login-title">教師登入</h1>
-          <p className="login-about">第一次來？先看看<Link to="/about">蔓娜是什麼</Link>。</p>
+          <p className="login-about">
+            第一次來？先看看
+            <button
+              type="button"
+              className="text-link is-plain"
+              onClick={(event) => {
+                // Safari does not focus a clicked button; the dialog returns focus to what had it.
+                event.currentTarget.focus();
+                about.show();
+              }}
+            >
+              蔓娜是什麼
+            </button>
+            。
+          </p>
           {loading && <Loading />}
           {google && !auth.registration_open && (
             <p>目前不開放註冊，只有已經有帳號的老師可以登入。</p>
@@ -57,6 +74,7 @@ export function LoginPage() {
           )}
         </section>
       </div>
+      {about.open && <AboutDialog onClose={about.close} />}
     </>
   );
 }

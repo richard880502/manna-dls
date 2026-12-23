@@ -899,6 +899,8 @@
 }
 
 .about-page > p,
+.about-dialog > p,
+.about-dialog .about-greeting,
 .about-list {
   line-height: var(--leading-body);
 }
@@ -915,6 +917,58 @@
 
 .about-list li + li {
   margin-top: var(--space-xs);
+}
+
+.about-head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-md);
+}
+
+.about-dialog-mark {
+  flex: none;
+  width: 3.5rem;
+  height: 4.25rem;
+}
+
+.about-dialog .about-greeting {
+  margin-top: 0;
+}
+
+.about-dialog .about-list {
+  padding: var(--space-md);
+  border-radius: var(--radius-card);
+  background: var(--color-accent-wash);
+}
+
+.about-dialog .about-list li + li {
+  margin-top: var(--space-sm);
+}
+
+/* The funding and contact lines are secondary to the introduction. */
+.about-dialog > p {
+  color: var(--color-muted);
+  font-size: var(--text-sm);
+}
+
+.about-dialog-done {
+  margin-top: var(--space-lg);
+}
+
+@media (max-width: 40rem) {
+  .about-dialog-mark {
+    width: 2.75rem;
+    height: 3.25rem;
+  }
+
+  .about-dialog-done {
+    width: 100%;
+  }
+}
+
+/* The greeting takes focus only so the pop-up opens at the top; it is not a control. */
+.about-dialog .about-greeting:focus-visible {
+  outline: none;
 }
 
 .about-footer {
