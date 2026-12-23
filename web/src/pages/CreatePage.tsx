@@ -3,18 +3,6 @@ import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } 
 import { api, errorMessage } from "../api/client";
 import type { CreatePrepSessionRequest, ObjectiveDraftRequest } from "../api/types";
 import { BloomPicker } from "../components/bloom/BloomPicker";
-import {
-  DEFAULT_PRESET,
-  TOTAL_MAX,
-  TOTAL_MIN,
-  countsFor,
-  countsLine,
-  countsTotal,
-  minutesLine,
-  nonZeroCounts,
-  type BloomCounts,
-  type PresetId,
-} from "../components/bloom/presets";
 import { ErrorText } from "../components/common";
 import { Icon } from "../components/Icon";
 import { PICK_MATERIAL } from "../components/library/labels";
@@ -65,14 +53,26 @@ import {
   styleLine,
   type Tool,
 } from "../lib/create";
+import {
+  DEFAULT_PRESET,
+  TOTAL_MAX,
+  TOTAL_MIN,
+  compactCounts,
+  countsFor,
+  countsLine,
+  countsTotal,
+  estimatedMinutes,
+  type BloomPresetId,
+  type FullCounts,
+} from "../lib/bloom";
 import { MATERIAL_TEXT_MAX } from "../lib/materials";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
 import { useLoad } from "../lib/useLoad";
 import { useWorksheetActivity } from "../lib/useWorksheetActivity";
 
 /** 「8 題，記憶 1、理解 2、應用 2、分析 2、評鑑 1，約 20 分鐘」 */
-export function summaryLine(total: number, counts: BloomCounts): string {
-  return [`${total} 題`, countsLine(counts), minutesLine(total)].filter(Boolean).join("，");
+export function summaryLine(total: number, counts: FullCounts): string {
+  return [`${total} 題`, countsLine(counts), `約 ${estimatedMinutes(total)} 分鐘`].filter(Boolean).join("，");
 }
 
 /**
@@ -132,8 +132,8 @@ function Generator({ tool }: { tool: Tool }) {
   /** 課堂活動 makes no worksheet. */
   const asksUnit = tool !== "activity";
   const unitId = asksUnit ? pickedUnit(units, unitPick) : null;
-  const [preset, setPreset] = useState<PresetId>(DEFAULT_PRESET);
-  const [custom, setCustom] = useState<BloomCounts | null>(null);
+  const [preset, setPreset] = useState<BloomPresetId>(DEFAULT_PRESET);
+  const [custom, setCustom] = useState<FullCounts | null>(null);
   /** null: the default. */
   const [count, setCount] = useState<number | null>(null);
   const [formats, setFormats] = useState<string[]>([]);
@@ -149,7 +149,9 @@ function Generator({ tool }: { tool: Tool }) {
   const defaultClass = classes?.some((c) => c.id === currentClassId) ? currentClassId : null;
   const classId = classPick === undefined ? defaultClass : classPick;
   const chosenTotal = count ?? DEFAULT_COUNT;
-  const counts = countsFor(preset, chosenTotal, custom);
+  // 自訂 without counts of her own yet shows the default preset's.
+  const counts =
+    preset === "custom" ? (custom ?? countsFor(DEFAULT_PRESET, chosenTotal)) : countsFor(preset, chosenTotal);
   const total = preset === "custom" ? countsTotal(counts) : chosenTotal;
   const totalOff = fields.bloom && (total < TOTAL_MIN || total > TOTAL_MAX);
 
@@ -288,7 +290,7 @@ function Generator({ tool }: { tool: Tool }) {
     if (next?.kind === "material") setPicked((p) => (p?.picked?.id === next.material.id ? null : p));
   }
 
-  function choosePreset(next: PresetId) {
+  function choosePreset(next: BloomPresetId) {
     // 自訂 starts from what the chosen preset gives now, so the teacher adjusts from there.
     if (next === "custom" && preset !== "custom") setCustom(counts);
     setPreset(next);
@@ -350,7 +352,7 @@ function Generator({ tool }: { tool: Tool }) {
     if (material === null) return;
     const options: NonNullable<CreatePrepSessionRequest["options"]> = {};
     if (fields.bloom) {
-      options.bloom_counts = nonZeroCounts(counts);
+      options.bloom_counts = compactCounts(counts);
       options.question_count = total;
     }
     // In the fixed order, whatever order they were pressed in.

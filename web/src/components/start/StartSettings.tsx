@@ -5,8 +5,7 @@ import { MANNA_DECIDES, MANNA_DECIDES_HINT } from "../../lib/pictureAsks";
 import { PictureAsks } from "../worksheet/PictureAsks";
 import { ErrorText } from "../common";
 import { UNIT_PICK_HINT, byActivity } from "../home/UnitPick";
-import { BLOOM_PRESETS, countsFor, countsLine } from "../bloom/presets";
-import type { FixedPresetId } from "../../lib/bloom";
+import { FIXED_PRESETS, countsFor, countsLine, type FixedPresetId } from "../../lib/bloom";
 import {
   COUNT_MAX,
   COUNT_MIN,
@@ -313,11 +312,11 @@ export function StartSettings({
               settled();
             }}
           />
-          {BLOOM_PRESETS.map((p) => (
+          {FIXED_PRESETS.map((p) => (
             <StartOption
               key={p.id}
               title={presetTitle(p.label)}
-              hint={countsLine(countsFor(p.id, bloomTotal, null))}
+              hint={countsLine(countsFor(p.id, bloomTotal))}
               disabled={busy}
               onClick={() => {
                 setBloom(p.id);

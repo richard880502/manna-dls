@@ -14,7 +14,7 @@ import { ErrorText } from "../common";
 import { StepwiseForm } from "../home/StepwiseDialog";
 import { pickedUnit } from "../home/UnitPick";
 import { ClassReminder, useActiveClasses } from "../prep/ContextChips";
-import { BLOOM_PRESETS, countsFor, nonZeroCounts } from "../bloom/presets";
+import { BLOOM_PRESETS, compactCounts, countsFor } from "../../lib/bloom";
 import { ArticleOptions, AttachDialog, PrivacyReminder, choiceTitle, type AttachWay } from "../material/AttachDialog";
 import { useDialogOpener } from "../material/useDialogOpener";
 import { materialFields, type MaterialChoice } from "../material/MaterialChooser";
@@ -516,7 +516,7 @@ export function GuidedStart({
         ...(readingSettings && countValue !== null ? { question_count: countValue } : {}),
         // A Bloom preset needs a total: the 題數 chosen, else the tool's default (said on its card).
         ...(readingSettings && bloom !== null
-          ? { bloom_counts: nonZeroCounts(countsFor(bloom, bloomTotal, null)), question_count: bloomTotal }
+          ? { bloom_counts: compactCounts(countsFor(bloom, bloomTotal)), question_count: bloomTotal }
           : {}),
         ...(readingSettings && pickedFormats.length > 0 ? { answer_formats: pickedFormats } : {}),
         ...(asked.length > 0 ? { pictures: asked } : {}),
