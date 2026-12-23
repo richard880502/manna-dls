@@ -323,3 +323,112 @@ describe("沒選班級的提醒（#635）", () => {
     expect(screen.queryByText(REMINDER)).not.toBeInTheDocument();
   });
 });
+
+describe("需要配圖（#655）", () => {
+  const QUESTION = "哪裡需要配圖？（可以複選）";
+
+  /** The last card, reached with a pasted text and 學生什麼時候做 answered. */
+  async function atConfirm(user: User, mode: "邊讀邊做" | "讀完再做" = "邊讀邊做") {
+    renderApp("/start/worksheet");
+    await pasteText(user, "Bees help plants grow.");
+    await user.click(await screen.findByRole("button", { name: mode }));
+    await screen.findByRole("heading", { name: "可以開始了" });
+  }
+  async function openPictures(user: User) {
+    await user.click(await screen.findByRole("button", { name: "改需要配圖" }));
+    return within(await screen.findByRole("region", { name: QUESTION }));
+  }
+  const done = (card: ReturnType<typeof within>, user: User) => user.click(card.getByRole("button", { name: "好了" }));
+  async function sent(user: User, api: ReturnType<typeof mockApi>) {
+    await user.click(screen.getByRole("button", { name: "開始產生" }));
+    await waitFor(() => expect(api.callsTo("POST", SESSIONS)).toHaveLength(1));
+    return (api.lastBody("POST", SESSIONS) as { options?: { pictures?: unknown } }).options?.pictures;
+  }
+
+  it("says 「Manna 決定」 and sends nothing by default", async () => {
+    const api = mockApi(routes());
+    const user = userEvent.setup();
+    await atConfirm(user);
+    expect(await rowOf("需要配圖")).toHaveTextContent("Manna 決定");
+    expect(await sent(user, api)).toBeUndefined();
+  });
+
+  it("sends what was ticked, with the words trimmed", async () => {
+    const api = mockApi(routes());
+    const user = userEvent.setup();
+    await atConfirm(user);
+    const card = await openPictures(user);
+    await user.click(card.getByRole("checkbox", { name: "Exit ticket" }));
+    await user.click(card.getByRole("checkbox", { name: "暖身活動" }));
+    const words = card.getByRole("textbox", { name: "暖身活動要畫什麼（可以不寫）" });
+    expect(words).toHaveAttribute("maxLength", "120");
+    await user.type(words, "回收餐盤 ");
+    // Unticked and ticked again: the words are still there.
+    await user.click(card.getByRole("checkbox", { name: "暖身活動" }));
+    await user.click(card.getByRole("checkbox", { name: "暖身活動" }));
+    expect(card.getByRole("textbox", { name: "暖身活動要畫什麼（可以不寫）" })).toHaveValue("回收餐盤 ");
+    await done(card, user);
+    expect(await rowOf("需要配圖")).toHaveTextContent("暖身活動、Exit ticket");
+    expect(await sent(user, api)).toEqual([
+      { place: "warmup", what: "回收餐盤" },
+      { place: "exit_ticket", what: "" },
+    ]);
+  });
+
+  it("is left as it was by 不改了, and cleared by 「Manna 決定」", async () => {
+    mockApi(routes());
+    const user = userEvent.setup();
+    await atConfirm(user);
+    let card = await openPictures(user);
+    await user.click(card.getByRole("checkbox", { name: "閱讀任務" }));
+    await user.click(card.getByRole("button", { name: "不改了" }));
+    expect(await rowOf("需要配圖")).toHaveTextContent("Manna 決定");
+
+    card = await openPictures(user);
+    await user.click(card.getByRole("checkbox", { name: "閱讀任務" }));
+    await done(card, user);
+    expect(await rowOf("需要配圖")).toHaveTextContent("閱讀任務");
+    card = await openPictures(user);
+    expect(card.getByRole("checkbox", { name: "閱讀任務" })).toBeChecked();
+    await user.click(card.getByRole("button", { name: "Manna 決定" }));
+    expect(await rowOf("需要配圖")).toHaveTextContent("Manna 決定");
+  });
+
+  it("offers only 題目 for 讀完再做, and does not send the other places", async () => {
+    saveHomeDraft("default", {
+      ...emptyHomeDraft(),
+      clicked: { tool: "worksheet" },
+      choice: { way: "paste", picked: null, title: "", text: "Bees help plants grow." },
+      mode: "after",
+      modeDone: true,
+      pictures: [{ place: "warmup", what: "bees" }],
+    });
+    const api = mockApi(routes());
+    const user = userEvent.setup();
+    renderApp("/");
+    expect(await rowOf("需要配圖")).toHaveTextContent("Manna 決定");
+    const card = await openPictures(user);
+    expect(card.getAllByRole("checkbox")).toHaveLength(1);
+    expect(card.getByRole("checkbox", { name: "題目" })).not.toBeChecked();
+    await user.click(card.getByRole("button", { name: "不改了" }));
+    expect(await sent(user, api)).toBeUndefined();
+  });
+
+  it("is kept in the draft, and a malformed one reads as none", async () => {
+    const stored = {
+      ...emptyHomeDraft(),
+      clicked: { tool: "worksheet" as const },
+      choice: { way: "paste" as const, picked: null, title: "", text: "Bees help plants grow." },
+      modeDone: true,
+    };
+    mockApi(routes());
+    saveHomeDraft("default", { ...stored, pictures: "warmup" as never });
+    const first = renderApp("/");
+    expect(await rowOf("需要配圖")).toHaveTextContent("Manna 決定");
+    first.unmount();
+
+    saveHomeDraft("default", { ...stored, pictures: [{ place: "tasks", what: "" }] });
+    renderApp("/");
+    expect(await rowOf("需要配圖")).toHaveTextContent("閱讀任務");
+  });
+});

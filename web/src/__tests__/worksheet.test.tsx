@@ -310,6 +310,58 @@ describe("options: the four blocks of spec §5", () => {
     expect((api.lastBody("PUT", WS) as SaveWorksheetRequest).settings).toEqual(emptySettings());
   });
 
+  it("asks where 需要配圖, saves it with the settings and clears it (#655)", async () => {
+    const api = mockApi(routes(wsState()));
+    const user = userEvent.setup();
+    renderApp("/worksheets/5");
+    await screen.findByRole("button", { name: "產生學習單" });
+    const block = optionBlock("需要配圖");
+    expect(block.getByText("這個環境沒有開啟 AI 產圖，會留下位置讓你上傳自己的圖。")).toBeInTheDocument();
+    await user.click(block.getByRole("checkbox", { name: "閱讀任務" }));
+    await user.type(block.getByRole("textbox", { name: "閱讀任務要畫什麼（可以不寫）" }), "a shop");
+    await settle();
+    expect((api.lastBody("PUT", WS) as SaveWorksheetRequest).settings?.pictures).toEqual([
+      { place: "tasks", what: "a shop" },
+    ]);
+    await user.click(block.getByRole("checkbox", { name: "閱讀任務" }));
+    await waitFor(() =>
+      expect((api.lastBody("PUT", WS) as SaveWorksheetRequest).settings?.pictures).toEqual([]),
+    );
+  });
+
+  it("says a ticked warm-up picture needs 加入暖身活動 when other 產生設定 are chosen (#655)", async () => {
+    mockApi(routes(wsState({ settings: { ...emptySettings(), generation: ["顯示學習目標"] } })));
+    const user = userEvent.setup();
+    renderApp("/worksheets/5");
+    await screen.findByRole("button", { name: "產生學習單" });
+    const hint = /這份學習單不會有暖身/;
+    expect(screen.queryByText(hint)).not.toBeInTheDocument();
+    await user.click(optionBlock("需要配圖").getByRole("checkbox", { name: "暖身活動" }));
+    expect(screen.getByText(hint)).toBeInTheDocument();
+    await user.click(screen.getByRole("checkbox", { name: "加入暖身活動" }));
+    expect(screen.queryByText(hint)).not.toBeInTheDocument();
+  });
+
+  it("offers 閱讀理解題 only 題目, after 作答方式, and nothing with a template (#655)", async () => {
+    mockApi(routes(wsState({
+      settings: { ...emptySettings(), output: "comprehension" },
+      images: { slots: [], enabled: true, regenerations_left: 3 },
+    })));
+    const view = renderApp("/worksheets/5");
+    await screen.findByRole("button", { name: "產生閱讀理解題" });
+    const block = optionBlock("需要配圖");
+    expect(block.getAllByRole("checkbox").map((c) => (c as HTMLInputElement).labels?.[0]?.textContent)).toEqual(["題目"]);
+    expect(block.getByText("不選：Manna 覺得有需要才配圖。有選：那一區一定會有圖片的位置。")).toBeInTheDocument();
+    const names = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
+    expect(names[names.indexOf("作答方式") + 1]).toBe("需要配圖");
+    view.unmount();
+
+    mockApi(routes(wsState({ template: { id: 1, title: "我的版型", version_no: 1, sections: [] } as never })));
+    renderApp("/worksheets/5");
+    await screen.findByRole("button", { name: "產生學習單" });
+    expect(screen.queryByRole("region", { name: "需要配圖" })).not.toBeInTheDocument();
+  });
+
   it("shows the server's reason when generating is not possible yet (no material)", async () => {
     const empty = wsState({ material: { ...wsState().material, title: "", paragraphs: [] } });
     mockApi(routes(empty, { [`POST ${WS}/generate`]: respond(400, { error: { code: "bad_request", message: "請先貼上教材。" } }) }));

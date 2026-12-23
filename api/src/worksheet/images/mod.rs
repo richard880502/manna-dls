@@ -25,6 +25,7 @@
 
 pub mod actions;
 pub mod add;
+pub mod asked;
 pub mod client;
 pub mod job;
 mod teacher;
@@ -217,7 +218,7 @@ fn clip(s: &str, max: usize) -> String {
 }
 
 /// A web address or e-mail address.
-fn names_a_resource(text: &str) -> bool {
+pub(crate) fn names_a_resource(text: &str) -> bool {
     let t = text.to_lowercase();
     [
         "http://", "https://", "www.", ".com", ".org", ".net", ".tw/", "@",
@@ -621,24 +622,37 @@ pub async fn states(state: &AppState, worksheet_id: i64) -> sqlx::Result<Workshe
 
 // ---------------------------------------------------------------- new slots → pictures
 
+/// What [`enqueue`] did with the new slots.
+#[derive(Debug, Default)]
+pub struct Enqueued {
+    /// The rows of the pictures queued.
+    pub queued: Vec<i64>,
+    /// New slots that got no picture (pictures off, no storage, the cap).
+    pub skipped: usize,
+}
+
 /// Gives every slot of the enabled blocks of `content` that has never had a picture its first
 /// row, and starts the jobs. Called once a generation or a regenerated block has been saved.
-/// Returns the rows of the pictures queued.
+/// The slots of `first` (the ones the teacher asked for) come before the others, which stay in
+/// sheet order: the cap per worksheet never drops an asked one for one Manna added.
 pub async fn enqueue(
     state: &AppState,
     worksheet_id: i64,
     teacher_id: i64,
     content: &Content,
-) -> AppResult<Vec<i64>> {
-    let wanted: Vec<(&Block, &ImageSlot)> = content
+    first: &[String],
+) -> AppResult<Enqueued> {
+    let mut wanted: Vec<(&Block, &ImageSlot)> = content
         .blocks
         .iter()
         .filter(|b| b.enabled)
         .flat_map(|b| b.image_slots.iter().map(move |s| (b, s)))
         .collect();
     if wanted.is_empty() {
-        return Ok(Vec::new());
+        return Ok(Enqueued::default());
     }
+    // A stable sort: the others keep their order.
+    wanted.sort_by_key(|(_, slot)| !first.contains(&slot.id));
     let config = state.images.config();
     let mut tx = state.db.begin().await?;
     super::store::lock(&mut tx, worksheet_id).await?;
@@ -728,7 +742,10 @@ pub async fn enqueue(
     for (id, run) in &queued {
         job::spawn(state, *id, *run);
     }
-    Ok(queued.into_iter().map(|(id, _)| id).collect())
+    Ok(Enqueued {
+        queued: queued.into_iter().map(|(id, _)| id).collect(),
+        skipped,
+    })
 }
 
 /// [`enqueue`] where a failure must not undo what was saved before it: logged instead (and
@@ -738,12 +755,13 @@ pub async fn enqueue_logged(
     worksheet_id: i64,
     teacher_id: i64,
     content: &Content,
-) -> Vec<i64> {
-    match enqueue(state, worksheet_id, teacher_id, content).await {
-        Ok(ids) => ids,
+    first: &[String],
+) -> Enqueued {
+    match enqueue(state, worksheet_id, teacher_id, content, first).await {
+        Ok(done) => done,
         Err(e) => {
             tracing::error!(worksheet_id, error = %e, "could not queue the worksheet's pictures");
-            Vec::new()
+            Enqueued::default()
         }
     }
 }

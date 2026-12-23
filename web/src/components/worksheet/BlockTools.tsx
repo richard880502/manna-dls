@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import type { WsLevel } from "../../api/types";
 import { flushSync } from "react-dom";
 import { BLOCK_KIND_LABEL, moveBlock, type SheetBlock } from "../../lib/worksheet";
@@ -52,6 +52,15 @@ export function BlockTools({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [addingPicture, setAddingPicture] = useState(false);
   const toolsRef = useRef<HTMLDivElement>(null);
+  // A block without a picture offers 加一張圖 beside its other buttons; one that has a picture keeps
+  // it in 更多…, where the dialog says how many it can still take.
+  const hasPicture = (block.image_slots?.length ?? 0) > 0;
+  const addPictureRef = useRef<HTMLButtonElement>(null);
+  // The visible button is gone once the picture is added: focus then goes to 更多….
+  const addPictureReturn = useCallback(
+    () => addPictureRef.current ?? toolsRef.current?.querySelector<HTMLElement>("[aria-controls]") ?? null,
+    [],
+  );
   const focusAfterDelete = useRef<HTMLElement | null>(null);
   // 上移／下移: the blocks that changed place slide there (pointer only; the keyboard gets the
   // result at once), and the moved block is kept in view. Reduced motion: lit for a moment instead.
@@ -94,9 +103,11 @@ export function BlockTools({
             <MenuItem disabled={locked} onClick={() => void ws.regenerate(block.id)}>
               重新產生
             </MenuItem>
-            <MenuItem disabled={locked} onClick={() => setAddingPicture(true)}>
-              加一張圖
-            </MenuItem>
+            {hasPicture && (
+              <MenuItem disabled={locked} onClick={() => setAddingPicture(true)}>
+                加一張圖
+              </MenuItem>
+            )}
             {ws.state && (
               <BlockHistoryButton
                 worksheetId={ws.state.id}
@@ -155,6 +166,18 @@ export function BlockTools({
           加註記
         </button>
         <ReviseByNotesButton blockId={block.id} ctl={revise} disabled={locked} />
+        {!hasPicture && (
+          <button
+            type="button"
+            className="decision-button"
+            ref={addPictureRef}
+            aria-label={`加一張圖（區塊 ${name}）`}
+            disabled={locked}
+            onClick={() => setAddingPicture(true)}
+          >
+            加一張圖
+          </button>
+        )}
       </SectionTools>
       <InlineConfirm
         triggerLabel={null}
@@ -184,7 +207,7 @@ export function BlockTools({
             return failed;
           }}
           onClose={() => setAddingPicture(false)}
-          returnFocus={() => toolsRef.current?.querySelector<HTMLElement>("[aria-controls]") ?? null}
+          returnFocus={addPictureReturn}
         />
       )}
     </div>

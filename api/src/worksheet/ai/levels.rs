@@ -22,8 +22,9 @@ use futures_util::stream::{self, StreamExt, TryStreamExt};
 use serde_json::json;
 
 use super::{
-    close, drive, empty_message, mark_outcome, open_progress, replace_block, run_step, skip, Close,
-    JobStep, Run, RunInput, Start, StepCall, StepInfo, StepResult, L_VERSIONS, SKIPPED,
+    close, drive, empty_message, mark_outcome, open_progress, pictures_step, replace_block,
+    run_step, skip, Close, JobStep, Run, RunInput, Start, StepCall, StepInfo, StepResult,
+    L_VERSIONS, SKIPPED,
 };
 use crate::error::AppResult;
 use crate::progress::{Step, Tracker};
@@ -36,6 +37,7 @@ use crate::worksheet::checks::{
     evaluate_bloom_check, evaluate_bloom_level, steps_for_questions, steps_to_review, BloomCtx,
     CleanBloomItem, CleanBloomLevel, Judged,
 };
+use crate::worksheet::images::asked;
 use crate::worksheet::tiered;
 use crate::worksheet::AnswerFormat;
 use crate::worksheet::{
@@ -726,11 +728,14 @@ pub(super) async fn begin_generation(
     // One step per level, in the order they are written, then the judge; a 差異化學習單 then
     // writes its two other versions.
     let versions = ids.contains_key(&JobStep::Versions);
+    // Questions per Bloom level ask for no pictures: the step is there when the teacher did.
+    let asked = !input.worksheet.settings.pictures.is_empty();
     let steps: Vec<Step> = bl::plan(&input.worksheet.settings)
         .into_iter()
         .map(|(b, _)| Step::new(level_key(b), &level_label(b, false)))
         .chain([Step::new(JobStep::BloomCheck.as_str(), L_CHECK)])
         .chain(versions.then(|| Step::new(JobStep::Versions.as_str(), L_VERSIONS)))
+        .chain(asked.then(|| pictures_step(state, true)).flatten())
         .collect();
     let tracker = open_progress(state, worksheet_id, run_no, steps).await;
     let state2 = state.clone();
@@ -947,12 +952,13 @@ async fn generate(run: &Run, jobs: &HashMap<JobStep, i64>) -> AppResult<()> {
         content.student_order = Vec::new();
     }
     let relabelled = content.notices.len();
-    // No pictures are queued for a worksheet made per Bloom level (as before #152).
+    // Pictures are queued for a worksheet made per Bloom level only when the teacher asked
+    // (otherwise as before #152).
     let versions = jobs.get(&JobStep::Versions).copied();
     super::save_generated(
         run,
         content,
-        false,
+        !settings.pictures.is_empty(),
         // The bell rings once the other versions are written too.
         versions.is_none(),
         json!({
@@ -1007,10 +1013,13 @@ pub(super) async fn begin_block(
     how: Start,
 ) {
     let worksheet_id = input.worksheet.id;
-    let steps = [
+    let settings = input.content.generation_settings(&input.worksheet.settings);
+    let asked = asked::ask_for(&settings.pictures, asked::place_of(old.kind)).is_some();
+    let mut steps = vec![
         Step::new(level_key(level), &level_label(level, true)),
         Step::new(JobStep::BloomCheck.as_str(), L_CHECK),
     ];
+    steps.extend(asked.then(|| pictures_step(state, true)).flatten());
     let tracker = open_progress(state, worksheet_id, run_no, steps).await;
     let state2 = state.clone();
     let progress = tracker.clone();
@@ -1106,7 +1115,7 @@ async fn regenerate(
     )
     .await?;
     let block = level_block(&old.id, &drafts[0], &ws.material, &levels);
-    replace_block(run, &old, block, interaction_id, checked.notices).await
+    replace_block(run, &old, block, false, interaction_id, checked.notices).await
 }
 
 #[cfg(test)]

@@ -184,6 +184,33 @@
   margin-top: var(--space-sm);
 }
 
+/* What became of the pictures: for the teacher, never printed. */
+.ws-picture-outcome {
+  margin-top: var(--space-sm);
+}
+
+@media print {
+  .ws-picture-outcome {
+    display: none;
+  }
+}
+
+/* 需要配圖: the places as chips, and under them one box for each ticked place. */
+.picture-ask {
+  margin-top: var(--space-sm);
+}
+
+.picture-ask label {
+  display: block;
+  margin-bottom: var(--space-3xs);
+  font-size: var(--text-sm);
+}
+
+.picture-ask input {
+  width: 100%;
+  text-overflow: ellipsis;
+}
+
 .ws-failed,
 .ws-notices {
   max-width: var(--measure);

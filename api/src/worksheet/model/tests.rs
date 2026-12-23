@@ -552,3 +552,54 @@ fn a_review_entry_must_still_be_one_of_the_steps() {
     let json = serde_json::to_value(&none).unwrap();
     assert!(json.get("review").is_none(), "{json}");
 }
+
+#[test]
+fn picture_asks_are_checked_and_put_in_order() {
+    let ask = |place, what: &str| PictureAsk {
+        place,
+        what: what.to_string(),
+    };
+    let with = |pictures| {
+        Settings {
+            pictures,
+            ..Settings::default()
+        }
+        .normalised()
+    };
+    let ok = with(vec![
+        ask(PicturePlace::ExitTicket, ""),
+        ask(PicturePlace::Warmup, "  一把\n雨傘 "),
+    ])
+    .unwrap();
+    assert_eq!(
+        ok.pictures,
+        [
+            ask(PicturePlace::Warmup, "一把 雨傘"),
+            ask(PicturePlace::ExitTicket, "")
+        ]
+    );
+    let error = |pictures| with(pictures).unwrap_err();
+    assert_eq!(
+        error(vec![
+            ask(PicturePlace::Tasks, "a"),
+            ask(PicturePlace::Tasks, "b")
+        ]),
+        "同一個位置只能指定一張圖。"
+    );
+    assert!(with(vec![ask(PicturePlace::Tasks, &"字".repeat(120))]).is_ok());
+    assert_eq!(
+        error(vec![ask(PicturePlace::Tasks, &"字".repeat(121))]),
+        "要畫什麼最多 120 字。"
+    );
+    assert_eq!(
+        error(vec![ask(PicturePlace::Tasks, "像 www.example.com 那張")]),
+        "要畫什麼不能有網址。"
+    );
+    // Left out of the JSON when none was asked for, and cleared by an empty list.
+    let none = serde_json::to_value(Settings::default()).unwrap();
+    assert!(none.get("pictures").is_none());
+    let patch: SettingsPatch =
+        serde_json::from_value(serde_json::json!({ "pictures": [] })).unwrap();
+    assert!(patch.apply(&ok).pictures.is_empty());
+    assert_eq!(Settings::default().with_focus_of(&ok).pictures, ok.pictures);
+}

@@ -27,6 +27,7 @@
 //! | `FAKE_WS_FRAME_STEPS`    | scaffolds: on call 1 every 句型框架 has two directions and a 「Use this frame:」 lead (repaired by the second) |
 //! | `FAKE_WS_FRAME_STEPS_ALWAYS` | scaffolds: the same in both calls (the directions join the block's steps, the lead goes) |
 //! | `FAKE_WS_STEPS_OFF_TOPIC` | scaffolds: every call, the warm-up's two steps end with 「Find the names of the birds.」, a detail its questions lack (kept for the teacher to confirm, too few steps to drop it) |
+//! | `FAKE_WS_NO_SLOTS`       | tasks, warm-up, exit ticket: asked for picture slots, they return empty arrays (the server adds the ones the teacher asked for) |
 //! | `FAKE_BLOCK`             | every step: output with nothing usable                              |
 //! | `FAKE_RUNAWAY`           | every step: call 1 runs to `max_tokens` in whitespace (see `ai::fake`) |
 //! | `FAKE_SLOW`              | each call waits three seconds first (handled in `ai::execution`)          |
@@ -57,7 +58,8 @@
 //! support boxes gets `supports` instead: one entry per box with lines for its role.
 //!
 //! Picture slots (only when the request asks for `image_slots`, i.e. pictures are on): the tasks
-//! step gives the first block one `scene` slot; every template block gets one, except a block
+//! step gives the first block one `scene` slot, the warm-up and the exit ticket one each when
+//! asked; every template block gets one, except a block
 //! that needs the teacher's material. Markers:
 //!
 //! | marker                   | effect                                                              |
@@ -547,7 +549,7 @@ pub fn tasks(ctx: &Value, attempt: i32, has: &dyn Fn(&str) -> bool) -> Value {
             if bad_label && bi == 0 {
                 student_tasks.push("探究".to_string());
             }
-            let image_slots: Vec<Value> = match (slots, bi) {
+            let image_slots: Vec<Value> = match (slots && !has("FAKE_WS_NO_SLOTS"), bi) {
                 (false, _) => Vec::new(),
                 (true, 0) => vec![scene_slot(&label, &sentence, &markers)],
                 (true, 1) if has("FAKE_IMG_PHOTO") => vec![json!({
@@ -647,7 +649,7 @@ pub fn warmup(ctx: &Value, _attempt: i32, has: &dyn Fn(&str) -> bool) -> Value {
             "key_vocabulary": key_vocabulary,
         });
     }
-    json!({
+    let mut out = json!({
         "background_activities": [{
             "title_en": "Before you read",
             "instructions_en": "In this activity, you will think about the title and guess what the text is about.",
@@ -660,7 +662,26 @@ pub fn warmup(ctx: &Value, _attempt: i32, has: &dyn Fn(&str) -> bool) -> Value {
             "purpose_zh": "看標題預測並連結個人經驗，喚醒背景知識。",
         }],
         "key_vocabulary": key_vocabulary,
-    })
+    });
+    add_block_slot(&mut out, ctx, has, "the warm-up", &about);
+    out
+}
+
+/// The warm-up's or exit ticket's `image_slots`, when the request asks for them.
+fn add_block_slot(
+    out: &mut Value,
+    ctx: &Value,
+    has: &dyn Fn(&str) -> bool,
+    label: &str,
+    sentence: &str,
+) {
+    if ctx["image_slots"].as_u64().unwrap_or(0) > 0 {
+        out["image_slots"] = if has("FAKE_WS_NO_SLOTS") {
+            json!([])
+        } else {
+            json!([scene_slot(label, sentence, &picture_markers(has))])
+        };
+    }
 }
 
 pub fn scaffolds(ctx: &Value, attempt: i32, has: &dyn Fn(&str) -> bool) -> Value {
@@ -856,7 +877,15 @@ pub fn exit_ticket(ctx: &Value, attempt: i32, has: &dyn Fn(&str) -> bool) -> Val
         return json!({ "estimated_minutes": 3, "items": [one] });
     }
     items.truncate(count.clamp(2, 3));
-    json!({ "estimated_minutes": if count <= 2 { 3 } else { 5 }, "items": items })
+    let mut out = json!({ "estimated_minutes": if count <= 2 { 3 } else { 5 }, "items": items });
+    add_block_slot(
+        &mut out,
+        ctx,
+        has,
+        "the exit ticket",
+        "one idea from today's text",
+    );
+    out
 }
 
 // ---------------------------------------------------------------- templates (我的學習單版型)

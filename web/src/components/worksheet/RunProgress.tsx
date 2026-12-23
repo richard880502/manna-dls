@@ -1,8 +1,6 @@
 import { useNow } from "../../lib/useNow";
 import type { WorksheetState, WsJob } from "../../api/types";
-import {
-  STEP_LABEL,
-} from "../../lib/worksheet";
+import { BLOCK_KIND_LABEL, STEP_LABEL } from "../../lib/worksheet";
 import { AiContextPanel } from "../AiContextPanel";
 import { RunProgressPanel, useRunPanel } from "../RunProgress";
 import { PROGRESS_WORDS } from "../../lib/progress";
@@ -91,6 +89,53 @@ export function RunOutcome({ jobs, context: withContext = true }: { jobs: WsJob[
         </ul>
       )}
       {context.length > 0 && <AiContextPanel items={context} />}
+    </div>
+  );
+}
+
+/**
+ * Under a finished sheet, for the teacher only: that the last run gave no picture (and no block has
+ * one since), or which blocks' pictures were not drawn. Read from the live worksheet, so a line goes
+ * once the teacher has fixed it.
+ */
+export function PictureOutcome({
+  state,
+  labels,
+}: {
+  state: Pick<WorksheetState, "content" | "images" | "progress">;
+  /** Block id → its letter on the sheet shown ("" for the exit ticket). */
+  labels: ReadonlyMap<string, string>;
+}) {
+  const blocks = state.content.blocks.filter((b) => b.enabled);
+  const step = state.progress?.steps.find((s) => s.key === "pictures");
+  const nonePlanned =
+    step?.status === "done" && !!step.note && !blocks.some((b) => (b.image_slots?.length ?? 0) > 0);
+  // Named as the bottom bar names them: 「B 區」; the exit ticket by its name.
+  const missing = blocks
+    .filter((b) =>
+      (b.image_slots ?? []).some((slot) =>
+        state.images.slots.some(
+          (i) => i.block_id === b.id && i.slot_id === slot.id && (i.status === "failed" || i.status === "skipped"),
+        ),
+      ),
+    )
+    .map((b) => {
+      const label = labels.get(b.id);
+      return label ? `${label} 區` : BLOCK_KIND_LABEL[b.kind];
+    });
+  if (!nonePlanned && missing.length === 0) return null;
+  const names = missing.join("、");
+  return (
+    <div className="ws-picture-outcome">
+      {nonePlanned && <p className="quiet-note">這次沒有安排圖片。想要圖的話，可以在那一區按「加一張圖」。</p>}
+      {missing.length > 0 && (
+        <p className="quiet-note">
+          {/* A space only after a Latin name (Exit ticket 的圖). */}
+          {names}
+          {/[A-Za-z]$/.test(names) ? " " : ""}的圖還沒有畫好；可以在圖片的位置按
+          {state.images.enabled ? "「重畫」或「換成我的圖」。" : "「換成我的圖」，放上自己的圖。"}
+        </p>
+      )}
     </div>
   );
 }

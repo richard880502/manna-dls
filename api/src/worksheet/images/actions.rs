@@ -495,7 +495,7 @@ pub async fn run(
     }
     let queued_new = added.iter().any(|(_, r)| r.is_ok());
     if queued_new {
-        super::enqueue_logged(state, ws.id, ws.teacher_id, saved).await;
+        super::enqueue_logged(state, ws.id, ws.teacher_id, saved, &[]).await;
     }
     let states = current(&state.db, ws.id).await.unwrap_or_default();
     let mut out = Vec::new();

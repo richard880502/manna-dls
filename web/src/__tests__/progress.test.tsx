@@ -92,6 +92,16 @@ describe("the 進度 panel", () => {
     expect(panel().queryByText("不會用到")).toBeNull();
   });
 
+  it("says a finished step's note beside it", () => {
+    const noted: RunProgress = {
+      ...running,
+      steps: [step("tasks", "寫逐段任務", "running"), step("pictures", "配圖", "done", { note: "這次沒有安排圖片" })],
+      current: 0,
+    };
+    render(<RunProgressPanel progress={noted} onClose={() => undefined} />);
+    expect(within(panel().getAllByRole("listitem")[1]!).getByText("這次沒有安排圖片")).toBeInTheDocument();
+  });
+
   it("shows the run's own error under a failed step that has none", () => {
     const bare: RunProgress = { ...failed, steps: [step("plan", "規劃教學活動", "failed")] };
     render(<RunProgressPanel progress={bare} error="AI 目前沒有回應，這次沒有完成。" onClose={() => undefined} />);

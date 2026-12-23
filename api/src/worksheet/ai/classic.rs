@@ -13,10 +13,12 @@ use super::{
 use crate::error::{AppError, AppResult};
 use crate::progress::Step;
 use crate::worksheet::assemble::{self, EXIT_ID, WARMUP_ID};
+use crate::worksheet::images::asked;
 use crate::worksheet::schemas::{RawBlock, RawScaffoldSet, TARGET_WARMUP};
 use crate::worksheet::store::Worksheet;
 use crate::worksheet::{
-    checks, resolve, student_tasks, Block, BlockKind, Level, ANSWER_FORMATS, GEN_WARMUP,
+    checks, resolve, student_tasks, Block, BlockKind, Level, PictureAsk, PicturePlace,
+    ANSWER_FORMATS, GEN_WARMUP,
 };
 use crate::AppState;
 use serde_json::json;
@@ -43,7 +45,7 @@ pub(super) async fn begin_generation(
             warmup.then(|| Step::new(JobStep::Warmup.as_str(), L_WARMUP)),
             Some(Step::new(JobStep::Scaffolds.as_str(), L_SCAFFOLDS)),
             Some(Step::new(JobStep::ExitTicket.as_str(), L_EXIT)),
-            pictures_step(state),
+            pictures_step(state, !settings.pictures.is_empty()),
         ]
         .into_iter()
         .flatten(),
@@ -142,6 +144,7 @@ async fn generate(run: &Run, jobs: &HashMap<JobStep, i64>) -> AppResult<()> {
                 jobs[&JobStep::Warmup],
                 chosen.settings.minutes,
                 &raw_blocks,
+                &chosen.settings.pictures,
             )
             .await?,
         )
@@ -171,7 +174,7 @@ async fn generate(run: &Run, jobs: &HashMap<JobStep, i64>) -> AppResult<()> {
 
     // ---- (e) scaffolds
     let mut targets: Vec<ScaffoldTarget> = Vec::new();
-    if let Some(Ok((w, _))) = &warmup {
+    if let Some(Ok(((w, _), _))) = &warmup {
         targets.push(target_of_warmup(w));
     }
     targets.extend(raw_blocks.iter().map(target_of_raw));
@@ -229,20 +232,22 @@ async fn generate(run: &Run, jobs: &HashMap<JobStep, i64>) -> AppResult<()> {
                 chosen.settings.minutes,
                 &raw_blocks,
                 &task_prompts,
+                &chosen.settings.pictures,
             )
             .await?,
         )
     };
 
-    if let Some(Ok((items, _))) = &exit {
+    if let Some(Ok(((items, _), _))) = &exit {
         notices.extend(run.uncovered_notice(items));
     }
 
     // ---- assembly, in code: warm-up first, activity blocks in paragraph order, exit ticket last
     let mut blocks: Vec<Block> = Vec::new();
     match &warmup {
-        Some(Ok((w, _))) => {
+        Some(Ok(((w, slots), _))) => {
             let mut block = assemble::warmup_block(w, material, &levels);
+            block.image_slots = slots.clone();
             assemble::attach_scaffolds(&mut block, set_for(TARGET_WARMUP), &levels, &ticked);
             blocks.push(block);
         }
@@ -276,8 +281,9 @@ async fn generate(run: &Run, jobs: &HashMap<JobStep, i64>) -> AppResult<()> {
     }
     match &exit {
         None => {}
-        Some(Ok((items, _))) => {
+        Some(Ok(((items, slots), _))) => {
             let mut block = assemble::exit_block(items, &levels, &objective_ids);
+            block.image_slots = slots.clone();
             assemble::attach_scaffolds(&mut block, None, &levels, &ticked);
             assemble::lift_frames(&mut block, &run.passage);
             blocks.push(block);
@@ -358,22 +364,27 @@ pub(super) async fn begin_block(
 ) {
     let worksheet_id = input.worksheet.id;
     let steps = block_steps(&block);
-    // Only an activity block asks for picture slots.
-    let plan: Vec<Step> = match block.kind {
-        BlockKind::Activity => [
-            Some(Step::new(JobStep::Tasks.as_str(), L_TASKS_AGAIN)),
-            Some(Step::new(JobStep::Scaffolds.as_str(), L_SCAFFOLDS)),
-            pictures_step(state),
-        ]
-        .into_iter()
-        .flatten()
-        .collect(),
+    // An activity block always asks for picture slots; a warm-up or exit ticket only when the
+    // teacher asked for a picture there or mentions one.
+    let settings = input.content.generation_settings(&input.worksheet.settings);
+    let asked = asked::ask_for(&settings.pictures, asked::place_of(block.kind)).is_some();
+    let pictures = (asked
+        || block.kind == BlockKind::Activity
+        || asked::mentions_picture(&input.worksheet.request))
+    .then(|| pictures_step(state, asked))
+    .flatten();
+    let mut plan: Vec<Step> = match block.kind {
+        BlockKind::Activity => vec![
+            Step::new(JobStep::Tasks.as_str(), L_TASKS_AGAIN),
+            Step::new(JobStep::Scaffolds.as_str(), L_SCAFFOLDS),
+        ],
         BlockKind::Warmup => vec![
             Step::new(JobStep::Warmup.as_str(), L_WARMUP_AGAIN),
             Step::new(JobStep::Scaffolds.as_str(), L_SCAFFOLDS),
         ],
         BlockKind::ExitTicket => vec![Step::new(JobStep::ExitTicket.as_str(), L_EXIT_AGAIN)],
     };
+    plan.extend(pictures);
     let tracker = open_progress(state, worksheet_id, run_no, plan).await;
     let last_step = steps.last().copied();
     let state2 = state.clone();
@@ -411,7 +422,7 @@ async fn regenerate(run: &Run, jobs: &HashMap<JobStep, i64>, old: Block) -> AppR
         .iter()
         .flat_map(|b| b.items.iter().map(|i| i.prompt.clone()))
         .collect();
-    let (block, interaction_id) = match old.kind {
+    let (block, asked_slots, interaction_id) = match old.kind {
         BlockKind::Activity => {
             let mut nos: Vec<i64> = old
                 .paragraph_ids
@@ -430,11 +441,23 @@ async fn regenerate(run: &Run, jobs: &HashMap<JobStep, i64>, old: Block) -> AppR
             let budget = core
                 .clamp(1, 6)
                 .max(if old.items.is_empty() { 2 } else { 1 });
+            // One picture for all the task blocks: none is asked of this one when another
+            // has it.
+            let mut wanted = chosen.clone();
+            if others
+                .iter()
+                .any(|b| b.enabled && !b.image_slots.is_empty())
+            {
+                wanted
+                    .settings
+                    .pictures
+                    .retain(|a| a.place != PicturePlace::Tasks);
+            }
             let tasks = step_tasks(
                 run,
                 jobs[&JobStep::Tasks],
                 TasksRequest {
-                    chosen: &chosen,
+                    chosen: &wanted,
                     only: Some((&nos, budget, other_prompts.clone())),
                     practice: old.practice,
                 },
@@ -471,7 +494,7 @@ async fn regenerate(run: &Run, jobs: &HashMap<JobStep, i64>, old: Block) -> AppR
             .unwrap_or_default();
             assemble::attach_scaffolds(&mut block, sets.first(), &levels, &ticked);
             assemble::lift_frames(&mut block, &run.passage);
-            (block, interaction_id)
+            (block, !run.slot_rules.is_empty(), interaction_id)
         }
         BlockKind::Warmup => {
             let summary_blocks: Vec<RawBlock> = Vec::new();
@@ -480,13 +503,15 @@ async fn regenerate(run: &Run, jobs: &HashMap<JobStep, i64>, old: Block) -> AppR
                 jobs[&JobStep::Warmup],
                 chosen.settings.minutes,
                 &summary_blocks,
+                &chosen.settings.pictures,
             )
             .await?;
-            let Ok((w, interaction_id)) = warmup else {
+            let Ok(((w, slots), interaction_id)) = warmup else {
                 skip(run, jobs.get(&JobStep::Scaffolds), SKIPPED).await?;
                 return Ok(());
             };
             let mut block = assemble::warmup_block(&w, material, &levels);
+            block.image_slots = slots;
             let sets = step_scaffolds(
                 run,
                 jobs[&JobStep::Scaffolds],
@@ -499,7 +524,8 @@ async fn regenerate(run: &Run, jobs: &HashMap<JobStep, i64>, old: Block) -> AppR
             .map(|(sets, _)| sets)
             .unwrap_or_default();
             assemble::attach_scaffolds(&mut block, sets.first(), &levels, &ticked);
-            (block, interaction_id)
+            let asked_slots = asks_block(run, &chosen.settings.pictures, PicturePlace::Warmup);
+            (block, asked_slots, interaction_id)
         }
         BlockKind::ExitTicket => {
             let exit = step_exit(
@@ -508,18 +534,26 @@ async fn regenerate(run: &Run, jobs: &HashMap<JobStep, i64>, old: Block) -> AppR
                 chosen.settings.minutes,
                 &[],
                 &other_prompts,
+                &chosen.settings.pictures,
             )
             .await?;
-            let Ok((items, interaction_id)) = exit else {
+            let Ok(((items, slots), interaction_id)) = exit else {
                 return Ok(());
             };
             let mut block = assemble::exit_block(&items, &levels, &objective_ids);
+            block.image_slots = slots;
             assemble::attach_scaffolds(&mut block, None, &levels, &ticked);
             assemble::lift_frames(&mut block, &run.passage);
             let notices: Vec<String> = run.uncovered_notice(&items).into_iter().collect();
-            replace_block(run, &old, block, interaction_id, notices).await?;
+            let asked_slots = asks_block(run, &chosen.settings.pictures, PicturePlace::ExitTicket);
+            replace_block(run, &old, block, asked_slots, interaction_id, notices).await?;
             return Ok(());
         }
     };
-    replace_block(run, &old, block, interaction_id, Vec::new()).await
+    replace_block(run, &old, block, asked_slots, interaction_id, Vec::new()).await
+}
+
+/// Whether the warm-up or exit ticket step of this run asked for a picture slot.
+fn asks_block(run: &Run, asks: &[PictureAsk], place: PicturePlace) -> bool {
+    asked::block_rules(&run.slot_rules, asks, place, &run.request).is_some()
 }

@@ -29,7 +29,7 @@ import { BloomDistribution } from "./Bloom";
 import { SheetText } from "./SheetText";
 import { LostNotes, useBlockRevise } from "./BlockRevise";
 import { LessonLinkControls } from "./LessonLink";
-import { RunOutcome, WorksheetRunProgress } from "./RunProgress";
+import { PictureOutcome, RunOutcome, WorksheetRunProgress } from "./RunProgress";
 import { SopSyncNotice } from "./SopSync";
 import { VersionsRow } from "./VersionsRow";
 import type { WorksheetController } from "./useWorksheet";
@@ -165,6 +165,7 @@ export function ResultView({
 
       <WorksheetRunProgress state={state} onCancelled={() => void ws.refresh()} />
       {!state.running && <RunOutcome jobs={state.jobs} context={false} />}
+      {!state.running && <PictureOutcome state={state} labels={new Map(sheet.blocks.map((b) => [b.block.id, b.label]))} />}
       <ErrorText message={ws.actionError} />
 
       {audience === "teacher" && content.class_design && (

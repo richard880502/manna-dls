@@ -34,6 +34,12 @@ pub const SAMPLE: &str = "sample";
 pub const L_READ: &str = "讀教材";
 pub const L_CURRICULUM: &str = "找課綱條目";
 pub const L_PICTURES: &str = "配圖";
+/// The pictures step still to come when the teacher did not ask for pictures.
+pub const L_PICTURES_MAYBE: &str = "配圖（有需要才畫）";
+/// Said beside a pictures step that drew nothing: no block has a picture slot …
+pub const NOTE_NO_PICTURES: &str = "這次沒有安排圖片";
+/// … or there are slots and none of them was drawn (the slot says why).
+pub const NOTE_PICTURES_NOT_DRAWN: &str = "圖片沒有畫，原因寫在圖片的位置";
 /// The pictures step while some are still being drawn: 「配圖中（3／6）」.
 pub const L_PICTURES_RUNNING: &str = "配圖中";
 pub const L_PLAN: &str = "規劃教學活動";
@@ -136,7 +142,8 @@ impl Stored {
 
     /// The work ended (`failure`: why it failed). A step still running is done, or failed with
     /// `failure`; on success the steps that never ran were skipped and are taken out. The
-    /// pictures step stays (running) only when the run queued pictures. A failure that no
+    /// pictures step stays running when the run queued pictures; without any it stays, done,
+    /// only on success and with a note saying why nothing was drawn. A failure that no
     /// step owns goes to the step that was next (or the last one).
     pub fn settle(&mut self, failure: Option<&str>) {
         if self.finished {
@@ -144,12 +151,19 @@ impl Stored {
         }
         self.finished = true;
         let has_pictures = !self.pictures.is_empty();
-        self.steps.retain(|s| s.key != PICTURES || has_pictures);
+        self.steps.retain(|s| {
+            s.key != PICTURES || has_pictures || (failure.is_none() && s.note.is_some())
+        });
         // A step that already failed owns the failure.
         let mut owned = self.steps.iter().any(|s| s.status == StepStatus::Failed);
         for s in &mut self.steps {
             if s.key == PICTURES {
-                s.status = StepStatus::Running;
+                if has_pictures {
+                    s.status = StepStatus::Running;
+                } else {
+                    s.status = StepStatus::Done;
+                    s.label = L_PICTURES.to_string();
+                }
                 continue;
             }
             if s.status == StepStatus::Running {
@@ -532,16 +546,21 @@ impl Tracker {
         .await;
     }
 
-    /// The pictures the run queued (their `worksheet_images` ids).
-    /// Nothing is written when there are none (the pictures step then goes when the run is
-    /// settled): how far they are is read from their rows, never written here.
-    pub async fn pictures(&self, ids: Vec<i64>) {
+    /// The pictures the run queued (their `worksheet_images` ids); how far they are is read
+    /// from their rows, never written here. With none, `note` says why on the pictures step,
+    /// which then stays when the run is settled.
+    pub async fn pictures(&self, ids: Vec<i64>, note: Option<&str>) {
         self.change(|s| {
-            if s.pictures == ids {
-                return false;
-            }
+            let note = note.filter(|_| ids.is_empty());
+            let mut changed = s.pictures != ids;
             s.pictures = ids;
-            true
+            if let Some(step) = s.step_mut(PICTURES) {
+                if step.note.as_deref() != note {
+                    step.note = note.map(str::to_string);
+                    changed = true;
+                }
+            }
+            changed
         })
         .await;
     }
@@ -676,6 +695,51 @@ mod tests {
     }
 
     #[test]
+    fn a_pictures_step_with_a_note_stays_when_nothing_was_queued() {
+        let noted = || {
+            let mut s = Stored::new(
+                1,
+                vec![
+                    Step::new("read", "讀教材"),
+                    Step::new(PICTURES, L_PICTURES_MAYBE),
+                ],
+            );
+            s.steps[1].note = Some(NOTE_NO_PICTURES.to_string());
+            s
+        };
+        let mut s = noted();
+        s.settle(None);
+        assert_eq!(
+            statuses(&s.steps),
+            [("read", StepStatus::Done), (PICTURES, StepStatus::Done)]
+        );
+        assert_eq!(s.steps[1].label, L_PICTURES);
+        assert_eq!(s.steps[1].note.as_deref(), Some(NOTE_NO_PICTURES));
+        // A failed run drops it.
+        let mut s = noted();
+        s.settle(Some("壞了"));
+        assert_eq!(statuses(&s.steps), [("read", StepStatus::Failed)]);
+    }
+
+    #[tokio::test]
+    async fn a_note_is_kept_only_while_no_picture_is_queued() {
+        let registry = Arc::new(Registry::default());
+        let t = Tracker::open(
+            Sink::Memory(registry, 1, "abcdefgh".to_string()),
+            1,
+            vec![Step::new("read", "讀教材"), Step::new(PICTURES, L_PICTURES)],
+        )
+        .await;
+        t.pictures(Vec::new(), Some(NOTE_NO_PICTURES)).await;
+        assert_eq!(
+            t.snapshot().await.steps[1].note.as_deref(),
+            Some(NOTE_NO_PICTURES)
+        );
+        t.pictures(vec![4], Some(NOTE_NO_PICTURES)).await;
+        assert_eq!(t.snapshot().await.steps[1].note, None);
+    }
+
+    #[test]
     fn settling_a_failure_fails_the_running_step_or_the_next_one() {
         let mut s = Stored::new(1, steps(&["read", "tasks", "warmup"]));
         s.steps[0].status = StepStatus::Done;
@@ -804,7 +868,7 @@ mod tests {
         t.bump("template").await;
         t.bump("template").await;
         t.bump("template").await; // already 2／2
-        t.pictures(Vec::new()).await; // none queued
+        t.pictures(Vec::new(), None).await; // none queued
         t.fail("template", "壞了").await;
         t.fail("template", "壞了").await;
         t.skip("nothing").await;

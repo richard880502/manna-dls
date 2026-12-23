@@ -22,7 +22,7 @@ use super::{Block, Chosen, Content, Level, Output, GEN_OBJECTIVES};
 use crate::audit::log_usage;
 use crate::error::{AppError, AppResult};
 use crate::materials::detect;
-use crate::progress::Stored;
+use crate::progress::{self, Stored};
 use crate::AppState;
 
 pub mod adapt;
@@ -408,11 +408,24 @@ pub async fn close_run_failed(
     Ok(())
 }
 
-/// Records the pictures a saved version queued (their step of the progress is read from them).
-async fn queue_pictures(run: &Run, content: &Content) {
+/// Records the pictures a saved version queued (their step of the progress is read from them),
+/// or why it queued none. The slots of `first` are queued before the others.
+async fn queue_pictures(run: &Run, content: &Content, first: &[String]) {
     let ws = &run.input.worksheet;
-    let ids = super::images::enqueue_logged(&run.state, ws.id, ws.teacher_id, content).await;
-    run.progress.pictures(ids).await;
+    let done =
+        super::images::enqueue_logged(&run.state, ws.id, ws.teacher_id, content, first).await;
+    let has_slots = content
+        .blocks
+        .iter()
+        .any(|b| b.enabled && !b.image_slots.is_empty());
+    // Nothing queued with slots and none skipped: they all had their pictures already (a block
+    // made again that kept its own).
+    let note = if !has_slots {
+        Some(progress::NOTE_NO_PICTURES)
+    } else {
+        (done.skipped > 0).then_some(progress::NOTE_PICTURES_NOT_DRAWN)
+    };
+    run.progress.pictures(done.queued, note).await;
 }
 
 /// A generated worksheet's content: this run's blocks, levels and choices on top of what stays
@@ -471,6 +484,10 @@ async fn save_generated(
         &mut content,
         &run.input.worksheet.settings.answer_formats,
     );
+    // The places the teacher asked for a picture in have a slot, whatever the model wrote.
+    let asks = &ws.settings.pictures;
+    let settled = super::images::asked::settle(&mut content, asks, run.run_no, None);
+    content.notices.extend(settled.notices);
     let saved = store::save(db, ws.id, &content, None, &store::VersionSource::Generate).await?;
     store::set_generated(db, ws.id).await?;
     // Said wherever the teacher is (issue #631); opening the worksheet marks it read.
@@ -484,7 +501,7 @@ async fn save_generated(
     }
     if pictures {
         // The blocks passed their checks and are saved: their pictures are made in the background.
-        queue_pictures(run, &content).await;
+        queue_pictures(run, &content, &settled.first).await;
     }
     let mut details = json!({
         "worksheet_id": ws.id, "run_no": run.run_no, "version_no": saved.version_no,
@@ -492,6 +509,7 @@ async fn save_generated(
         "core_used": run.input.core.is_some(),
         "frames_replaced": frames_replaced, "steps_dropped": steps_dropped,
         "steps_flagged": steps_flagged, "missing_formats": missing_formats.len(),
+        "pictures_asked": asks.len(), "pictures_added": settled.added,
     });
     if let (Some(d), Value::Object(extra)) = (details.as_object_mut(), extra) {
         d.extend(extra);
@@ -711,11 +729,13 @@ async fn skip(run: &Run, job_id: Option<&i64>, message: &str) -> sqlx::Result<()
 }
 
 /// Puts a regenerated block in place of `old` in the worksheet as it is now, keeping `old` for
-/// undo. `notices` are added to the worksheet's.
+/// undo. `asked_slots`: this run's step asked the model for picture slots. `notices` are added
+/// to the worksheet's.
 async fn replace_block(
     run: &Run,
     old: &Block,
     mut block: Block,
+    asked_slots: bool,
     interaction_id: i64,
     notices: Vec<String>,
 ) -> AppResult<()> {
@@ -731,24 +751,35 @@ async fn replace_block(
     for (i, s) in block.scaffolds.iter_mut().enumerate() {
         s.id = format!("{}-r{}s{}", old.id, run.run_no, i + 1);
     }
-    // Picture slots: the new block's (new ids, so they get new pictures) when this run asked
-    // for slots; otherwise the old block's stay, with their pictures.
-    if run.slot_rules.is_empty() {
-        block.image_slots = old.image_slots.clone();
-    } else {
-        for (i, s) in block.image_slots.iter_mut().enumerate() {
-            s.id = format!("{}-r{}p{}", old.id, run.run_no, i + 1);
-        }
-    }
-
     // Replace it in the worksheet as it is now; keep what it was, for undo.
     let latest = store::latest(db, ws.id).await?;
     let mut next = latest.content;
+    // What the teacher asked for in this block's place, in the generation the block is from.
+    let place = super::images::asked::place_of(old.kind);
+    let ask: Vec<super::PictureAsk> =
+        super::images::asked::ask_for(&next.generation_settings(&ws.settings).pictures, place)
+            .cloned()
+            .into_iter()
+            .collect();
+    // Picture slots: the new block's (new ids, so they get new pictures) when this run asked
+    // for them; otherwise the old block's stay, with their pictures. They also stay when the
+    // model wrote none for a warm-up, an exit ticket or an asked place.
+    let none_written =
+        block.image_slots.is_empty() && (old.kind != super::BlockKind::Activity || !ask.is_empty());
+    if asked_slots && !none_written {
+        for (i, s) in block.image_slots.iter_mut().enumerate() {
+            s.id = format!("{}-r{}p{}", old.id, run.run_no, i + 1);
+        }
+    } else {
+        block.image_slots = old.image_slots.clone();
+    }
     let Some(slot) = next.blocks.iter_mut().find(|b| b.id == old.id) else {
         return Ok(());
     };
     let previous = std::mem::replace(slot, block);
     next.notices.extend(notices);
+    // An asked place (this block's only) still has a slot.
+    let settled = super::images::asked::settle(&mut next, &ask, run.run_no, Some(&old.id));
     // V2: the task words follow the instructions as they are now (the 完整學習單 only).
     super::task_words::refresh(&mut next, run.lexicon.as_deref());
     next.normalise().map_err(|e| {
@@ -767,7 +798,7 @@ async fn replace_block(
     let saved = store::save_in_tx(&mut tx, ws.id, &next, None, &source).await?;
     store::push_history(&mut *tx, ws.id, &previous, Some(interaction_id)).await?;
     tx.commit().await?;
-    queue_pictures(run, &next).await;
+    queue_pictures(run, &next, &settled.first).await;
     log_usage(
         db,
         ws.teacher_id,

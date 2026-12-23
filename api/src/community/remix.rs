@@ -20,7 +20,7 @@ pub(crate) fn drop_author_notes(block: &mut crate::worksheet::Block) {
 ///
 /// The copy is the printed document (material text, settings and the latest version, with its
 /// pictures and answer keys) and nothing that belongs to the owner: no lesson, class, 備課對話,
-/// template, SOP, library material, 教師的要求 or brief, 教師備註, what she deleted from the sheet
+/// template, SOP, library material, 教師的要求 or brief, 「需要配圖」 words, 教師備註, what she deleted from the sheet
 /// (字詞表 rows and 鷹架 kept for 恢復), no comments, proposals or history, and the ids that point
 /// into the owner's SOP and templates are cleared. It starts private. `remixed_from` is
 /// the only link back.
@@ -45,6 +45,12 @@ pub async fn remix(state: &AppState, teacher_id: i64, id: i64) -> AppResult<i64>
     }
     // About the author's class.
     content.class_design = None;
+    // What she typed under 「需要配圖」 stays hers.
+    let mut settings = source.settings.clone();
+    settings.pictures.clear();
+    if let Some(chosen) = &mut content.chosen {
+        chosen.settings.pictures.clear();
+    }
     for block in &mut content.blocks {
         block.sop_block_id = None;
         block.template_section_id = None;
@@ -90,7 +96,7 @@ pub async fn remix(state: &AppState, teacher_id: i64, id: i64) -> AppResult<i64>
     .bind(&filename)
     .bind(sqlx::types::Json(&material))
     .bind(source.paragraph_seq)
-    .bind(sqlx::types::Json(&source.settings))
+    .bind(sqlx::types::Json(&settings))
     .bind(sqlx::types::Json(&brief))
     .bind(id)
     .fetch_one(&mut *tx)

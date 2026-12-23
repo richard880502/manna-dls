@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useLocation } from "react-router";
 import { api } from "../../api/client";
+import type { WsPictureAsk } from "../../api/types";
 import { choiceTitle } from "../material/AttachDialog";
 import type { MaterialChoice } from "../material/MaterialChooser";
 import { sampleName, type Sample } from "../template/SampleChooser";
@@ -78,6 +79,8 @@ export function useGuidedDraft({
   const [classPick, setClassPick] = useState<number | null>(initial?.classId ?? null);
   const [bloom, setBloom] = useState<FixedPresetId | null>(initial?.bloom ?? null);
   const [formats, setFormats] = useState<string[]>(initial?.formats ?? []);
+  /** 需要配圖 (empty: Manna decides). Asks for places the other 學生什麼時候做 has not are kept, not sent. */
+  const [pictures, setPictures] = useState<WsPictureAsk[]>(initial?.pictures ?? []);
   /** 學生什麼時候做？ was answered on this page. */
   const [modeDone, setModeDone] = useState(initial?.modeDone ?? false);
   /** 我想逐步設計: the article is put in later (之後再放). */
@@ -102,8 +105,9 @@ export function useGuidedDraft({
       classId: classPick,
       bloom,
       formats,
+      pictures,
     }),
-    [text, choice, sample, tool, keptAsText, selection, longOk, unitPick, mode, count, modeDone, later, classPick, bloom, formats],
+    [text, choice, sample, tool, keptAsText, selection, longOk, unitPick, mode, count, modeDone, later, classPick, bloom, formats, pictures],
   );
   // Kept per history entry: Back finds the page as it was, even after it was left for a session.
   useEffect(() => {
@@ -220,6 +224,8 @@ export function useGuidedDraft({
     setBloom,
     formats,
     setFormats,
+    pictures,
+    setPictures,
     modeDone,
     setModeDone,
     later,

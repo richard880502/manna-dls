@@ -579,7 +579,7 @@ fn unique(id: String, taken: &mut HashSet<String>) -> String {
 /// * Their order, the objectives switch, the vocabulary switches: the first source's;
 ///   `chosen` and `notices` start empty.
 /// * Settings: the first source's, without its 內容目標 and 語言目標 (they describe that one
-///   source; the objectives of the document are the ones above).
+///   source; the objectives of the document are the ones above) and its 「需要配圖」 asks.
 ///
 /// `adapt`: the text the blocks go with ([`Mode::Adapt`]): it is the new worksheet's material as
 /// it is, and the blocks name no paragraph (the whole text) because the ids of their source's
@@ -792,6 +792,8 @@ pub(super) fn build(
     let mut settings = first.settings.clone();
     settings.content_objective = None;
     settings.language_objective = None;
+    // What the author typed under 「需要配圖」 stays hers.
+    settings.pictures.clear();
     let settings = settings.normalised().map_err(AppError::bad_request)?;
     let material = adapt.unwrap_or_else(|| Material {
         title: picks.title.clone(),

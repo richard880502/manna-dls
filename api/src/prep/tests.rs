@@ -976,6 +976,25 @@ fn options_become_a_settings_patch() {
     assert_eq!(p.bloom, None, "not set: the worksheet's own");
     assert_eq!(p.bloom_counts, None);
     assert_eq!(o.settings_patch(None, false).unwrap().answer_formats, None);
+    assert_eq!(p.pictures, None, "none asked: the worksheet's own");
+}
+
+#[test]
+fn session_options_keep_the_pictures_asked_for() {
+    let o: SessionOptions = serde_json::from_value(json!({
+        "pictures": [{ "place": "exit_ticket" }, { "place": "warmup", "what": " 雨傘 " }],
+    }))
+    .unwrap();
+    let o = o.normalised().unwrap();
+    let asks = json!([
+        { "place": "warmup", "what": "雨傘" },
+        { "place": "exit_ticket", "what": "" },
+    ]);
+    assert_eq!(json!(o), json!({ "pictures": asks }));
+    let patch = o.settings_patch(None, true).unwrap();
+    assert_eq!(json!(patch.pictures), asks);
+    let none: SessionOptions = serde_json::from_value(json!({ "pictures": null })).unwrap();
+    assert_eq!(none, SessionOptions::default());
 }
 
 #[test]

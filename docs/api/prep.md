@@ -36,6 +36,7 @@ interface PrepSessionOptions {     // 出題選項；沒有設定的鍵不會出
   content_objective?: string;      // 內容目標（≤300，一行一項）；舊資料的 objective 讀成這一欄（見「SIOP 目標」）
   language_objective?: string;     // 語言目標（≤300，一行一項）
   paragraph_ids?: string[];        // 只選要用的段落（教材庫那份的段落 id）；沒有＝全部（見「長教材」）
+  pictures?: WsPictureAsk[];       // 「需要配圖」：帶進對話做的每一份學習單的 settings.pictures（規則與 400 見 worksheets.md）
 }
 interface PrepSessionSummary {
   id: number; title: string;

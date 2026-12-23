@@ -32,6 +32,8 @@ import { RETRY, isLongMaterial, usedParagraphCount } from "../../lib/longMateria
 import { ObjectiveFields } from "../objectives/ObjectiveFields";
 import { BloomSettings } from "./BloomSettings";
 import { Chip } from "./Chips";
+import { PictureAsks } from "./PictureAsks";
+import { asksFor, picturesHint } from "../../lib/pictureAsks";
 import { scrollToEl } from "../../lib/scroll";
 import { TemplateOption } from "./TemplateOption";
 import type { WorksheetController } from "./useWorksheet";
@@ -134,6 +136,34 @@ export function OptionsView({
     </div>
   );
 
+  // A template decides its own sections, so nothing is asked about pictures with one.
+  const asksPictures = !state.template && asksFor(output).length > 0;
+  const asked = settings.pictures ?? [];
+  // The sheet only has a warm-up when 加入暖身活動 is chosen, or when nothing at all is.
+  const noWarmup =
+    asked.some((a) => a.place === "warmup") &&
+    settings.generation.length > 0 &&
+    !settings.generation.includes("加入暖身活動");
+  const picturesSection = asksPictures && (
+    <section className="ws-opt" aria-labelledby={`${ids}-pictures`}>
+      <h2 id={`${ids}-pictures`}>需要配圖</h2>
+      <div>
+        <PictureAsks
+          output={output}
+          value={asked}
+          disabled={locked}
+          onChange={(pictures) => ws.setSettings((s) => ({ ...s, pictures }))}
+        />
+        <p className="field-hint">{picturesHint(state.images.enabled)}</p>
+        {output === "worksheet" && noWarmup && (
+          <p className="field-hint" role="status">
+            產生設定沒有勾「加入暖身活動」，這份學習單不會有暖身；要替暖身配圖，請一起勾選。
+          </p>
+        )}
+      </div>
+    </section>
+  );
+
   const anySuggested =
     suggested.material_types.length +
       suggested.student_tasks.length +
@@ -231,6 +261,7 @@ export function OptionsView({
               <p className="field-hint">不選：每個層次用適合它的作答方式。有選：只用選了的，而且適合那個層次的。</p>
             </div>
           </section>
+          {picturesSection}
         </>
       )}
 
@@ -274,6 +305,7 @@ export function OptionsView({
               {chips("generation", GENERATION_SETTINGS, GENERATION_SETTINGS)}
             </div>
           </section>
+          {picturesSection}
         </>
       )}
 

@@ -10,19 +10,20 @@ use crate::error::AppResult;
 use crate::generation::{self, Attempted};
 use crate::text::{clip_chars, labels_or, lines_or, nos_label};
 use crate::unit_core;
-use crate::worksheet::assemble::{self};
+use crate::worksheet::assemble::{self, EXIT_ID, WARMUP_ID};
 use crate::worksheet::checks::{
     asks_comparison, evaluate_exit, evaluate_scaffolds, evaluate_tasks, evaluate_warmup,
     question_compares, target_words, CleanWarmup, Eval, ExitCtx, ScaffoldsCtx, TargetItems,
     TasksCtx, WarmupCtx,
 };
+use crate::worksheet::images::{self, asked, ImageSlot, WithSlots};
 use crate::worksheet::schemas::{
     self, RawBlock, RawExit, RawExitItem, RawScaffoldSet, RawScaffolds, RawTasks, RawWarmup,
     TARGET_WARMUP,
 };
 use crate::worksheet::{
-    exit_count, info_function_label, vocab_count, Chosen, Practice, INSTRUCTIONAL_KINDS,
-    PROCEDURAL_KINDS, VERBAL_KINDS,
+    exit_count, info_function_label, vocab_count, Chosen, PictureAsk, PicturePlace, Practice,
+    INSTRUCTIONAL_KINDS, PROCEDURAL_KINDS, VERBAL_KINDS,
 };
 
 use super::{
@@ -289,6 +290,47 @@ pub(super) async fn close<T>(
     }
 }
 
+// ---------------------------------------------------------------- pictures of a whole block
+
+/// Asks the warm-up or exit ticket step for a picture slot, when the teacher asked for one there
+/// or mentions a picture (and pictures are on). Otherwise the request stays as it was.
+fn ask_for_slots(
+    run: &Run,
+    asks: &[PictureAsk],
+    place: PicturePlace,
+    vars: &mut HashMap<&'static str, String>,
+    schema: &mut Value,
+) -> bool {
+    let Some(rules) = asked::block_rules(&run.slot_rules, asks, place, &run.request) else {
+        return false;
+    };
+    vars.insert("image_slot_rules", rules);
+    images::add_slots_property(schema, None, images::MAX_SLOTS_PER_TASK_BLOCK);
+    true
+}
+
+/// The step's output with the slot the model wrote (none when the step did not ask), its id
+/// starting with `prefix`. Slots are cleaned, never a reason for a repair call.
+fn with_slots<R, T>(
+    e: Eval<T>,
+    raw: &WithSlots<R>,
+    asked: bool,
+    prefix: &str,
+) -> Eval<(T, Vec<ImageSlot>)> {
+    let slots = if asked {
+        let (slots, _) = images::clean_slots(&raw.image_slots, images::MAX_SLOTS_PER_TASK_BLOCK);
+        images::with_ids(slots, prefix)
+    } else {
+        Vec::new()
+    };
+    Eval {
+        output: e.output.map(|o| (o, slots)),
+        results: e.results,
+        problems: e.problems,
+        repairs: e.repairs,
+    }
+}
+
 // ---------------------------------------------------------------- the four steps
 
 pub(super) struct TasksRequest<'a> {
@@ -408,7 +450,10 @@ pub(super) async fn step_tasks(
     let only_nos: Option<Vec<i64>> = request.only.as_ref().map(|(nos, _, _)| nos.to_vec());
     let mut schema = schemas::tasks_schema();
     if !run.slot_rules.is_empty() {
-        vars.insert("image_slot_rules", run.slot_rules.clone());
+        vars.insert(
+            "image_slot_rules",
+            asked::tasks_rules(&run.slot_rules, &s.pictures, &run.request),
+        );
         if let Some(block) = schema["properties"]["blocks"].get_mut("items") {
             crate::worksheet::images::add_slots_property(
                 block,
@@ -514,7 +559,8 @@ pub(super) async fn step_warmup(
     job_id: i64,
     minutes: Option<i32>,
     tasks: &[RawBlock],
-) -> AppResult<Result<(CleanWarmup, i64), String>> {
+    asks: &[PictureAsk],
+) -> AppResult<Result<((CleanWarmup, Vec<ImageSlot>), i64), String>> {
     let brief = &run.input.worksheet.brief;
     let count = vocab_count(minutes);
     let mut vars = run.common_vars();
@@ -556,7 +602,9 @@ pub(super) async fn step_warmup(
             ),
         ),
     ]);
-    let fake_context = json!({
+    let mut schema = schemas::warmup_schema();
+    let slots = ask_for_slots(run, asks, PicturePlace::Warmup, &mut vars, &mut schema);
+    let mut fake_context = json!({
         "task": WARMUP.key,
         "title": run.input.worksheet.material.title,
         "vocab_count": count,
@@ -564,6 +612,9 @@ pub(super) async fn step_warmup(
             .map(|c| json!({ "word": c.word, "paragraph_no": c.paragraph_no, "sentence": c.sentence, "pos": c.pos }))
             .collect::<Vec<_>>(),
     });
+    if slots {
+        fake_context["image_slots"] = json!(images::MAX_SLOTS_PER_TASK_BLOCK);
+    }
     let context = run.context(&[(
         "候選關鍵字（由詞彙表比對）",
         if run.candidates.is_empty() {
@@ -578,21 +629,22 @@ pub(super) async fn step_warmup(
         job_id,
         StepCall {
             vars,
-            schema: schemas::warmup_schema(),
+            schema,
             fake_context,
             max_tokens: WARMUP_MAX_TOKENS,
             supplied_material_id: None,
         },
-        |raw: &RawWarmup| {
-            evaluate_warmup(
-                raw,
+        |raw: &WithSlots<RawWarmup>| {
+            let e = evaluate_warmup(
+                &raw.inner,
                 &WarmupCtx {
                     title: &run.input.worksheet.material.title,
                     paragraphs: &run.paragraphs,
                     candidates: &run.candidates,
                     vocab_count: count,
                 },
-            )
+            );
+            with_slots(e, raw, slots, &format!("{WARMUP_ID}-r{}", run.run_no))
         },
     )
     .await?;
@@ -833,7 +885,8 @@ pub(super) async fn step_exit(
     minutes: Option<i32>,
     tasks: &[RawBlock],
     task_prompts: &[String],
-) -> AppResult<Result<(Vec<RawExitItem>, i64), String>> {
+    asks: &[PictureAsk],
+) -> AppResult<Result<((Vec<RawExitItem>, Vec<ImageSlot>), i64), String>> {
     let count = exit_count(minutes);
     let mut vars = run.common_vars();
     vars.extend([
@@ -861,11 +914,16 @@ pub(super) async fn step_exit(
     let codes = run.objective_codes();
     let objectives = run.objective_texts();
     let passage = run.passage.clone();
-    let fake_context = json!({
+    let mut schema = schemas::exit_schema();
+    let slots = ask_for_slots(run, asks, PicturePlace::ExitTicket, &mut vars, &mut schema);
+    let mut fake_context = json!({
         "task": EXIT.key,
         "exit_count": count,
         "objective_ids": codes,
     });
+    if slots {
+        fake_context["image_slots"] = json!(images::MAX_SLOTS_PER_TASK_BLOCK);
+    }
     let context = run.context(&[]);
     let result = run_step(
         run,
@@ -873,21 +931,22 @@ pub(super) async fn step_exit(
         job_id,
         StepCall {
             vars,
-            schema: schemas::exit_schema(),
+            schema,
             fake_context,
             max_tokens: EXIT_MAX_TOKENS,
             supplied_material_id: None,
         },
-        |raw: &RawExit| {
-            evaluate_exit(
-                raw,
+        |raw: &WithSlots<RawExit>| {
+            let e = evaluate_exit(
+                &raw.inner,
                 &ExitCtx {
                     objective_ids: &codes,
                     task_prompts,
                     passage: &passage,
                     objectives: &objectives,
                 },
-            )
+            );
+            with_slots(e, raw, slots, &format!("{EXIT_ID}-r{}", run.run_no))
         },
     )
     .await?;

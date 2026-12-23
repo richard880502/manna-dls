@@ -1161,3 +1161,43 @@ async fn a_worksheet_turn_without_a_count_keeps_two_per_paragraph() {
 }
 
 // ---------------------------------------------------------------- 差異化學習單 from a version (#538)
+
+#[tokio::test]
+async fn the_sessions_picture_asks_reach_its_worksheet() {
+    let app = test_app!();
+    let t = app.teacher("T-PB-PIC", "general").await;
+    let started = create(
+        &app,
+        &t,
+        json!({
+            "kind": "comprehension", "material": material(""),
+            "options": { "pictures": [
+                { "place": "exit_ticket", "what": "" },
+                { "place": "tasks", "what": "  一把   雨傘 " },
+            ] },
+        }),
+    )
+    .await;
+    let asks = json!([
+        { "place": "tasks", "what": "一把 雨傘" },
+        { "place": "exit_ticket", "what": "" },
+    ]);
+    assert_eq!(started["options"]["pictures"], asks);
+    let done = app.wait_session(&t, sid(&started)).await;
+    let ws = worksheet(&app, &t, &last(&done)).await;
+    assert_eq!(ws["settings"]["pictures"], asks);
+    // Pictures are off here: the slot is there all the same, for the teacher's own picture.
+    assert!(blocks(&ws)
+        .iter()
+        .any(|b| b["image_slots"][0]["prompt_en"] == "一把 雨傘"));
+
+    let (s, v) = patch(
+        &app,
+        &t,
+        sid(&started),
+        json!({ "options": { "pictures": [{ "place": "tasks" }, { "place": "tasks" }] } }),
+    )
+    .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "{v}");
+    assert_eq!(message(&v), "同一個位置只能指定一張圖。");
+}

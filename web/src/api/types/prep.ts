@@ -3,7 +3,7 @@ import type { AiContextItem } from "./ai";
 import type { JobStatus } from "./common";
 import type { SiopCheck } from "./siop";
 import type { LanguageCategory, ObjectiveKind } from "./sop";
-import type { Bloom, BloomCounts } from "./worksheet";
+import type { Bloom, BloomCounts, WsPictureAsk } from "./worksheet";
 import type { RunProgress } from "./worksheetRequests";
 import type { PictureOutcome } from "./worksheetRevisions";
 import type { WsTemplateStatus } from "./worksheetTemplates";
@@ -318,6 +318,8 @@ export interface PrepSessionOptions {
   language_objective?: string;
   /** 只選要用的段落：教材的段落 id；省略＝全部（用 putPrepMaterialSelection 改） */
   paragraph_ids?: string[];
+  /** 需要配圖的位置；沒有要求時沒有這一欄 */
+  pictures?: WsPictureAsk[];
 }
 
 export interface PrepSession extends PrepSessionSummary {
@@ -378,6 +380,8 @@ export interface CreatePrepSessionRequest {
     language_objective?: string;
     /** 只選要用的段落（教材庫那份教材的段落 id）；省略＝全部 */
     paragraph_ids?: string[];
+    /** 需要配圖的位置（見 `WorksheetSettings.pictures`） */
+    pictures?: WsPictureAsk[];
   };
 }
 
