@@ -117,6 +117,7 @@ fn strategy() -> RawGoal {
 
 fn plan_with(content: Vec<RawGoal>, language: Vec<RawGoal>, steps: Vec<RawStep>) -> RawPlan {
     RawPlan {
+        design_reason: String::new(),
         title: "計畫".into(),
         content_goals: content,
         language_goals: language,
@@ -803,6 +804,7 @@ fn the_activity_schema_is_bounded_and_in_order() {
             "steps",
             "review",
             "assessment",
+            "design_reason",
         ],
         "the gateway writes the fields in this order: content goals before language goals"
     );

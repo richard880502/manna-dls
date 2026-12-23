@@ -43,6 +43,8 @@ pub async fn remix(state: &AppState, teacher_id: i64, id: i64) -> AppResult<i64>
     for objective in &mut content.objectives {
         objective.sop_id = None;
     }
+    // About the author's class.
+    content.class_design = None;
     for block in &mut content.blocks {
         block.sop_block_id = None;
         block.template_section_id = None;

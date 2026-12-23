@@ -2,12 +2,12 @@
 // 「已經決定的」, and the last card 「可以開始了」 that sends the 備課對話.
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { Sample } from "../api/types";
+import type { Sample, SchoolClass } from "../api/types";
 import { emptyHomeDraft, saveHomeDraft } from "../lib/longMaterial";
 import { HOME_Q, startToolOf } from "../lib/start";
 import { beforeEach, describe, expect, it } from "vitest";
 import { prepSession } from "../test/fixtures/prep";
-import { baseRoutes, materialBrowse, materialCard, mockApi, renderApp, respond, signIn } from "../test/mockApi";
+import { baseRoutes, materialBrowse, materialCard, mockApi, renderApp, respond, schoolClass, signIn } from "../test/mockApi";
 
 const SESSIONS = "/api/prep-sessions";
 const ARTICLE = "這次要用哪一篇文章？";
@@ -293,5 +293,33 @@ describe("逐步開始的一頁一題", () => {
     await screen.findByRole("dialog");
     await user.keyboard("{Escape}");
     expect(pick).toHaveFocus();
+  });
+});
+
+describe("沒選班級的提醒（#635）", () => {
+  const REMINDER = "你寫過班級特性，但這次沒有選班級，Manna 不會用到。";
+
+  async function toConfirm(classes: SchoolClass[]) {
+    mockApi(routes({ "GET /api/classes": classes }));
+    const user = userEvent.setup();
+    renderApp("/start/worksheet");
+    await pasteText(user, "Bees help plants grow.");
+    await user.click(await screen.findByRole("button", { name: "讀完再做" }));
+    await rowOf("班級");
+    return user;
+  }
+
+  it("says the profile is not used, and 選班級 opens the class card until one is chosen", async () => {
+    const user = await toConfirm([schoolClass()]);
+    expect(screen.getByText(REMINDER)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "選班級" }));
+    await user.click(await screen.findByRole("button", { name: /^高一 3 班/ }));
+    expect(await rowOf("班級")).toHaveTextContent("高一 3 班");
+    expect(screen.queryByText(REMINDER)).not.toBeInTheDocument();
+  });
+
+  it("says nothing when no class has a profile", async () => {
+    await toConfirm([schoolClass({ class_profile: "  " })]);
+    expect(screen.queryByText(REMINDER)).not.toBeInTheDocument();
   });
 });

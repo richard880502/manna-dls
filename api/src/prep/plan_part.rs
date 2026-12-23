@@ -491,6 +491,7 @@ mod tests {
             ],
             review: "字卡複習".to_string(),
             assessment: "口頭回饋".to_string(),
+            design_reason: String::new(),
             curriculum: vec![],
         };
         p.goals[1].relation = "學生要用過去式，才能描述經驗".to_string();

@@ -11,6 +11,8 @@
 //! | `FAKE_WS_SPLICE_ALWAYS`  | tasks: one evidence is spliced with "..." in both calls (it is cleared) |
 //! | `FAKE_WS_WARMUP_BLOCK`   | warm-up: both calls are unusable                                    |
 //! | `FAKE_WS_FRAME_BAD`      | scaffolds: on call 1 the first question's own sentence frame has no blank and another is for a closed question (repaired by the second) |
+//! | `FAKE_WS_CLASS_SILENT`   | class design (marker in the class profile): call 1 asks for no presentation (repaired by the second) |
+//! | `FAKE_WS_CLASS_SILENT_ALWAYS` | class design: the same in both calls (the run goes on without a design) |
 //! | `FAKE_WS_NO_PROCEDURAL`  | scaffolds: no procedural scaffold (the program adds its own)        |
 //! | `FAKE_WS_LEAK`           | scaffolds: call 1 puts a reference answer into a scaffold           |
 //! | `FAKE_WS_TARGET_ALIAS`   | scaffolds: targets spelled "Warm-up" / "b1", plus a "warmup" set nobody asked for |
@@ -359,6 +361,42 @@ fn choice_habit(ctx: &Value) -> Option<usize> {
         .as_str()?
         .parse()
         .ok()
+}
+
+/// `worksheet_class_design`: a quiet class, a noisy one and any other get their own.
+pub fn class_design(ctx: &Value, attempt: i32, has: &dyn Fn(&str) -> bool) -> Value {
+    let profile = ctx["profile"].as_str().unwrap_or_default();
+    let (steps, grouping, share, reason) = if profile.contains("開口") || profile.contains("安靜")
+    {
+        (
+            "自己想，寫下來，再用句型念給夥伴聽。",
+            "兩人一組，再和另一組合成四人。",
+            "兩人向另一組分享，最後向全班分享。",
+            "這個班不愛開口，所以先寫再說，目標是能用 because 說出理由。",
+        )
+    } else if profile.contains('吵') {
+        (
+            "分配角色，限時討論，每人用到目標句型，最後寫下結論。",
+            "四人一組：主持、記錄、計時、報告。",
+            "各組報告人限時向全班報告結論。",
+            "這個班很愛說話，所以把說話變成有角色的英語練習，目標是能用 because 說出理由。",
+        )
+    } else {
+        (
+            "先讀題，找依據，再作答。",
+            "兩人一組核對答案。",
+            "請幾組向全班分享。",
+            "照這個班的特性安排步驟，目標是能說出理由。",
+        )
+    };
+    let silent =
+        has("FAKE_WS_CLASS_SILENT_ALWAYS") || (attempt == 1 && has("FAKE_WS_CLASS_SILENT"));
+    json!({
+        "steps_zh": steps,
+        "grouping_zh": grouping,
+        "share_zh": if silent { "寫在紙上交給老師，不要求發表。" } else { share },
+        "reason_zh": reason,
+    })
 }
 
 pub fn tasks(ctx: &Value, attempt: i32, has: &dyn Fn(&str) -> bool) -> Value {

@@ -28,6 +28,7 @@ use crate::AppState;
 pub mod adapt;
 pub mod adopt;
 mod candidates;
+mod class_design;
 mod classic;
 pub(crate) mod jobs;
 pub mod levels;
@@ -415,6 +416,7 @@ async fn content_from_latest(
         vocabulary_language: latest.content.vocabulary_language,
         chosen: Some(chosen),
         notices,
+        class_design: run.class_design.clone(),
     })
 }
 

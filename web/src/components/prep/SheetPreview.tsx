@@ -125,6 +125,11 @@ export function SheetPreview({
           {sheet.tiering_note}
         </p>
       )}
+      {teacher && sheet.design_reason && (
+        <p className="ws-bloom-line" lang="zh-Hant">
+          設計理由：{sheet.design_reason}
+        </p>
+      )}
       {sheet.overlay && <OverlayCard summary={sheet.overlay} />}
       {sheet.objectives.length > 0 && (
         <section className="ws-block ws-objectives" aria-label="學習目標">

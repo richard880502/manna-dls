@@ -192,6 +192,18 @@ pub static REGISTRY: &[PromptInfo] = &[
     },
     // ------------------------------------------------------------ 學習單產生
     PromptInfo {
+        key: "worksheet_class_design",
+        name_zh: "依班級特性安排作答步驟",
+        group: G_WORKSHEET,
+        description: "班級有寫班級特性時，整份產生的最前面呼叫一次：決定作答步驟、分組和口頭分享，之後各步驟照著寫；另寫一句給老師的設計理由（只在教師版）。沒通過檢查且重試仍不行時，照一般班級產生。",
+        uses_user_template: true,
+        vars: vars![
+            req("class_profile", "班級特性（含使用原則）"),
+            opt("objectives", "學習目標（含代號）"),
+            opt("output_kind", "學習單的種類"),
+        ],
+    },
+    PromptInfo {
         key: "worksheet_tasks",
         name_zh: "學習任務與題目（一般學習單）",
         group: G_WORKSHEET,

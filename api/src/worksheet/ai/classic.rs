@@ -1,5 +1,6 @@
 //! Four-step worksheet generation and regeneration.
 
+use super::class_design;
 use super::steps::{
     step_exit, step_scaffolds, step_tasks, step_warmup, target_of_raw, target_of_warmup,
     ScaffoldTarget, TasksRequest,
@@ -52,7 +53,8 @@ pub(super) async fn begin_generation(
     let progress = tracker.clone();
     let work = async move {
         let hold = ids.get(&JobStep::ExitTicket).copied();
-        let run = Run::new(&state2, input, run_no, hold, progress).await?;
+        let mut run = Run::new(&state2, input, run_no, hold, progress).await?;
+        class_design::design(&mut run, ids[&JobStep::Tasks]).await?;
         generate(&run, &ids).await
     };
     drive(how, state, worksheet_id, run_no, tracker, work).await;

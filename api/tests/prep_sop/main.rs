@@ -5,6 +5,7 @@
 mod common;
 
 mod blind_test;
+mod class_traits;
 mod draft_reviews;
 mod objectives;
 mod prep_activity_ask;

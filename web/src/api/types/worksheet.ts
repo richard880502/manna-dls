@@ -418,6 +418,16 @@ export interface WorksheetContent {
   vocabulary_language?: WsVocabLang;
   chosen: WsChosen | null;
   notices: string[];
+  /** 依班級特性做的安排與理由（#635）；班級沒有寫特性時沒有這個鍵。只給老師看 */
+  class_design?: WsClassDesign;
+}
+
+export interface WsClassDesign {
+  steps_zh: string;
+  grouping_zh: string;
+  share_zh: string;
+  /** 給老師的一句設計理由 */
+  reason_zh: string;
 }
 
 /** `template`: one job for a whole template generation (or one template block regenerate). */

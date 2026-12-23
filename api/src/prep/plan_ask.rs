@@ -136,7 +136,7 @@ pub async fn ask(
         schema_name: KEY,
         schema: answer_schema(&plan, part),
         vars: HashMap::from([
-            ("class_profile", or_missing(profile)),
+            ("class_profile", crate::class_start::for_prompt(&profile)),
             ("material_title", or_missing(material_title)),
             ("passage_numbered", or_missing(passage_numbered)),
             ("worksheet_outline", or_missing(worksheet_outline)),

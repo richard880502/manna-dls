@@ -425,6 +425,11 @@ export function ActivityCard({ plan, interactionId, edit }: {
         {plan.title.trim() && <h3 className="prep-result-title">{plan.title}</h3>}
         <SectionTools name="整份課堂活動" copyLabel="複製全部" text={planText(shownPlan)} interactionId={null} />
       </div>
+      {shownPlan.design_reason && (
+        <p className="quiet-note">
+          {PLAN_WORDS.designReason}：{shownPlan.design_reason}
+        </p>
+      )}
       {groups.length > 0 && (
         <section className="prep-section" aria-label="學習目標">
           {goalsEdit.open ? (

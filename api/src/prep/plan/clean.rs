@@ -414,6 +414,17 @@ fn step_problems(steps: &[Step]) -> Vec<String> {
             missing.join("、")
         ));
     }
+    if !steps
+        .iter()
+        .rev()
+        .take(2)
+        .any(|s| s.skills.iter().any(|k| k == SKILL_SPEAKING))
+    {
+        problems.push(
+            "最後兩個步驟要讓學生口頭分享：至少有一步的 skills 有「說」，idea 寫清楚學生怎麼開口分享。"
+                .to_string(),
+        );
+    }
     problems
 }
 
@@ -558,6 +569,7 @@ pub fn clean_plan(
         steps,
         review: clean_text(&raw.review, REVIEW_CHARS),
         assessment: clean_text(&raw.assessment, REVIEW_CHARS),
+        design_reason: clean_text(&raw.design_reason, DESIGN_REASON_CHARS),
         curriculum,
     };
     Ok((plan, missing))

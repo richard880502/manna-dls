@@ -185,7 +185,10 @@ fn common_vars(
 ) -> HashMap<&'static str, String> {
     HashMap::from([
         ("school_track", track_label(&input.track).to_string()),
-        ("class_profile", or_blank(&input.profile.text)),
+        (
+            "class_profile",
+            crate::class_start::for_prompt(&input.profile.text),
+        ),
         ("objectives_summary", objectives_summary(codes)),
         (
             "passage_numbered",

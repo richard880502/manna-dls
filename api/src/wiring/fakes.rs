@@ -23,6 +23,7 @@ fn reply(ctx: &Value, attempt: i32, has: &dyn Fn(&str) -> bool, invalid: bool) -
         Some("sop_objective_english") => crate::sop::fake::english(ctx, attempt, has),
         // The worksheet steps (see `worksheet::fake`).
         Some("worksheet_tasks") => crate::worksheet::fake::tasks(ctx, attempt, has),
+        Some("worksheet_class_design") => crate::worksheet::fake::class_design(ctx, attempt, has),
         Some("worksheet_warmup") => crate::worksheet::fake::warmup(ctx, attempt, has),
         Some("worksheet_scaffolds") => crate::worksheet::fake::scaffolds(ctx, attempt, has),
         Some("worksheet_exit_ticket") => crate::worksheet::fake::exit_ticket(ctx, attempt, has),

@@ -11,6 +11,8 @@
 //! | `FAKE_PREP_ONE_GROUP`  | activity: no 語言目標 in both calls (retried; the retry's plan is shown with its 內容目標 only) |
 //! | `FAKE_PREP_ONE_GROUP_ONCE` | activity: no 語言目標 in the first call, the retry has both groups |
 //! | `FAKE_PREP_FLAT`       | activity: every step 全班, no roles, only 讀 in both calls (retried; the retry's plan is shown as it is) |
+//! | `FAKE_PREP_MUTE`       | activity: nobody speaks in the last two steps, in both calls (the retry's plan is shown as it is) |
+//! | `FAKE_PREP_MUTE_ONCE`  | activity: the same in the first call only |
 //! | `FAKE_PREP_FLAT_ONCE`  | activity: the same in the first call only; the retry has three groupings and all four skills |
 //! | `FAKE_CHAT_ASK`        | chat: no tool call, only an answer (the answer says how many earlier turns the model was shown) |
 //! | `FAKE_CHAT_EDIT`       | chat: `edit_block` on the first block with items (first question gets " (revised)"), then the answer |
@@ -109,6 +111,7 @@ pub fn activity(ctx: &Value, attempt: i32, has: &dyn Fn(&str) -> bool) -> Value 
     let script = |line: &str| vec![line.to_string()];
     let one_group = marked(has, "FAKE_PREP_ONE_GROUP", attempt);
     let flat = marked(has, "FAKE_PREP_FLAT", attempt);
+    let mute = marked(has, "FAKE_PREP_MUTE", attempt);
     // The teacher's objectives (when given) come back reworded: the server keeps the teacher's.
     let teacher_content = ctx["teacher_content"].as_str().unwrap_or_default();
     let teacher_language = ctx["teacher_language"].as_str().unwrap_or_default();
@@ -260,9 +263,13 @@ pub fn activity(ctx: &Value, attempt: i32, has: &dyn Fn(&str) -> bool) -> Value 
             ),
             step(
                 "發展活動", "逐段閱讀與提問", 80,
-                "學生分組閱讀第 1 段到最後一段，每段找出一個重點並寫在小白板上。",
+                if mute {
+                    "學生分組閱讀第 1 段到最後一段，用手勢投票選出重點，不要求公開發表。"
+                } else {
+                    "學生分組閱讀第 1 段到最後一段，每段找出一個重點並寫在小白板上。"
+                },
                 develop_grouping, group_roles, "老師巡視各組，聽記錄員的重點，遇到卡住的組先問一個引導問題。",
-                skills(&["讀", "說"]),
+                if mute { skills(&["讀"]) } else { skills(&["讀", "說"]) },
                 json!(["analyze", "understand", "apply", "evaluate"]),
                 json!([
                     { "title": "不該出現的選項", "idea": "只有引起動機可以有選項。",
@@ -284,6 +291,11 @@ pub fn activity(ctx: &Value, attempt: i32, has: &dyn Fn(&str) -> bool) -> Value 
         ],
         "review": "用關鍵字彙卡複習 trust、neighbor，請學生用它們各說一句話。",
         "assessment": "用 exit ticket 看學生能否說出各段重點，巡視時聽學生能否用 because 和 so 說明原因。",
+        // The server drops it for a class without a profile.
+        "design_reason": format!(
+            "這個班的特性是「{}」，所以先分工再分享，目標是能用 because 說出理由。",
+            ctx["class_profile"].as_str().unwrap_or_default().chars().take(20).collect::<String>()
+        ),
     })
 }
 

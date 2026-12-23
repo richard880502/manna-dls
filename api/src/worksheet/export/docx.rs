@@ -820,6 +820,9 @@ fn sheet_body(sheet: &Sheet, banner: Option<&str>, media: &mut Media<'_>) -> Str
         if let Some(n) = &sheet.tiering_note {
             body.push_str(&note(n));
         }
+        if let Some(reason) = &sheet.design_reason {
+            body.push_str(&note(&format!("設計理由：{reason}")));
+        }
         if let Some(o) = &sheet.overlay {
             body.push_str(&docx_overlay_card(o));
         }

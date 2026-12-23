@@ -261,7 +261,10 @@ pub async fn run_goals(
     let analysis = super::super::ai::analysis_summary(&input.version, paragraphs);
     let vars: HashMap<&'static str, String> = HashMap::from([
         ("school_track", track_label(&input.track).to_string()),
-        ("class_profile", or_blank(&input.profile.text)),
+        (
+            "class_profile",
+            crate::class_start::for_goals(&input.profile.text),
+        ),
         (
             "passage_numbered",
             crate::lesson_text::numbered_passage(paragraphs),

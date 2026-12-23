@@ -23,12 +23,15 @@ pub const SMALL_GROUP_ROLES_MIN: usize = 3;
 
 /// The language skills a step uses (SIOP A3: all four in a lesson), in this order.
 pub const SKILLS: [&str; 4] = ["聽", "說", "讀", "寫"];
+pub const SKILL_SPEAKING: &str = "說";
 /// The Bloom levels a 高層次問題 may be tagged with.
 pub const HIGHER_ORDER: [Bloom; 3] = [Bloom::Analyze, Bloom::Evaluate, Bloom::Create];
 
 // ---------------------------------------------------------------- caps
 
 pub const PLAN_TITLE_CHARS: usize = 100;
+/// 設計理由: one sentence.
+pub const DESIGN_REASON_CHARS: usize = 80;
 /// Goals of each group (內容目標, 語言目標): 1–2 each (SIOP R1: one as a rule, at most two;
 /// `prep_activity` version 4; version 3 asked for 1–3).
 pub const GOAL_GROUP_MIN: usize = 1;
@@ -297,6 +300,10 @@ pub struct ActivityPlan {
     /// 評量: how the teacher checks every goal.
     #[serde(default)]
     pub assessment: String,
+    /// 設計理由: why the lesson is arranged this way for the class, in one sentence (#635); ""
+    /// without a class profile, and in plans made before.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub design_reason: String,
     /// The candidates actually cited, text from the knowledge base.
     pub curriculum: Vec<CurriculumRef>,
 }
@@ -429,6 +436,8 @@ pub struct RawPlan {
     pub review: String,
     #[serde(default)]
     pub assessment: String,
+    #[serde(default)]
+    pub design_reason: String,
 }
 
 /// The schema key of a goal group.

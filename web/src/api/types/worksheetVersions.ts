@@ -11,6 +11,8 @@ export interface WsSheet {
   version_code: string | null;
   /** 只有差異化學習單的教師版：分層說明 */
   tiering_note?: string;
+  /** 設計理由：只在教師版（#635） */
+  design_reason?: string;
   objectives: string[];
   blocks: WsSheetBlock[];
   /** 字詞表放在學習單最後時：各區字詞表合成的一張（各區的 vocabulary 都是空的）；沒有時沒有這個鍵 */

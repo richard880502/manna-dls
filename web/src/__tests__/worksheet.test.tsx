@@ -482,6 +482,20 @@ describe("result editor", () => {
     expect(projectSheet(content, "standard", "student").blocks[0]?.label).toBe("A");
   });
 
+  it("says why the work is arranged for the class in 教師版 only (#635)", async () => {
+    const content = {
+      ...generatedContent(),
+      class_design: { steps_zh: "先寫再說。", grouping_zh: "兩人一組。", share_zh: "向全班分享。", reason_zh: "這個班不愛開口，所以先寫再說。" },
+    };
+    mockApi(routes(generated({ content })));
+    const user = userEvent.setup();
+    renderApp("/worksheets/5");
+    const toggle = within(await screen.findByRole("radiogroup", { name: "顯示版本" }));
+    expect(screen.queryByText(/設計理由/)).not.toBeInTheDocument();
+    await user.click(toggle.getByRole("radio", { name: "教師版" }));
+    expect(screen.getByText("設計理由：這個班不愛開口，所以先寫再說。")).toBeInTheDocument();
+  });
+
   it("answers, evidence and teacher notes exist only in 教師版", async () => {
     const api = mockApi(routes(generated()));
     const user = userEvent.setup();

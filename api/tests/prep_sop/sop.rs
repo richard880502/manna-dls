@@ -1309,10 +1309,12 @@ async fn objectives_unlinked_and_single_type_outputs() {
                 && c["preview"] == "約三分之一讀長句會卡住")
     );
     let rows = lesson_interactions(&app, id).await;
-    assert_eq!(
-        rows[0].input_snapshot["inputs"]["class_profile"],
-        "約三分之一讀長句會卡住"
-    );
+    // Her own words, then that the goals are not lowered for the class (#635).
+    let sent = rows[0].input_snapshot["inputs"]["class_profile"]
+        .as_str()
+        .unwrap();
+    assert!(sent.starts_with("約三分之一讀長句會卡住\n"), "{sent}");
+    assert!(sent.contains("不是降低目標的理由"), "{sent}");
 }
 
 #[tokio::test]
