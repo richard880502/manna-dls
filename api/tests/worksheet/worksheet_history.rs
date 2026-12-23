@@ -29,6 +29,19 @@ async fn events(app: &common::TestApp, worksheet_id: i64) -> Vec<(String, Value)
         .unwrap()
 }
 
+/// The payload of `event`, once it is there: the end of a run is logged just after its jobs
+/// are closed.
+async fn logged(app: &common::TestApp, worksheet_id: i64, event: &str) -> Value {
+    for _ in 0..400 {
+        let found = events(app, worksheet_id).await;
+        if let Some((_, payload)) = found.into_iter().find(|e| e.0 == event) {
+            return payload;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    panic!("{event} was not logged");
+}
+
 #[tokio::test]
 async fn every_call_and_step_of_a_worksheet_names_it() {
     let app = test_app!();
@@ -74,25 +87,10 @@ async fn every_call_and_step_of_a_worksheet_names_it() {
         .as_str()
         .is_some_and(|text| !text.is_empty()));
 
-    let logged: Vec<String> = events(&app, id).await.into_iter().map(|e| e.0).collect();
-    for event in [
-        "worksheet_created",
-        "worksheet_generated",
-        "worksheet_run_finished",
-    ] {
-        assert!(logged.iter().any(|e| e == event), "{event} in {logged:?}");
-    }
-    let (_, created) = events(&app, id)
-        .await
-        .into_iter()
-        .find(|e| e.0 == "worksheet_created")
-        .unwrap();
+    logged(&app, id, "worksheet_generated").await;
+    let created = logged(&app, id, "worksheet_created").await;
     assert_eq!(created["entry"], "direct");
-    let (_, run) = events(&app, id)
-        .await
-        .into_iter()
-        .find(|e| e.0 == "worksheet_run_finished")
-        .unwrap();
+    let run = logged(&app, id, "worksheet_run_finished").await;
     assert_eq!(run["failed"], false, "{run}");
     assert!(!run["steps"].as_array().unwrap().is_empty(), "{run}");
 
