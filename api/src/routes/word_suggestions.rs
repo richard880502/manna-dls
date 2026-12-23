@@ -11,15 +11,13 @@ use crate::audit::log_usage;
 use crate::auth::AuthTeacher;
 use crate::error::{ApiJson, AppResult};
 use crate::materials::PastedMaterial;
-use crate::prep::is_bare_label;
+use crate::prep::own_request;
 use crate::teaching_context::owned_class;
-use crate::validation::max_chars_400;
 use crate::worksheet::material;
 use crate::worksheet::word_suggest::{self, Suggestions};
 use crate::AppState;
 
 const MSG_NEEDS_MATERIAL: &str = "挑單字需要教材：請上傳檔案、從教材庫選，或貼上課文。";
-const MAX_REQUEST_CHARS: usize = 2000;
 
 #[derive(Debug, Deserialize)]
 pub struct SuggestWords {
@@ -40,9 +38,7 @@ pub async fn suggest(
     ApiJson(req): ApiJson<SuggestWords>,
 ) -> AppResult<Json<Suggestions>> {
     let db = &state.db;
-    let request = req.request.as_deref().unwrap_or_default().trim();
-    max_chars_400("內容", request, MAX_REQUEST_CHARS)?;
-    let request = if is_bare_label(request) { "" } else { request };
+    let request = own_request(req.request.as_deref())?;
     if let Some(class_id) = req.class_id {
         owned_class(db, class_id, teacher.id()).await?;
     }
