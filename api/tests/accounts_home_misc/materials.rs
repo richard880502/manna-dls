@@ -971,9 +971,7 @@ async fn documents_are_extracted_with_positions_and_served_through_the_api() {
     let token = format!("Bearer {t}");
     let id = d["id"].as_i64().unwrap();
     let path = format!("/api/materials/{id}/file");
-    let whole = app
-        .send_raw(Method::GET, &path, &[("authorization", &token)], vec![])
-        .await;
+    let whole = app.get_raw(&path, &t).await;
     assert_eq!(whole.status, StatusCode::OK);
     assert_eq!(whole.body, docx_bytes);
     assert_eq!(

@@ -7,7 +7,6 @@
 
 use crate::common;
 
-use axum::http::Method;
 use serde_json::{json, Value};
 
 use axum::http::StatusCode;
@@ -604,25 +603,17 @@ async fn glosses_print_in_every_version_chosen_and_in_docx_and_pdf() {
     assert_eq!(b1["glosses"][0]["origin"], "ai_edited");
 
     for (level, audience) in [("basic", "student"), ("standard", "teacher")] {
-        let (s, sheet) = app
-            .get(
-                &format!("/api/worksheets/{id}/sheet?level={level}&audience={audience}"),
-                Some(&t),
-            )
-            .await;
-        assert_eq!(s, StatusCode::OK);
+        let sheet = app.sheet(&t, id, level, audience).await;
         assert_eq!(
             sheet["blocks"][0]["glosses"],
             json!([{ "word": "abandon", "pos": "v.", "meaning_zh": "放棄", "definition_en": "" }])
         );
         let docx = app
-            .send_raw(
-                Method::GET,
+            .get_raw(
                 &format!(
                     "/api/worksheets/{id}/export?format=docx&level={level}&audience={audience}"
                 ),
-                &[("authorization", &format!("Bearer {t}"))],
-                Vec::new(),
+                &t,
             )
             .await;
         assert_eq!(docx.status, StatusCode::OK);
@@ -633,13 +624,11 @@ async fn glosses_print_in_every_version_chosen_and_in_docx_and_pdf() {
             "{level}"
         );
         let pdf = app
-            .send_raw(
-                Method::GET,
+            .get_raw(
                 &format!(
                     "/api/worksheets/{id}/export?format=pdf&level={level}&audience={audience}"
                 ),
-                &[("authorization", &format!("Bearer {t}"))],
-                Vec::new(),
+                &t,
             )
             .await;
         if manna_api::worksheet::export::pdf_supports_cjk() {

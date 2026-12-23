@@ -329,6 +329,13 @@ impl TestApp {
         }
     }
 
+    /// A signed-in `GET`, with the response left untouched (a download).
+    pub async fn get_raw(&self, path: &str, token: &str) -> RawResponse {
+        let auth = format!("Bearer {token}");
+        self.send_raw(Method::GET, path, &[("authorization", &auth)], Vec::new())
+            .await
+    }
+
     /// `POST` of a `multipart/form-data` body.
     pub async fn post_multipart(
         &self,
@@ -479,6 +486,18 @@ impl TestApp {
         let (s, v) = self.post("/api/worksheets", Some(token), body).await;
         assert_eq!(s, StatusCode::CREATED, "{v}");
         v["id"].as_i64().unwrap()
+    }
+
+    /// The printed sheet of a worksheet for one version and reader.
+    pub async fn sheet(&self, token: &str, id: i64, level: &str, audience: &str) -> Value {
+        let (s, v) = self
+            .get(
+                &format!("/api/worksheets/{id}/sheet?level={level}&audience={audience}"),
+                Some(token),
+            )
+            .await;
+        assert_eq!(s, StatusCode::OK, "{v}");
+        v
     }
 
     pub async fn create_prep_session(&self, token: &str, body: Value) -> Value {

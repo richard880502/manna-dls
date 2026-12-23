@@ -103,14 +103,7 @@ async fn research_access_is_pi_only_and_fails_closed_without_an_independent_read
     .await
     .unwrap();
     assert_eq!(app.get("/api/me", Some(&pi)).await.0, StatusCode::OK);
-    let res = app
-        .send_raw(
-            Method::GET,
-            "/api/research/session",
-            &[("authorization", &format!("Bearer {pi}"))],
-            vec![],
-        )
-        .await;
+    let res = app.get_raw("/api/research/session", &pi).await;
     assert_eq!(res.status, StatusCode::UNAUTHORIZED);
     assert_eq!(res.header("cache-control"), "no-store");
 }

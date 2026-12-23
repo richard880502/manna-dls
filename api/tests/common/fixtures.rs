@@ -68,6 +68,15 @@ pub fn docx(paragraphs: &[&str]) -> Vec<u8> {
     zip.finish().unwrap().into_inner()
 }
 
+/// The text of `word/document.xml` in a DOCX.
+pub fn docx_xml(bytes: Vec<u8>) -> String {
+    let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).expect("a zip");
+    let mut xml = String::new();
+    std::io::Read::read_to_string(&mut zip.by_name("word/document.xml").unwrap(), &mut xml)
+        .unwrap();
+    xml
+}
+
 /// A minimal text PDF: one page per entry, each a list of paragraphs, each a list of lines
 /// (Helvetica 12pt; a blank line's worth of space between paragraphs). An empty page has no
 /// text operators at all, like a scanned page.

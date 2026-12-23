@@ -8,9 +8,10 @@
 
 use crate::common;
 
-use axum::http::{Method, StatusCode};
+use axum::http::StatusCode;
 use serde_json::{json, Value};
 
+use common::fixtures::docx_xml;
 use common::fixtures::{passage, UMBRELLA_1 as P1, UMBRELLA_2 as P2, UMBRELLA_3 as P3};
 
 const TITLES: [&str; 6] = [
@@ -47,34 +48,16 @@ async fn made(app: &common::TestApp, t: &str, marker: &str, settings: Value, req
     .await
 }
 
-async fn sheet(app: &common::TestApp, t: &str, id: i64, level: &str, audience: &str) -> Value {
-    let (s, v) = app
-        .get(
-            &format!("/api/worksheets/{id}/sheet?level={level}&audience={audience}"),
-            Some(t),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
-    v
-}
-
 /// The document text of a DOCX export.
 async fn docx(app: &common::TestApp, t: &str, id: i64, level: &str, audience: &str) -> String {
-    let auth = format!("Bearer {t}");
     let r = app
-        .send_raw(
-            Method::GET,
+        .get_raw(
             &format!("/api/worksheets/{id}/export?format=docx&level={level}&audience={audience}"),
-            &[("authorization", auth.as_str())],
-            Vec::new(),
+            t,
         )
         .await;
     assert_eq!(r.status, StatusCode::OK);
-    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(r.body)).unwrap();
-    let mut xml = String::new();
-    std::io::Read::read_to_string(&mut zip.by_name("word/document.xml").unwrap(), &mut xml)
-        .unwrap();
-    xml
+    docx_xml(r.body)
 }
 
 fn blocks(state: &Value) -> Vec<Value> {
@@ -250,13 +233,13 @@ async fn comprehension_end_to_end() {
     assert_eq!(judge[0].2["inputs"]["question_count"], "8");
 
     // Teacher sheet: a Bloom tag on every question and a summary per block; student: neither.
-    let teacher = sheet(&app, &t, id, "standard", "teacher").await;
+    let teacher = app.sheet(&t, id, "standard", "teacher").await;
     let first = &teacher["blocks"][0];
     assert_eq!(first["title"], "Find the Facts");
     assert_eq!(first["bloom_summary"], "Bloom：記憶 2");
     assert_eq!(first["items"][0]["bloom"], "remember");
     assert_eq!(teacher["blocks"][4]["items"][0]["bloom"], "evaluate");
-    let student = sheet(&app, &t, id, "standard", "student").await;
+    let student = app.sheet(&t, id, "standard", "student").await;
     let s = student.to_string();
     assert!(!s.contains("\"bloom\"") && !s.contains("bloom_summary"));
     // One version (一般版): the hints print there, the lowest version the sheet has.
@@ -286,15 +269,12 @@ async fn export_raw(
     level: &str,
     audience: &str,
 ) -> common::RawResponse {
-    let auth = format!("Bearer {t}");
     let r = app
-        .send_raw(
-            Method::GET,
+        .get_raw(
             &format!(
                 "/api/worksheets/{id}/export?format={format}&level={level}&audience={audience}"
             ),
-            &[("authorization", auth.as_str())],
-            Vec::new(),
+            t,
         )
         .await;
     assert_eq!(r.status, StatusCode::OK);
@@ -489,7 +469,7 @@ async fn a_tiered_worksheet_made_before_the_redesign_still_opens_and_exports() {
     assert_eq!(s, StatusCode::OK);
     assert_eq!(items(&blocks(&state)[0])[0]["tiers"], json!([]));
     // Each version as before: its own questions, the hint in 基礎版 only.
-    let basic = sheet(&app, &t, id, "basic", "student").await;
+    let basic = app.sheet(&t, id, "basic", "student").await;
     let prompts: Vec<String> = sheet_items(&basic).into_iter().map(|x| x.0).collect();
     assert_eq!(
         prompts,
@@ -500,7 +480,7 @@ async fn a_tiered_worksheet_made_before_the_redesign_still_opens_and_exports() {
         "Look at paragraph 2."
     );
     assert_eq!(basic["version_code"], "A");
-    let advanced = sheet(&app, &t, id, "advanced", "teacher").await;
+    let advanced = app.sheet(&t, id, "advanced", "teacher").await;
     let prompts: Vec<String> = sheet_items(&advanced).into_iter().map(|x| x.0).collect();
     assert_eq!(
         prompts,
@@ -515,14 +495,8 @@ async fn a_tiered_worksheet_made_before_the_redesign_still_opens_and_exports() {
     for level in ["basic", "standard", "advanced"] {
         for audience in ["student", "teacher"] {
             for format in ["docx", "pdf"] {
-                let auth = format!("Bearer {t}");
                 let r = app
-                    .send_raw(
-                        Method::GET,
-                        &format!("/api/worksheets/{id}/export?format={format}&level={level}&audience={audience}"),
-                        &[("authorization", auth.as_str())],
-                        Vec::new(),
-                    )
+                    .get_raw(&format!("/api/worksheets/{id}/export?format={format}&level={level}&audience={audience}"), &t)
                     .await;
                 // The teacher PDF needs a CJK font for the Bloom tags (409 without one).
                 assert!(
@@ -583,7 +557,7 @@ async fn the_judge_relabels_what_still_misses_with_a_notice() {
     let redo_user = redo[6].2["prompt"]["user"].as_str().unwrap();
     assert!(redo_user.contains("【重新出題】") && redo_user.contains("審查判斷：理解"));
     // The teacher sheet tags it as judged.
-    let teacher = sheet(&app, &t, id, "standard", "teacher").await;
+    let teacher = app.sheet(&t, id, "standard", "teacher").await;
     assert_eq!(teacher["blocks"][4]["items"][0]["bloom"], "understand");
     assert_eq!(teacher["blocks"][4]["bloom_summary"], "Bloom：理解 1");
 }
@@ -1153,7 +1127,7 @@ async fn a_comprehension_does_not_claim_a_word_bank_it_does_not_make() {
         json!(["顯示學習目標"])
     );
     assert_eq!(state["settings"]["generation"], ticked);
-    let student = sheet(&app, &t, id, "standard", "student").await;
+    let student = app.sheet(&t, id, "standard", "student").await;
     assert!(empty(&student["end_words"]));
     for b in student["blocks"].as_array().unwrap() {
         assert!(empty(&b["vocabulary"]), "{b}");
@@ -1228,7 +1202,7 @@ async fn the_full_worksheet_still_works_and_labels_its_items() {
     .await
     .unwrap();
     assert!(!v1.contains("bloom"), "version 1 stays as it was");
-    let teacher = sheet(&app, &t, id, "standard", "teacher").await;
+    let teacher = app.sheet(&t, id, "standard", "teacher").await;
     let activity = teacher["blocks"]
         .as_array()
         .unwrap()

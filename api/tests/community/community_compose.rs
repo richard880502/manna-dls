@@ -186,14 +186,9 @@ async fn assert_prints_everywhere(
             }
             for format in ["docx", "pdf"] {
                 let r = app
-                    .send_raw(
-                        axum::http::Method::GET,
-                        &format!(
+                    .get_raw(&format!(
                             "/api/worksheets/{id}/export?format={format}&level={level}&audience={audience}"
-                        ),
-                        &[("authorization", &format!("Bearer {t}"))],
-                        Vec::new(),
-                    )
+                        ), t)
                     .await;
                 assert_eq!(
                     r.status,
@@ -1232,11 +1227,9 @@ async fn pictures_of_the_taken_blocks_come_along_under_the_new_ids() {
     assert_eq!(printed.len(), 2);
     assert_eq!(printed[0]["status"], "done");
     let r = app
-        .send_raw(
-            axum::http::Method::GET,
+        .get_raw(
             &format!("/api/worksheets/{copy}/export?format=docx&audience=student"),
-            &[("authorization", &format!("Bearer {me}"))],
-            Vec::new(),
+            &me,
         )
         .await;
     assert_eq!(r.status, StatusCode::OK);

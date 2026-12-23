@@ -65,14 +65,9 @@ async fn upload(
 }
 
 async fn image_status(app: &TestApp, t: &str, image: i64) -> StatusCode {
-    app.send_raw(
-        Method::GET,
-        &format!("/api/community/post-images/{image}"),
-        &[("authorization", &format!("Bearer {t}"))],
-        Vec::new(),
-    )
-    .await
-    .status
+    app.get_raw(&format!("/api/community/post-images/{image}"), t)
+        .await
+        .status
 }
 
 async fn resource(app: &TestApp, t: &str, body: Value) -> Value {
@@ -563,12 +558,7 @@ async fn pictures_lose_their_metadata() {
         assert!(!stored.windows(needle.len()).any(|w| w == needle));
     }
     let res = app
-        .send_raw(
-            Method::GET,
-            &format!("/api/community/post-images/{}", v["id"]),
-            &[("authorization", &format!("Bearer {t}"))],
-            Vec::new(),
-        )
+        .get_raw(&format!("/api/community/post-images/{}", v["id"]), &t)
         .await;
     assert_eq!(
         (res.status, res.header("content-type")),

@@ -3,7 +3,8 @@
 
 use crate::common;
 
-use axum::http::{Method, StatusCode};
+use axum::http::StatusCode;
+use common::fixtures::docx_xml;
 use common::fixtures::last_turn;
 use common::fixtures::passage;
 use serde_json::{json, Value};
@@ -68,24 +69,17 @@ async fn sent(app: &common::TestApp, module: &str) -> Vec<(String, String, Strin
 }
 
 async fn activity_docx(app: &common::TestApp, t: &str, session: i64, turn: &Value) -> String {
-    let auth = format!("Bearer {t}");
     let r = app
-        .send_raw(
-            Method::GET,
+        .get_raw(
             &format!(
                 "/api/prep-sessions/{session}/turns/{}/activity?format=docx",
                 turn["id"]
             ),
-            &[("authorization", auth.as_str())],
-            Vec::new(),
+            t,
         )
         .await;
     assert_eq!(r.status, StatusCode::OK);
-    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(r.body)).unwrap();
-    let mut xml = String::new();
-    std::io::Read::read_to_string(&mut zip.by_name("word/document.xml").unwrap(), &mut xml)
-        .unwrap();
-    xml
+    docx_xml(r.body)
 }
 
 #[tokio::test]

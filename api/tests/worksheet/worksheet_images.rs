@@ -29,7 +29,7 @@ async fn direct(app: &common::TestApp, t: &str, text: &str) -> i64 {
     .await
 }
 
-async fn sheet(app: &common::TestApp, t: &str, id: i64, audience: &str) -> Value {
+pub(super) async fn sheet(app: &common::TestApp, t: &str, id: i64, audience: &str) -> Value {
     let (s, v) = app
         .get(
             &format!("/api/worksheets/{id}/sheet?audience={audience}"),
@@ -41,7 +41,7 @@ async fn sheet(app: &common::TestApp, t: &str, id: i64, audience: &str) -> Value
 }
 
 /// The pictures a sheet prints, in order.
-fn printed_images(sheet: &Value) -> Vec<Value> {
+pub(super) fn printed_images(sheet: &Value) -> Vec<Value> {
     sheet["blocks"]
         .as_array()
         .unwrap()
@@ -52,12 +52,7 @@ fn printed_images(sheet: &Value) -> Vec<Value> {
 
 async fn export(app: &common::TestApp, t: &str, id: i64, query: &str) -> common::RawResponse {
     let r = app
-        .send_raw(
-            axum::http::Method::GET,
-            &format!("/api/worksheets/{id}/export?{query}"),
-            &[("authorization", &format!("Bearer {t}"))],
-            Vec::new(),
-        )
+        .get_raw(&format!("/api/worksheets/{id}/export?{query}"), t)
         .await;
     assert_eq!(
         r.status,
@@ -119,14 +114,7 @@ async fn a_generated_worksheet_gets_its_pictures_in_the_background() {
     // Served to the owner only, as JPEG with a validator.
     let image_id = done["image_id"].as_i64().unwrap();
     let path = format!("/api/worksheets/{id}/images/{image_id}");
-    let r = app
-        .send_raw(
-            axum::http::Method::GET,
-            &path,
-            &[("authorization", &format!("Bearer {t}"))],
-            Vec::new(),
-        )
-        .await;
+    let r = app.get_raw(&path, &t).await;
     assert_eq!(r.status, StatusCode::OK);
     assert_eq!(r.header("content-type"), "image/jpeg");
     assert!(r.body.starts_with(b"\xFF\xD8\xFF"));
@@ -504,11 +492,9 @@ async fn regenerate_upload_and_remove_are_the_owners() {
         (Some(1536), Some(384))
     );
     let r = app
-        .send_raw(
-            axum::http::Method::GET,
+        .get_raw(
             &format!("/api/worksheets/{id}/images/{}", uploaded["image_id"]),
-            &[("authorization", &format!("Bearer {t}"))],
-            Vec::new(),
+            &t,
         )
         .await;
     assert!(r.body.starts_with(b"\xFF\xD8\xFF"), "stored as JPEG");

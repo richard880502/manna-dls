@@ -5,9 +5,10 @@
 
 use crate::common;
 
-use axum::http::{Method, StatusCode};
+use axum::http::StatusCode;
 use serde_json::{json, Value};
 
+use common::fixtures::docx_xml;
 use common::fixtures::{UMBRELLA_1 as P1, UMBRELLA_2 as P2, UMBRELLA_3 as P3};
 
 async fn made(app: &common::TestApp, t: &str, marker: &str, settings: Value) -> i64 {
@@ -17,25 +18,11 @@ async fn made(app: &common::TestApp, t: &str, marker: &str, settings: Value) -> 
             })).await
 }
 
-async fn sheet(app: &common::TestApp, t: &str, id: i64, audience: &str) -> Value {
-    let (s, v) = app
-        .get(
-            &format!("/api/worksheets/{id}/sheet?level=standard&audience={audience}"),
-            Some(t),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
-    v
-}
-
 async fn export(app: &common::TestApp, t: &str, id: i64, format: &str) -> Vec<u8> {
-    let auth = format!("Bearer {t}");
     let r = app
-        .send_raw(
-            Method::GET,
+        .get_raw(
             &format!("/api/worksheets/{id}/export?format={format}&level=standard&audience=student"),
-            &[("authorization", auth.as_str())],
-            Vec::new(),
+            t,
         )
         .await;
     assert_eq!(r.status, StatusCode::OK);
@@ -44,11 +31,7 @@ async fn export(app: &common::TestApp, t: &str, id: i64, format: &str) -> Vec<u8
 
 async fn docx(app: &common::TestApp, t: &str, id: i64) -> String {
     let body = export(app, t, id, "docx").await;
-    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(body)).unwrap();
-    let mut xml = String::new();
-    std::io::Read::read_to_string(&mut zip.by_name("word/document.xml").unwrap(), &mut xml)
-        .unwrap();
-    xml
+    docx_xml(body)
 }
 
 fn items_of(v: &Value, key: &str) -> Vec<Value> {
@@ -150,7 +133,7 @@ async fn comprehension_tables_carry_headings_and_row_labels_to_the_sheet_and_exp
         .contains("row_labels"));
 
     // The student sheet: a corner cell, the headings, and a label on every row.
-    let printed = items_of(&sheet(&app, &t, id, "student").await, "blocks");
+    let printed = items_of(&app.sheet(&t, id, "standard", "student").await, "blocks");
     let tbl = &printed[0]["table"];
     assert_eq!(tbl["rows"], 2);
     assert_eq!(tbl["columns"][0], "");
@@ -225,7 +208,7 @@ async fn old_tables_still_load_and_the_teacher_edits_headings_and_row_labels() {
         )
         .await;
     assert_eq!(s, StatusCode::OK, "{v}");
-    let printed = items_of(&sheet(&app, &t, id, "student").await, "blocks");
+    let printed = items_of(&app.sheet(&t, id, "standard", "student").await, "blocks");
     let old = printed.iter().find(|i| i["table"].is_object()).unwrap();
     let cols = old["table"]["columns"].as_array().unwrap();
     assert!(cols[0].as_str().unwrap().starts_with("Event in paragraph"));
@@ -256,7 +239,7 @@ async fn old_tables_still_load_and_the_teacher_edits_headings_and_row_labels() {
         saved["content"]["blocks"][bi]["items"][ii]["table"]["row_labels"][2],
         "Example"
     );
-    let printed = items_of(&sheet(&app, &t, id, "student").await, "blocks");
+    let printed = items_of(&app.sheet(&t, id, "standard", "student").await, "blocks");
     let new = printed.iter().find(|i| i["table"].is_object()).unwrap();
     assert_eq!(new["table"]["columns"], json!(["", "Path A", "Path B"]));
     assert_eq!(new["table"]["row_labels"][2], "Example");

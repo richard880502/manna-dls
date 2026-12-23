@@ -1,6 +1,6 @@
 use crate::common;
 
-use axum::http::{Method, StatusCode};
+use axum::http::StatusCode;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 
@@ -204,14 +204,7 @@ async fn the_graph_draws_only_recorded_links_and_logs_each_call() {
     .await
     .unwrap();
 
-    let raw = app
-        .send_raw(
-            Method::GET,
-            "/api/research/graph?scope=all",
-            &[("authorization", &format!("Bearer {pi}"))],
-            Vec::new(),
-        )
-        .await;
+    let raw = app.get_raw("/api/research/graph?scope=all", &pi).await;
     assert_eq!(raw.status, StatusCode::OK);
     assert_eq!(
         raw.headers

@@ -218,12 +218,7 @@ async fn platform_materials_are_read_by_every_teacher_and_written_only_by_manage
         assert_eq!(v["tags"], json!(["114", "試題"]));
         assert_eq!(v["paragraphs"].as_array().unwrap().len(), 3);
         let raw = app
-            .send_raw(
-                axum::http::Method::GET,
-                &format!("/api/materials/{platform}/file"),
-                &[("authorization", &format!("Bearer {t}"))],
-                Vec::new(),
-            )
+            .get_raw(&format!("/api/materials/{platform}/file"), t)
             .await;
         assert_eq!(raw.status, StatusCode::OK);
         assert_eq!(raw.body, file);
@@ -1451,12 +1446,7 @@ async fn admins_upload_edit_and_delete_platform_materials_and_templates() {
     );
     // Teachers read the sample's original file.
     let raw = app
-        .send_raw(
-            axum::http::Method::GET,
-            &format!("/api/materials/{sample_id}/file"),
-            &[("authorization", &format!("Bearer {t}"))],
-            Vec::new(),
-        )
+        .get_raw(&format!("/api/materials/{sample_id}/file"), &t)
         .await;
     assert_eq!((raw.status, raw.body.len()), (StatusCode::OK, sample.len()));
     // The sample is not a 教材參考 row nor in the admin's material list.

@@ -2,7 +2,7 @@
 
 use crate::common;
 
-use axum::http::{Method, StatusCode};
+use axum::http::StatusCode;
 use serde_json::json;
 
 /// The research reader and a PI's token (the research routes need a recent login).
@@ -367,11 +367,9 @@ async fn comments_and_csv_use_research_ids_only() {
     assert!(!body.to_string().contains("Secret Teacher Name"));
 
     let res = app
-        .send_raw(
-            Method::GET,
+        .get_raw(
             &format!("/api/research/blind/rounds/{round_id}/export"),
-            &[("authorization", &format!("Bearer {pi}"))],
-            vec![],
+            &pi,
         )
         .await;
     assert_eq!(res.status, StatusCode::OK);
@@ -381,11 +379,9 @@ async fn comments_and_csv_use_research_ids_only() {
     assert!(!csv.contains("Secret Teacher Name"));
 
     let res = app
-        .send_raw(
-            Method::GET,
+        .get_raw(
             &format!("/api/research/blind/rounds/{round_id}/export?comments=true"),
-            &[("authorization", &format!("Bearer {pi}"))],
-            vec![],
+            &pi,
         )
         .await;
     assert_eq!(res.status, StatusCode::OK);

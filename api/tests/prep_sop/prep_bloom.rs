@@ -10,6 +10,7 @@ use axum::http::{Method, StatusCode};
 use serde_json::{json, Value};
 
 use super::prep_sessions::post_turn;
+use common::fixtures::docx_xml;
 use common::fixtures::{last_turn as last, passage, session_id as sid};
 
 fn material(marker: &str) -> Value {
@@ -97,22 +98,7 @@ async fn activity_raw(
 }
 
 async fn download_raw(app: &common::TestApp, t: &str, path: &str) -> common::RawResponse {
-    let auth = format!("Bearer {t}");
-    app.send_raw(
-        Method::GET,
-        path,
-        &[("authorization", auth.as_str())],
-        Vec::new(),
-    )
-    .await
-}
-
-fn document_xml(body: Vec<u8>) -> String {
-    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(body)).expect("a zip");
-    let mut xml = String::new();
-    std::io::Read::read_to_string(&mut zip.by_name("word/document.xml").unwrap(), &mut xml)
-        .unwrap();
-    xml
+    app.get_raw(path, t).await
 }
 
 async fn ready_template(app: &common::TestApp, t: &str) -> i64 {
@@ -551,7 +537,7 @@ async fn an_activity_downloads_as_its_teaching_flow() {
         "{cd}"
     );
     assert_eq!(&r.body[..2], b"PK");
-    let xml = document_xml(r.body);
+    let xml = docx_xml(r.body);
     let at = |s: &str| {
         xml.find(s)
             .unwrap_or_else(|| panic!("{s} is not in the activity"))
@@ -719,7 +705,7 @@ async fn a_kit_makes_a_plan_and_a_tiered_worksheet_and_exports_them() {
         "{cd}"
     );
     assert_eq!(&r.body[..2], b"PK");
-    let xml = document_xml(r.body);
+    let xml = docx_xml(r.body);
     let at = |s: &str| {
         xml.find(s)
             .unwrap_or_else(|| panic!("{s} is not in the kit"))
@@ -800,7 +786,7 @@ async fn a_kit_makes_a_plan_and_a_tiered_worksheet_and_exports_them() {
     .unwrap();
     let r = kit_raw(&app, &t, id, turn_id, "?format=docx").await;
     assert_eq!(r.status, StatusCode::OK);
-    let xml = document_xml(r.body);
+    let xml = docx_xml(r.body);
     let at = |s: &str| {
         xml.find(s)
             .unwrap_or_else(|| panic!("{s} is not in the kit"))
@@ -914,7 +900,7 @@ async fn a_kit_with_a_failed_part_keeps_the_other() {
     assert_eq!(blocks(&ws).len(), 6);
     let r = kit_raw(&app, &t, id, turn["id"].as_i64().unwrap(), "?format=docx").await;
     assert_eq!(r.status, StatusCode::OK);
-    let xml = document_xml(r.body);
+    let xml = docx_xml(r.body);
     assert!(xml.contains("課堂活動沒有完成") && xml.contains("學生版（C 版）"));
     assert_eq!(done["next"], json!([]));
 

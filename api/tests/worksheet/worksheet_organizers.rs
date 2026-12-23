@@ -5,9 +5,10 @@
 
 use crate::common;
 
-use axum::http::{Method, StatusCode};
+use axum::http::StatusCode;
 use serde_json::{json, Value};
 
+use common::fixtures::docx_xml;
 use common::fixtures::{UMBRELLA_1 as P1, UMBRELLA_2 as P2, UMBRELLA_3 as P3};
 
 async fn made(app: &common::TestApp, t: &str, marker: &str, settings: Value) -> i64 {
@@ -15,17 +16,6 @@ async fn made(app: &common::TestApp, t: &str, marker: &str, settings: Value) -> 
                 "material": { "title": "The Umbrella Stand", "text": format!("{P1}\n\n{P2}\n\n{P3} {marker}") },
                 "settings": settings,
             })).await
-}
-
-async fn sheet(app: &common::TestApp, t: &str, id: i64, level: &str, audience: &str) -> Value {
-    let (s, v) = app
-        .get(
-            &format!("/api/worksheets/{id}/sheet?level={level}&audience={audience}"),
-            Some(t),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
-    v
 }
 
 async fn export(
@@ -36,15 +26,12 @@ async fn export(
     level: &str,
     audience: &str,
 ) -> Vec<u8> {
-    let auth = format!("Bearer {t}");
     let r = app
-        .send_raw(
-            Method::GET,
+        .get_raw(
             &format!(
                 "/api/worksheets/{id}/export?format={format}&level={level}&audience={audience}"
             ),
-            &[("authorization", auth.as_str())],
-            Vec::new(),
+            t,
         )
         .await;
     assert_eq!(r.status, StatusCode::OK);
@@ -53,11 +40,7 @@ async fn export(
 
 async fn docx(app: &common::TestApp, t: &str, id: i64, level: &str, audience: &str) -> String {
     let body = export(app, t, id, "docx", level, audience).await;
-    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(body)).unwrap();
-    let mut xml = String::new();
-    std::io::Read::read_to_string(&mut zip.by_name("word/document.xml").unwrap(), &mut xml)
-        .unwrap();
-    xml
+    docx_xml(body)
 }
 
 /// Every item of the worksheet.
@@ -161,7 +144,7 @@ async fn comprehension_organizers_print_empty_for_students_and_with_answers_for_
         .unwrap()
         .contains("organizer"));
 
-    let student = sheet(&app, &t, id, "standard", "student").await;
+    let student = app.sheet(&t, id, "standard", "student").await;
     let printed = sheet_items(&student);
     let chart = &printed[0]["organizer"];
     assert_eq!(chart["type"], "t_chart");
@@ -174,7 +157,7 @@ async fn comprehension_organizers_print_empty_for_students_and_with_answers_for_
     );
     assert!(student_cells.iter().skip(1).all(|c| c["given"] == ""));
     assert!(student_cells.iter().all(|c| c.get("answer").is_none()));
-    let teacher = sheet(&app, &t, id, "standard", "teacher").await;
+    let teacher = app.sheet(&t, id, "standard", "teacher").await;
     let teacher_cells = cells(&sheet_items(&teacher)[0]["organizer"]);
     assert!(teacher_cells[1]["answer"].is_string(), "{teacher_cells:?}");
 
@@ -289,7 +272,7 @@ async fn the_full_worksheet_writes_organizers_and_the_teacher_edits_them() {
         )
         .await;
     assert_eq!(s, StatusCode::OK, "{v}");
-    let student = sheet(&app, &t, id, "standard", "student").await;
+    let student = app.sheet(&t, id, "standard", "student").await;
     let venn = sheet_items(&student)
         .into_iter()
         .find(|i| i["organizer"]["type"] == "venn")

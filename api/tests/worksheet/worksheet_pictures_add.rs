@@ -11,6 +11,7 @@ use axum::http::StatusCode;
 use manna_api::worksheet::images::ImageConfig;
 use serde_json::{json, Value};
 
+use super::worksheet_images::{printed_images, sheet};
 use common::err_message;
 use common::fixtures::{passage, png, slot, slots_of, wait_images_released};
 use common::storage::{fake_images, TempDir};
@@ -24,27 +25,6 @@ async fn direct(app: &common::TestApp, t: &str, text: &str) -> i64 {
         json!({ "material": { "title": "The Umbrella Stand", "text": text } }),
     )
     .await
-}
-
-async fn sheet(app: &common::TestApp, t: &str, id: i64, audience: &str) -> Value {
-    let (s, v) = app
-        .get(
-            &format!("/api/worksheets/{id}/sheet?audience={audience}"),
-            Some(t),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
-    v
-}
-
-/// The pictures a sheet prints, in order.
-fn printed_images(sheet: &Value) -> Vec<Value> {
-    sheet["blocks"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .flat_map(|b| b["images"].as_array().cloned().unwrap_or_default())
-        .collect()
 }
 
 /// One block of the content.

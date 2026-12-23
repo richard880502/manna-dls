@@ -4,7 +4,7 @@
 
 use crate::common;
 
-use axum::http::{Method, StatusCode};
+use axum::http::StatusCode;
 use serde_json::{json, Value};
 
 use common::db::usage;
@@ -488,14 +488,7 @@ async fn an_activity_plan_is_checked_and_feeds_the_warm_up() {
     let path = format!(
         "/api/worksheets/{ws_id}/export-bundle?level=standard&parts=student-docx,teacher-docx,activity"
     );
-    let bundle = app
-        .send_raw(
-            Method::GET,
-            &path,
-            &[("authorization", &format!("Bearer {t}"))],
-            vec![],
-        )
-        .await;
+    let bundle = app.get_raw(&path, &t).await;
     assert_eq!(bundle.status, StatusCode::OK);
     assert_eq!(bundle.header("content-type"), "application/zip");
     let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bundle.body)).unwrap();
@@ -505,14 +498,7 @@ async fn an_activity_plan_is_checked_and_feeds_the_warm_up() {
         assert!(file.size() > 0, "{name}");
     }
     let other = app.teacher("T-BUNDLE-OTHER", "general").await;
-    let blocked = app
-        .send_raw(
-            Method::GET,
-            &path,
-            &[("authorization", &format!("Bearer {other}"))],
-            vec![],
-        )
-        .await;
+    let blocked = app.get_raw(&path, &other).await;
     assert_eq!(blocked.status, StatusCode::NOT_FOUND);
 }
 
