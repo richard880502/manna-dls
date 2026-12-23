@@ -9,13 +9,13 @@
 use crate::common;
 
 use std::collections::HashSet;
-use std::time::Duration;
 
 use axum::http::StatusCode;
 use manna_api::config::Config;
 use manna_api::storage::StorageConfig;
 use serde_json::{json, Value};
 
+use super::materials::span;
 use common::err_message;
 use common::fixtures::{docx, png_signature};
 use common::fixtures::{passage, UMBRELLA as P};
@@ -145,13 +145,6 @@ async fn browse(app: &common::TestApp, t: &str, path: &str) -> Value {
     v
 }
 
-/// UTF-16 offsets of `quote` in `text`.
-fn span(text: &str, quote: &str) -> (usize, usize) {
-    let byte = text.find(quote).expect("quote is in the text");
-    let start = text[..byte].encode_utf16().count();
-    (start, start + quote.encode_utf16().count())
-}
-
 // ---------------------------------------------------------------- scope and access
 
 #[tokio::test]
@@ -219,12 +212,7 @@ async fn platform_materials_are_read_by_every_teacher_and_written_only_by_manage
         assert_eq!(v["tags"], json!(["114", "試題"]));
         assert_eq!(v["paragraphs"].as_array().unwrap().len(), 3);
         let raw = app
-            .send_raw(
-                axum::http::Method::GET,
-                &format!("/api/materials/{platform}/file"),
-                &[("authorization", &format!("Bearer {t}"))],
-                Vec::new(),
-            )
+            .get_raw(&format!("/api/materials/{platform}/file"), t)
             .await;
         assert_eq!(raw.status, StatusCode::OK);
         assert_eq!(raw.body, file);
@@ -509,26 +497,7 @@ async fn teachers_use_platform_materials_and_templates_in_worksheets_and_prep_se
     assert_eq!(ws["material"]["source"]["kind"], "library");
     assert_eq!(ws["material"]["source"]["material_id"], reference);
     assert_eq!(ws["template"]["id"], tpl);
-    let (s, v) = app
-        .post(
-            &format!("/api/worksheets/{ws_id}/generate"),
-            Some(&t),
-            json!({}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    let generated = loop {
-        let (_, jobs) = app
-            .get(&format!("/api/worksheets/{ws_id}/jobs"), Some(&t))
-            .await;
-        if jobs["running"] == false {
-            break app
-                .get(&format!("/api/worksheets/{ws_id}"), Some(&t))
-                .await
-                .1;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    };
+    let generated = app.generate_and_wait(&t, ws_id).await;
     let blocks = generated["content"]["blocks"].as_array().unwrap();
     assert!(
         blocks.iter().any(|b| b["template_section_id"].is_string()),
@@ -557,15 +526,7 @@ async fn teachers_use_platform_materials_and_templates_in_worksheets_and_prep_se
     assert_eq!(session["material"]["id"], reference);
     assert_eq!(session["template"]["id"], tpl);
     let sid = id(&session);
-    let done = loop {
-        let (_, v) = app
-            .get(&format!("/api/prep-sessions/{sid}"), Some(&t))
-            .await;
-        if v["running"] == false {
-            break v;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    };
+    let done = app.wait_session(&t, sid).await;
     let turn = &done["turns"][0];
     assert_eq!(turn["status"], "done", "{done}");
     assert!(turn["worksheet"]["id"].is_i64());
@@ -586,16 +547,8 @@ async fn teachers_use_platform_materials_and_templates_in_worksheets_and_prep_se
         .unwrap();
     assert_eq!(templates, 1, "no new extraction");
     let sid = id(&session);
-    loop {
-        let (_, v) = app
-            .get(&format!("/api/prep-sessions/{sid}"), Some(&t))
-            .await;
-        if v["running"] == false {
-            assert_eq!(v["turns"][0]["status"], "done", "{v}");
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
+    let v = app.wait_session(&t, sid).await;
+    assert_eq!(v["turns"][0]["status"], "done", "{v}");
     // The platform sample stays a platform sample.
     let (_, s_row) = app.get(&format!("/api/materials/{sample}"), Some(&t)).await;
     assert_eq!(
@@ -1487,12 +1440,7 @@ async fn admins_upload_edit_and_delete_platform_materials_and_templates() {
     );
     // Teachers read the sample's original file.
     let raw = app
-        .send_raw(
-            axum::http::Method::GET,
-            &format!("/api/materials/{sample_id}/file"),
-            &[("authorization", &format!("Bearer {t}"))],
-            Vec::new(),
-        )
+        .get_raw(&format!("/api/materials/{sample_id}/file"), &t)
         .await;
     assert_eq!((raw.status, raw.body.len()), (StatusCode::OK, sample.len()));
     // The sample is not a 教材參考 row nor in the admin's material list.

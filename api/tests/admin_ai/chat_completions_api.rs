@@ -192,7 +192,7 @@ fn use_model(app: &common::TestApp, model: &str, thinking: bool) {
 }
 
 /// A session whose first turn made a worksheet (with the fake provider): (session, first block).
-async fn session(app: &common::TestApp, t: &str) -> (i64, String) {
+pub(super) async fn session(app: &common::TestApp, t: &str) -> (i64, String) {
     let text = P.join("\n\n");
     let (s, v) = app
         .post(
@@ -220,7 +220,7 @@ async fn session(app: &common::TestApp, t: &str) -> (i64, String) {
     (id, block)
 }
 
-async fn chat(app: &common::TestApp, t: &str, id: i64, request: &str) -> Value {
+pub(super) async fn chat(app: &common::TestApp, t: &str, id: i64, request: &str) -> Value {
     let (s, v) = app
         .post(
             &format!("/api/prep-sessions/{id}/turns"),
@@ -235,7 +235,7 @@ async fn chat(app: &common::TestApp, t: &str, id: i64, request: &str) -> Value {
 
 /// `(provider, model, status, model_version, error_detail, input_snapshot, usage)` of the rows
 /// of `module`, oldest first.
-type Row = (
+pub(super) type Row = (
     String,
     String,
     String,
@@ -245,7 +245,7 @@ type Row = (
     Option<Value>,
 );
 
-async fn rows(app: &common::TestApp, module: &str) -> Vec<Row> {
+pub(super) async fn rows(app: &common::TestApp, module: &str) -> Vec<Row> {
     sqlx::query_as(
         "SELECT provider, model, status, model_version, error_detail, input_snapshot, usage
            FROM ai_interactions WHERE module = $1 ORDER BY id",

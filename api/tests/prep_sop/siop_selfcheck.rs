@@ -9,6 +9,8 @@ use crate::common;
 use axum::http::StatusCode;
 use serde_json::{json, Value};
 
+use common::db::calls;
+use common::fixtures::last_turn as last;
 use common::fixtures::UMBRELLA as P;
 
 const CLASSROOM: [&str; 4] = ["10", "18", "25", "26"];
@@ -32,10 +34,6 @@ async fn create(app: &common::TestApp, t: &str, kind: &str, marker: &str) -> Val
     v
 }
 
-fn last(session: &Value) -> Value {
-    session["turns"].as_array().unwrap().last().unwrap().clone()
-}
-
 fn check_path(session: i64, turn: i64) -> String {
     format!("/api/prep-sessions/{session}/turns/{turn}/siop-check")
 }
@@ -49,16 +47,6 @@ async fn settled(app: &common::TestApp, t: &str, session: i64, turn: i64) -> Val
         "SIOP self-check",
     )
     .await
-}
-
-async fn calls(app: &common::TestApp) -> Vec<(i32, String, Value)> {
-    sqlx::query_as(
-        "SELECT attempt, status, input_snapshot FROM ai_interactions
-          WHERE module = 'siop_selfcheck' ORDER BY id",
-    )
-    .fetch_all(&app.db)
-    .await
-    .unwrap()
 }
 
 fn ids(check: &Value) -> Vec<String> {
@@ -134,7 +122,7 @@ async fn an_activity_plan_is_checked_on_the_page_only() {
 
     // One call. The classroom items never reach the model: not in the prompt, not in the
     // schema. The output and the material are logged only as their length and hash.
-    let rows = calls(&app).await;
+    let rows = calls(&app, "siop_selfcheck").await;
     assert_eq!(rows.len(), 1);
     let (attempt, status, snapshot) = &rows[0];
     assert_eq!((*attempt, status.as_str()), (1, "shown"));
@@ -211,7 +199,7 @@ async fn worksheets_and_kits_are_checked_with_their_version() {
         check["worksheet_version_no"],
         turn["worksheet"]["version_no"]
     );
-    let rows = calls(&app).await;
+    let rows = calls(&app, "siop_selfcheck").await;
     let user = rows.last().unwrap().2["prompt"]["user"]
         .as_str()
         .unwrap()
@@ -242,7 +230,7 @@ async fn worksheets_and_kits_are_checked_with_their_version() {
         check["worksheet_version_no"],
         kit["worksheet"]["version_no"]
     );
-    let rows = calls(&app).await;
+    let rows = calls(&app, "siop_selfcheck").await;
     assert_eq!(rows.len(), 2);
     let snapshot = &rows[1].2;
     assert!(snapshot["prompt"]["user"]
@@ -320,7 +308,7 @@ async fn a_check_that_fails_leaves_the_output_and_runs_again() {
     let check = settled(&app, &t, id, turn_id).await;
     assert_eq!(check["status"], "done", "{check}");
     assert_eq!(check["run_no"], 2);
-    let rows = calls(&app).await;
+    let rows = calls(&app, "siop_selfcheck").await;
     let temps: Vec<f64> = rows
         .iter()
         .map(|r| r.2["request"]["temperature"].as_f64().unwrap())
@@ -388,7 +376,7 @@ async fn a_check_is_retried_once_and_can_fail_honestly() {
     let check = settled(&app, &t, id, turn_id).await;
     assert_eq!(check["status"], "done", "{check}");
     assert_eq!(item(&check, "30")["rating"], "met");
-    let rows = calls(&app).await;
+    let rows = calls(&app, "siop_selfcheck").await;
     assert_eq!(rows.len(), 2);
     assert_eq!((rows[0].0, rows[0].1.as_str()), (1, "blocked"));
     assert_eq!((rows[1].0, rows[1].1.as_str()), (2, "shown"));
@@ -469,7 +457,7 @@ async fn a_turn_made_before_the_check_can_be_checked_on_request() {
     assert_eq!(v["run_no"], 1);
     let check = settled(&app, &t, id, turn_id).await;
     assert_eq!(check["status"], "done", "{check}");
-    let rows = calls(&app).await;
+    let rows = calls(&app, "siop_selfcheck").await;
     let user = rows.last().unwrap().2["prompt"]["user"]
         .as_str()
         .unwrap()

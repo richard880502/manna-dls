@@ -103,14 +103,7 @@ async fn research_access_is_pi_only_and_fails_closed_without_an_independent_read
     .await
     .unwrap();
     assert_eq!(app.get("/api/me", Some(&pi)).await.0, StatusCode::OK);
-    let res = app
-        .send_raw(
-            Method::GET,
-            "/api/research/session",
-            &[("authorization", &format!("Bearer {pi}"))],
-            vec![],
-        )
-        .await;
+    let res = app.get_raw("/api/research/session", &pi).await;
     assert_eq!(res.status, StatusCode::UNAUTHORIZED);
     assert_eq!(res.header("cache-control"), "no-store");
 }
@@ -276,13 +269,10 @@ async fn the_reader_serves_real_history_and_writes_audit_and_checksum_rows() {
     assert_eq!(overview["estimated_calls"], 1);
 
     for ext in ["csv", "xlsx", "jsonl"] {
-        let headers = [("authorization", format!("Bearer {pi}"))];
         let raw = app
-            .send_raw(
-                Method::GET,
+            .get_raw(
                 &format!("{endpoint}/export?format={ext}&offset=0&limit=200"),
-                &[(headers[0].0, headers[0].1.as_str())],
-                vec![],
+                &pi,
             )
             .await;
         assert_eq!(
@@ -537,14 +527,8 @@ async fn core_export_lists_a_teachers_cell_events() {
     app.with_research_reader().await;
 
     let endpoint = format!("/api/research/teachers/{teacher_id}/core-export");
-    let headers = [("authorization", format!("Bearer {pi}"))];
     let raw = app
-        .send_raw(
-            Method::GET,
-            &format!("{endpoint}?format=csv&offset=0&limit=200"),
-            &[(headers[0].0, headers[0].1.as_str())],
-            vec![],
-        )
+        .get_raw(&format!("{endpoint}?format=csv&offset=0&limit=200"), &pi)
         .await;
     assert_eq!(
         raw.status,
@@ -618,12 +602,7 @@ async fn core_export_lists_a_teachers_cell_events() {
     );
 
     let raw = app
-        .send_raw(
-            Method::GET,
-            &format!("{endpoint}?format=jsonl&offset=0&limit=200"),
-            &[(headers[0].0, headers[0].1.as_str())],
-            vec![],
-        )
+        .get_raw(&format!("{endpoint}?format=jsonl&offset=0&limit=200"), &pi)
         .await;
     assert_eq!(
         raw.status,
@@ -662,14 +641,8 @@ async fn core_export_needs_the_pi_and_pages() {
         StatusCode::FORBIDDEN,
         "a teacher's own session is not enough"
     );
-    let headers = [("authorization", format!("Bearer {pi}"))];
     let raw = app
-        .send_raw(
-            Method::GET,
-            &format!("{endpoint}?format=csv&limit=1"),
-            &[(headers[0].0, headers[0].1.as_str())],
-            vec![],
-        )
+        .get_raw(&format!("{endpoint}?format=csv&limit=1"), &pi)
         .await;
     assert_eq!(
         raw.status,

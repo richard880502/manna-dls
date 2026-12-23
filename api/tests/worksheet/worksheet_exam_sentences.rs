@@ -6,6 +6,7 @@ use crate::common;
 use axum::http::StatusCode;
 use serde_json::{json, Value};
 
+use common::fixtures::last_turn;
 use common::fixtures::passage;
 use common::{err_message, TestApp};
 
@@ -66,7 +67,7 @@ async fn made(app: &TestApp, t: &str, kind: &str, options: Value) -> Value {
         .await;
     assert_eq!(s, StatusCode::CREATED, "{v}");
     let session = app.wait_session(t, v["id"].as_i64().unwrap()).await;
-    let turn = session["turns"].as_array().unwrap().last().unwrap().clone();
+    let turn = last_turn(&session);
     assert_eq!(turn["status"], "done", "{turn}");
     app.wait_worksheet(t, turn["worksheet"]["id"].as_i64().unwrap())
         .await
@@ -409,7 +410,7 @@ async fn a_pattern_sheet_uses_the_picks_and_manna_may_not_rewrite_them() {
         .await;
     assert_eq!(s, StatusCode::ACCEPTED, "{v}");
     let done = app.wait_session(&t, session).await;
-    let turn = done["turns"].as_array().unwrap().last().unwrap().clone();
+    let turn = last_turn(&done);
     assert!(turn["result"].to_string().contains(MSG_MISQUOTE), "{turn}");
     let (_, after) = app.get(&format!("/api/worksheets/{id}"), Some(&t)).await;
     assert_eq!(after["version_no"], state["version_no"]);

@@ -6,28 +6,18 @@
 use crate::common;
 
 use axum::http::StatusCode;
+use common::fixtures::block as block_of;
 use common::fixtures::{passage, UMBRELLA_2};
 use serde_json::{json, Value};
 
 async fn generated(app: &common::TestApp, t: &str) -> (i64, Value) {
-    let (s, v) = app
-        .post(
-            "/api/worksheets",
-            Some(t),
+    let id = app
+        .create_worksheet(
+            t,
             json!({ "material": { "title": "The Umbrella Stand", "text": passage("") } }),
         )
         .await;
-    assert_eq!(s, StatusCode::CREATED, "{v}");
-    let id = v["id"].as_i64().unwrap();
-    let (s, v) = app
-        .post(
-            &format!("/api/worksheets/{id}/generate"),
-            Some(t),
-            json!({}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    let st = app.wait_worksheet(t, id).await;
+    let st = app.generate_and_wait(t, id).await;
     // The first activity block gets questions of the teacher's own until it has three.
     let mut content = st["content"].clone();
     let block = content["blocks"]
@@ -59,12 +49,6 @@ async fn generated(app: &common::TestApp, t: &str) -> (i64, Value) {
     (id, st)
 }
 
-async fn state(app: &common::TestApp, t: &str, id: i64) -> Value {
-    let (s, v) = app.get(&format!("/api/worksheets/{id}"), Some(t)).await;
-    assert_eq!(s, StatusCode::OK, "{v}");
-    v
-}
-
 /// The first activity block with at least three questions.
 fn target_block(state: &Value) -> Value {
     state["content"]["blocks"]
@@ -74,16 +58,6 @@ fn target_block(state: &Value) -> Value {
         .find(|b| b["kind"] == "activity" && b["items"].as_array().unwrap().len() >= 3)
         .cloned()
         .expect("an activity block with three questions")
-}
-
-fn block_of(state: &Value, id: &str) -> Value {
-    state["content"]["blocks"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|b| b["id"] == id)
-        .cloned()
-        .unwrap()
 }
 
 async fn comment(app: &common::TestApp, t: &str, id: i64, body: Value) -> Value {
@@ -187,7 +161,7 @@ async fn a_note_on_one_question_revises_only_that_question_and_waits_for_the_tea
         )
         .await;
     assert_eq!(s, StatusCode::OK, "{st}");
-    let before = block_of(&st, &block_id);
+    let before = block_of(&st, &block_id).clone();
     let versions = st["versions_count"].as_i64().unwrap();
 
     // A note on a word of the second question, one only for herself on the block.
@@ -256,9 +230,9 @@ async fn a_note_on_one_question_revises_only_that_question_and_waits_for_the_tea
     assert!(p["reply"].as_str().unwrap().contains("Q2"), "{p}");
 
     // Nothing is written before 採用.
-    let now = state(&app, &t, id).await;
+    let now = app.worksheet(&t, id).await;
     assert_eq!(now["versions_count"].as_i64().unwrap(), versions);
-    assert_eq!(block_of(&now, &block_id), before);
+    assert_eq!(block_of(&now, &block_id).clone(), before);
     assert_eq!(now["running"], false, "a revision is not a generation job");
     let (_, open) = app
         .get(&format!("/api/worksheets/{id}/proposals"), Some(&t))
@@ -287,7 +261,7 @@ async fn a_note_on_one_question_revises_only_that_question_and_waits_for_the_tea
         .await;
     assert_eq!(s, StatusCode::OK, "{d}");
     assert_eq!(d["proposal"]["status"], "accepted");
-    assert_eq!(block_of(&d["worksheet"], &block_id), proposed);
+    assert_eq!(block_of(&d["worksheet"], &block_id).clone(), proposed);
     assert_eq!(
         d["worksheet"]["versions_count"].as_i64().unwrap(),
         versions + 1
@@ -347,7 +321,7 @@ async fn a_note_on_one_question_revises_only_that_question_and_waits_for_the_tea
         )
         .await;
     assert_eq!(s, StatusCode::OK, "{st}");
-    assert_eq!(block_of(&st, &block_id), before);
+    assert_eq!(block_of(&st, &block_id).clone(), before);
 
     // Notes are never printed.
     for audience in ["student", "teacher"] {
@@ -508,9 +482,9 @@ async fn discard_try_again_and_a_sentence_without_notes() {
         .await;
     assert_eq!(s, StatusCode::OK, "{r}");
     assert_eq!(r["status"], "rejected");
-    let now = state(&app, &t, id).await;
+    let now = app.worksheet(&t, id).await;
     assert_eq!(now["versions_count"], versions);
-    assert_eq!(block_of(&now, block_id), block);
+    assert_eq!(block_of(&now, block_id).clone(), block);
     let rejected: i64 =
         sqlx::query_scalar("SELECT COUNT(*) FROM teacher_decisions WHERE decision = 'reject'")
             .fetch_one(&app.db)
@@ -607,7 +581,7 @@ async fn a_block_changed_meanwhile_is_not_overwritten() {
         .unwrap()
         .contains("又被改過了"));
     assert_eq!(
-        block_of(&state(&app, &t, id).await, block_id)["instructions"],
+        block_of(&app.worksheet(&t, id).await, block_id)["instructions"],
         "Changed by hand."
     );
     let (_, open) = app
@@ -640,7 +614,7 @@ async fn a_block_changed_meanwhile_is_not_overwritten() {
         .unwrap()
         .to_string();
     let p = revise(&app, &t, id, block_id, json!({ "instruction": "改簡單" })).await;
-    let latest = state(&app, &t, id).await;
+    let latest = app.worksheet(&t, id).await;
     let mut content = latest["content"].clone();
     for b in content["blocks"].as_array_mut().unwrap() {
         if b["id"] == other.as_str() {
@@ -699,7 +673,7 @@ async fn an_editor_saving_over_a_newer_version_gets_a_409() {
         .await;
     assert_eq!(s, StatusCode::CONFLICT, "{v}");
     assert!(v["error"]["message"].as_str().unwrap().contains("重新載入"));
-    let now = state(&app, &t, id).await;
+    let now = app.worksheet(&t, id).await;
     assert_eq!(
         now["content"], accepted,
         "the accepted revision is not overwritten"
@@ -993,9 +967,9 @@ async fn failures_say_why_and_never_touch_the_worksheet() {
     assert_eq!(p["status"], "failed");
     assert!(p["error"].as_str().unwrap().contains("沒有回應"), "{p}");
 
-    let now = state(&app, &t, id).await;
+    let now = app.worksheet(&t, id).await;
     assert_eq!(now["versions_count"], versions);
-    assert_eq!(block_of(&now, block_id), block);
+    assert_eq!(block_of(&now, block_id).clone(), block);
 }
 
 #[tokio::test]
@@ -1019,15 +993,7 @@ async fn open_notes_for_ai_reach_a_new_generation_of_the_worksheet() {
         json!({ "block_id": block_id, "note": "私人筆記", "share_with_ai": false }),
     )
     .await;
-    let (s, v) = app
-        .post(
-            &format!("/api/worksheets/{id}/generate"),
-            Some(&t),
-            json!({}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    let st = app.wait_worksheet(&t, id).await;
+    let st = app.generate_and_wait(&t, id).await;
     let users = users_of(&app, "worksheet_tasks").await;
     let last = users.last().unwrap();
     assert!(last.contains("多一點推論題"), "{last}");
@@ -1109,7 +1075,7 @@ async fn an_earlier_attempt_of_the_round_can_still_be_adopted() {
         .await;
     assert_eq!(s, StatusCode::OK, "{d}");
     assert_eq!(d["proposal"]["status"], "accepted");
-    assert_eq!(block_of(&d["worksheet"], block_id), p1["block"]);
+    assert_eq!(block_of(&d["worksheet"], block_id).clone(), p1["block"]);
     // The other attempts of the round are closed.
     let (_, open) = app
         .get(&format!("/api/worksheets/{id}/proposals"), Some(&t))
@@ -1167,7 +1133,7 @@ async fn an_earlier_attempt_of_the_round_can_still_be_adopted() {
         )
         .await;
     assert_eq!(s, StatusCode::OK, "{st}");
-    assert_eq!(block_of(&st, block_id), block);
+    assert_eq!(block_of(&st, block_id).clone(), block);
 }
 
 #[tokio::test]
@@ -1208,7 +1174,7 @@ async fn giving_up_ends_the_round_and_a_changed_block_refuses_an_earlier_attempt
         .await;
     assert_eq!(open[0]["earlier"].as_array().unwrap().len(), 1, "{open}");
     assert_eq!(open[0]["earlier"][0]["id"], p3["id"]);
-    let now = state(&app, &t, id).await;
+    let now = app.worksheet(&t, id).await;
     let mut content = now["content"].clone();
     for b in content["blocks"].as_array_mut().unwrap() {
         if b["id"] == block_id {
@@ -1389,7 +1355,7 @@ async fn no_word_table_request_removes_the_table_and_it_can_be_undone() {
     );
     // Nothing is written before 採用.
     assert_eq!(
-        state(&app, &t, id).await["versions_count"]
+        app.worksheet(&t, id).await["versions_count"]
             .as_i64()
             .unwrap(),
         versions
@@ -1610,7 +1576,7 @@ async fn a_reply_that_says_there_is_no_table_while_there_is_one_is_sent_back() {
         "{error}"
     );
     assert!(!error.contains("沒有單字表格"), "{error}");
-    let now = state(&app, &t, id).await;
+    let now = app.worksheet(&t, id).await;
     assert_eq!(block_of(&now, &block_id), before, "nothing was written");
 }
 
@@ -1645,5 +1611,5 @@ async fn notes_on_a_question_never_reach_the_scaffolds_or_the_word_table() {
         user.contains("不能動（scaffolds、words、glossary 都給空陣列）"),
         "{user}"
     );
-    assert_eq!(block_of(&state(&app, &t, id).await, &block_id), before);
+    assert_eq!(block_of(&app.worksheet(&t, id).await, &block_id), before);
 }

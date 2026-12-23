@@ -3,28 +3,25 @@
 
 use crate::common;
 
-use axum::http::{Method, StatusCode};
+use axum::http::StatusCode;
 use serde_json::{json, Value};
 
+use common::fixtures::docx_xml;
 use common::fixtures::passage;
 
 async fn made(app: &common::TestApp, t: &str) -> i64 {
-    let (s, v) = app
-        .post(
-            "/api/worksheets",
-            Some(t),
-            json!({
-                "material": { "title": "The Umbrella Stand", "text": passage("") },
-                "settings": {
-                    "output": "comprehension", "bloom": ["remember", "understand"],
-                    "question_count": 4, "answer_formats": ["選擇題", "簡答題"],
-                    "language_objective": "Students use because and so to explain."
-                },
-            }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::CREATED, "{v}");
-    v["id"].as_i64().unwrap()
+    app.create_worksheet(
+        t,
+        json!({
+            "material": { "title": "The Umbrella Stand", "text": passage("") },
+            "settings": {
+                "output": "comprehension", "bloom": ["remember", "understand"],
+                "question_count": 4, "answer_formats": ["選擇題", "簡答題"],
+                "language_objective": "Students use because and so to explain."
+            },
+        }),
+    )
+    .await
 }
 
 async fn differentiate(app: &common::TestApp, t: &str, id: i64) -> (StatusCode, Value) {
@@ -42,20 +39,9 @@ async fn differentiated(app: &common::TestApp, t: &str, id: i64) -> Value {
     app.wait_worksheet(t, id).await
 }
 
-async fn sheet(app: &common::TestApp, t: &str, id: i64, level: &str, audience: &str) -> Value {
-    let (s, v) = app
-        .get(
-            &format!("/api/worksheets/{id}/sheet?level={level}&audience={audience}"),
-            Some(t),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
-    v
-}
-
 /// The 一般版 of the teacher without what only a several-version worksheet prints.
 async fn general(app: &common::TestApp, t: &str, id: i64) -> Value {
-    let mut v = sheet(app, t, id, "standard", "teacher").await;
+    let mut v = app.sheet(t, id, "standard", "teacher").await;
     let map = v.as_object_mut().unwrap();
     map.remove("version_code");
     map.remove("tiering_note");
@@ -128,7 +114,7 @@ async fn a_finished_worksheet_gets_the_two_versions_and_keeps_its_own() {
     assert!(standard.iter().any(|i| i["answer_format"] == "選擇題"));
     let mut shares = Vec::new();
     for level in ["basic", "advanced"] {
-        let version = sheet(&app, &t, id, level, "student").await;
+        let version = app.sheet(&t, id, level, "student").await;
         let items = printed(&version);
         assert_eq!(items.len(), standard.len(), "{level}");
         for (a, b) in items.iter().zip(&standard) {
@@ -150,25 +136,19 @@ async fn a_finished_worksheet_gets_the_two_versions_and_keeps_its_own() {
     let text = state["content"].to_string();
     assert!(!text.contains("cloze") && !text.contains("\"word_bank\":[\""));
     // The words the language objective names are listed for both versions.
-    let basic = sheet(&app, &t, id, "basic", "student").await;
+    let basic = app.sheet(&t, id, "basic", "student").await;
     assert!(basic.to_string().contains("because"), "{basic}");
     println!("QUESTION {}", state["content"]["blocks"][0]["items"][0]);
     println!("ITEM {}", printed(&basic)[0]);
 
-    let auth = format!("Bearer {t}");
     let r = app
-        .send_raw(
-            Method::GET,
+        .get_raw(
             &format!("/api/worksheets/{id}/export?format=docx&level=basic&audience=student"),
-            &[("authorization", auth.as_str())],
-            Vec::new(),
+            &t,
         )
         .await;
     assert_eq!(r.status, StatusCode::OK);
-    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(r.body)).unwrap();
-    let mut xml = String::new();
-    std::io::Read::read_to_string(&mut zip.by_name("word/document.xml").unwrap(), &mut xml)
-        .unwrap();
+    let xml = docx_xml(r.body);
     assert!(xml.contains("Start: ") && xml.contains("Share: "), "{xml}");
 
     assert_eq!(

@@ -3,75 +3,10 @@
 use crate::common;
 
 use axum::http::StatusCode;
-use serde_json::{json, Value};
+use serde_json::json;
 
+use common::community::{explore, share, simple_worksheet, switch};
 use common::db::usage;
-use common::fixtures::{UMBRELLA_1, UMBRELLA_2, UMBRELLA_4};
-
-/// Strings that only exist in the owner's private things: none may ever reach another teacher.
-const P: [&str; 3] = [UMBRELLA_1, UMBRELLA_2, UMBRELLA_4];
-
-async fn simple_worksheet(app: &common::TestApp, t: &str, title: &str) -> i64 {
-    let (s, v) = app
-        .post(
-            "/api/worksheets",
-            Some(t),
-            json!({"material": {"title": title, "text": P.join("\n\n")}}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::CREATED, "{v}");
-    let id = v["id"].as_i64().unwrap();
-    let (s, v) = app
-        .post(
-            &format!("/api/worksheets/{id}/generate"),
-            Some(t),
-            json!({}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    app.wait_worksheet_jobs(t, id).await;
-    let (s, v) = app
-        .put(
-            &format!("/api/worksheets/{id}"),
-            Some(t),
-            json!({"title": title}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
-    id
-}
-
-async fn switch(app: &common::TestApp, on: bool) {
-    let pi = app.pi_token().await;
-    let (s, v) = app
-        .put(
-            "/api/admin/community-settings",
-            Some(&pi),
-            json!({"enabled": on}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
-}
-
-async fn share(app: &common::TestApp, t: &str, id: i64, name: &str, remix: bool) {
-    let (s, v) = app
-        .put(
-            &format!("/api/worksheets/{id}/share"),
-            Some(t),
-            json!({"shared": true, "name": name, "allow_remix": remix}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
-    assert_eq!(v["shared"], true);
-}
-
-async fn explore(app: &common::TestApp, t: &str, query: &str) -> Value {
-    let (s, v) = app
-        .get(&format!("/api/community/worksheets{query}"), Some(t))
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
-    v
-}
 
 #[tokio::test]
 async fn a_named_post_links_to_the_card_and_an_anonymous_one_to_nothing() {

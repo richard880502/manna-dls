@@ -9,48 +9,13 @@ use std::time::Duration;
 use axum::http::StatusCode;
 use serde_json::{json, Value};
 
+use common::community::{generated_worksheet as worksheet, switch};
 use common::db::{count, usage};
-use common::fixtures::{UMBRELLA_1, UMBRELLA_2, UMBRELLA_4};
 use common::TestApp;
 
-const P: [&str; 3] = [UMBRELLA_1, UMBRELLA_2, UMBRELLA_4];
 const SECRET_TITLE: &str = "SECRET-RESOURCE-TITLE-OTTER";
 const SECRET_BODY: &str = "SECRET-RESOURCE-BODY-LYNX";
 const SECRET_LINK: &str = "https://example.org/SECRET-RESOURCE-LINK-PLOVER";
-
-async fn community_on(app: &TestApp) {
-    let pi = app.pi_token().await;
-    let (s, v) = app
-        .put(
-            "/api/admin/community-settings",
-            Some(&pi),
-            json!({"enabled": true}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
-}
-
-async fn worksheet(app: &TestApp, t: &str, title: &str) -> i64 {
-    let (s, v) = app
-        .post(
-            "/api/worksheets",
-            Some(t),
-            json!({"material": {"title": title, "text": P.join("\n\n")}}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::CREATED, "{v}");
-    let id = v["id"].as_i64().unwrap();
-    let (s, v) = app
-        .post(
-            &format!("/api/worksheets/{id}/generate"),
-            Some(t),
-            json!({}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    app.wait_worksheet_jobs(t, id).await;
-    id
-}
 
 async fn resource(app: &TestApp, t: &str, title: &str, shared: bool) -> i64 {
     let mut body = json!({"title": title, "body": SECRET_BODY, "shared": shared,
@@ -105,7 +70,7 @@ async fn set_post(app: &TestApp, post: i64, sql: &str) {
 #[tokio::test]
 async fn a_resource_is_attached_listed_moved_and_removed() {
     let app = test_app!();
-    community_on(&app).await;
+    switch(&app, true).await;
     let me = app.teacher("T-USE-ME", "general").await;
     let author = app.teacher("T-USE-AU", "general").await;
     let ws = worksheet(&app, &me, "我的學習單").await;
@@ -194,7 +159,7 @@ async fn a_resource_is_attached_listed_moved_and_removed() {
 #[tokio::test]
 async fn only_the_owner_of_the_worksheet_and_only_visible_resources() {
     let app = test_app!();
-    community_on(&app).await;
+    switch(&app, true).await;
     let me = app.teacher("T-USE-O1", "general").await;
     let stranger = app.teacher("T-USE-O2", "general").await;
     let ws = worksheet(&app, &me, "我的").await;
@@ -264,7 +229,7 @@ async fn only_the_owner_of_the_worksheet_and_only_visible_resources() {
 #[tokio::test]
 async fn at_most_ten_and_both_switches_are_needed() {
     let app = test_app!();
-    community_on(&app).await;
+    switch(&app, true).await;
     let me = app.teacher("T-USE-LIM", "general").await;
     let author = app.teacher("T-USE-LIM2", "general").await;
     let ws = worksheet(&app, &me, "限制").await;
@@ -332,7 +297,7 @@ async fn at_most_ten_and_both_switches_are_needed() {
 #[tokio::test]
 async fn a_withdrawn_or_hidden_resource_disappears_from_every_worksheet() {
     let app = test_app!();
-    community_on(&app).await;
+    switch(&app, true).await;
     let me = app.teacher("T-USE-W1", "general").await;
     let author = app.teacher("T-USE-W2", "general").await;
     let a = worksheet(&app, &me, "甲").await;
@@ -440,7 +405,7 @@ where
 #[tokio::test]
 async fn a_withdrawal_that_commits_during_the_attach_wins() {
     let app = test_app!();
-    community_on(&app).await;
+    switch(&app, true).await;
     let me = app.teacher("T-USE-R1", "general").await;
     let author = app.teacher("T-USE-R2", "general").await;
     let ws = worksheet(&app, &me, "競爭").await;
@@ -457,7 +422,7 @@ async fn a_withdrawal_that_commits_during_the_attach_wins() {
 #[tokio::test]
 async fn an_attached_resource_never_travels_with_the_worksheet() {
     let app = test_app!();
-    community_on(&app).await;
+    switch(&app, true).await;
     let me = app.teacher("T-USE-T1", "general").await;
     let reader = app.teacher("T-USE-T2", "general").await;
     let author = app.teacher("T-USE-T3", "general").await;

@@ -11,7 +11,9 @@ use axum::http::StatusCode;
 use manna_api::worksheet::images::ImageConfig;
 use serde_json::{json, Value};
 
+use super::worksheet_images::{printed_images, sheet};
 use common::err_message;
+use common::fixtures::block as block_of;
 use common::fixtures::{passage, png, slot, slots_of, wait_images_released};
 use common::storage::{fake_images, TempDir};
 use common::Part;
@@ -19,47 +21,11 @@ use common::Part;
 // ---------------------------------------------------------------- harness
 
 async fn direct(app: &common::TestApp, t: &str, text: &str) -> i64 {
-    let (s, v) = app
-        .post(
-            "/api/worksheets",
-            Some(t),
-            json!({ "material": { "title": "The Umbrella Stand", "text": text } }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::CREATED, "{v}");
-    v["id"].as_i64().unwrap()
-}
-
-async fn sheet(app: &common::TestApp, t: &str, id: i64, audience: &str) -> Value {
-    let (s, v) = app
-        .get(
-            &format!("/api/worksheets/{id}/sheet?audience={audience}"),
-            Some(t),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
-    v
-}
-
-/// The pictures a sheet prints, in order.
-fn printed_images(sheet: &Value) -> Vec<Value> {
-    sheet["blocks"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .flat_map(|b| b["images"].as_array().cloned().unwrap_or_default())
-        .collect()
-}
-
-/// One block of the content.
-fn block_of(state: &Value, block_id: &str) -> Value {
-    state["content"]["blocks"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|b| b["id"] == block_id)
-        .cloned()
-        .unwrap_or_else(|| panic!("no block {block_id} in {state}"))
+    app.create_worksheet(
+        t,
+        json!({ "material": { "title": "The Umbrella Stand", "text": text } }),
+    )
+    .await
 }
 
 /// The slots of one block, in order.
@@ -98,7 +64,7 @@ async fn manna_draws_a_picture_in_a_new_slot_and_undo_takes_it_away() {
     let id = direct(&app, &t, &passage("")).await;
     let state = app.generate_and_wait(&t, id).await;
     let block_id = block_with_room(&state);
-    let before = block_slots(&block_of(&state, &block_id));
+    let before = block_slots(block_of(&state, &block_id));
     let description = "兩位學生在教室裡看地圖";
 
     let (s, v) = app
@@ -109,7 +75,7 @@ async fn manna_draws_a_picture_in_a_new_slot_and_undo_takes_it_away() {
         )
         .await;
     assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    let after = block_slots(&block_of(&v, &block_id));
+    let after = block_slots(block_of(&v, &block_id));
     assert_eq!(after.len(), before.len() + 1, "{after:?}");
     let added = after.last().unwrap();
     let new_id = added["id"].as_str().unwrap().to_string();
@@ -160,7 +126,7 @@ async fn manna_draws_a_picture_in_a_new_slot_and_undo_takes_it_away() {
         )
         .await;
     assert_eq!(s, StatusCode::OK, "{v}");
-    let back = block_slots(&block_of(&v, &block_id));
+    let back = block_slots(block_of(&v, &block_id));
     assert_eq!(back.len(), before.len(), "{back:?}");
     assert!(
         back.iter().all(|s| s["id"] != new_id.as_str()),
@@ -178,7 +144,7 @@ async fn the_teachers_own_picture_goes_into_a_new_slot() {
     let id = direct(&app, &t, &passage("")).await;
     let state = app.generate_and_wait(&t, id).await;
     let block_id = block_with_room(&state);
-    let before = block_slots(&block_of(&state, &block_id));
+    let before = block_slots(block_of(&state, &block_id));
 
     let (s, v) = app
         .post_multipart(
@@ -191,7 +157,7 @@ async fn the_teachers_own_picture_goes_into_a_new_slot() {
         )
         .await;
     assert_eq!(s, StatusCode::OK, "{v}");
-    let after = block_slots(&block_of(&v, &block_id));
+    let after = block_slots(block_of(&v, &block_id));
     assert_eq!(after.len(), before.len() + 1, "{after:?}");
     let added = after.last().unwrap();
     let new_id = added["id"].as_str().unwrap().to_string();
@@ -227,7 +193,7 @@ async fn adding_a_picture_is_checked() {
     let id = direct(&app, &t, &passage("")).await;
     let state = app.generate_and_wait(&t, id).await;
     let block_id = block_with_room(&state);
-    let before = block_slots(&block_of(&state, &block_id)).len();
+    let before = block_slots(block_of(&state, &block_id)).len();
     let path = format!("/api/worksheets/{id}/blocks/{block_id}/pictures");
 
     // Someone else's worksheet: 404 for both.
@@ -378,7 +344,7 @@ async fn with_pictures_off_only_an_upload_can_be_added() {
         )
         .await;
     assert_eq!(s, StatusCode::OK, "{v}");
-    let slots = block_slots(&block_of(&v, &block_id));
+    let slots = block_slots(block_of(&v, &block_id));
     assert_eq!(slots.len(), 1, "{slots:?}");
     let added = slot(&v["images"], slots[0]["id"].as_str().unwrap());
     assert_eq!(
@@ -448,7 +414,7 @@ async fn manna_stops_drawing_new_pictures_at_the_cap() {
         )
         .await;
     assert_eq!(s, StatusCode::OK, "{v}");
-    assert_eq!(block_slots(&block_of(&v, &block_id)).len(), 1);
+    assert_eq!(block_slots(block_of(&v, &block_id)).len(), 1);
 }
 
 // ---------------------------------------------------------------- 重畫 without a description
@@ -470,7 +436,7 @@ async fn redrawing_an_uploaded_picture_without_a_caption_needs_a_note() {
         )
         .await;
     assert_eq!(s, StatusCode::OK, "{v}");
-    let slots = block_slots(&block_of(&v, &block_id));
+    let slots = block_slots(block_of(&v, &block_id));
     let added = slots.last().unwrap();
     let slot_id = added["id"].as_str().unwrap().to_string();
     assert_eq!(

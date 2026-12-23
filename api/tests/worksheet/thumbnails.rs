@@ -13,7 +13,7 @@ use crate::common;
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
 
-use axum::http::{Method, StatusCode};
+use axum::http::StatusCode;
 use manna_api::materials::ocr::OcrConfig;
 use serde_json::Value;
 
@@ -125,19 +125,10 @@ async fn thumbnail(
     token: Option<&str>,
     if_none_match: Option<&str>,
 ) -> RawResponse {
-    let bearer = token.map(|t| format!("Bearer {t}"));
-    let mut headers: Vec<(&str, &str)> = Vec::new();
-    if let Some(b) = &bearer {
-        headers.push(("authorization", b));
-    }
-    if let Some(tag) = if_none_match {
-        headers.push(("if-none-match", tag));
-    }
-    app.send_raw(
-        Method::GET,
+    app.conditional_get(
         &format!("/api/materials/{id}/thumbnail"),
-        &headers,
-        Vec::new(),
+        token,
+        if_none_match,
     )
     .await
 }
@@ -341,19 +332,10 @@ async fn page(
     token: Option<&str>,
     if_none_match: Option<&str>,
 ) -> RawResponse {
-    let bearer = token.map(|t| format!("Bearer {t}"));
-    let mut headers: Vec<(&str, &str)> = Vec::new();
-    if let Some(b) = &bearer {
-        headers.push(("authorization", b));
-    }
-    if let Some(tag) = if_none_match {
-        headers.push(("if-none-match", tag));
-    }
-    app.send_raw(
-        Method::GET,
+    app.conditional_get(
         &format!("/api/materials/{id}/pages/{n}"),
-        &headers,
-        Vec::new(),
+        token,
+        if_none_match,
     )
     .await
 }

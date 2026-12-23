@@ -4,12 +4,10 @@
 
 use crate::common;
 
-use axum::body::Body;
-use axum::http::{Method, Request, StatusCode};
-use http_body_util::BodyExt;
+use axum::http::{Method, StatusCode};
 use serde_json::{json, Value};
-use tower::ServiceExt;
 
+use common::fixtures::docx_xml;
 use common::fixtures::passage;
 
 const FORBIDDEN: [&str; 7] = [
@@ -52,17 +50,6 @@ async fn put_settings(
         json!({ "settings": settings }),
     )
     .await
-}
-
-async fn sheet(app: &common::TestApp, t: &str, id: i64, level: &str, audience: &str) -> Value {
-    let (s, v) = app
-        .get(
-            &format!("/api/worksheets/{id}/sheet?level={level}&audience={audience}"),
-            Some(t),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
-    v
 }
 
 fn strings(v: &Value, out: &mut Vec<String>) {
@@ -135,36 +122,6 @@ fn kinds(state: &Value) -> Vec<String> {
         .iter()
         .map(|b| b["kind"].as_str().unwrap().to_string())
         .collect()
-}
-
-async fn raw_get(
-    app: &common::TestApp,
-    path: &str,
-    token: &str,
-) -> (StatusCode, String, String, Vec<u8>) {
-    let req = Request::builder()
-        .uri(path)
-        .header("authorization", format!("Bearer {token}"))
-        .body(Body::empty())
-        .unwrap();
-    let resp = app.app.clone().oneshot(req).await.unwrap();
-    let status = resp.status();
-    let header = |name: &str| {
-        resp.headers()
-            .get(name)
-            .and_then(|v| v.to_str().ok())
-            .unwrap_or_default()
-            .to_string()
-    };
-    let (ct, cd) = (header("content-type"), header("content-disposition"));
-    let bytes = resp
-        .into_body()
-        .collect()
-        .await
-        .unwrap()
-        .to_bytes()
-        .to_vec();
-    (status, ct, cd, bytes)
 }
 
 // ---------------------------------------------------------------- generation
@@ -294,7 +251,7 @@ async fn nothing_selected_still_generates_and_says_what_was_chosen() {
     }
 
     // The student version is English only and has no answers; the teacher version has them.
-    let student = sheet(&app, &t, id, "standard", "student").await;
+    let student = app.sheet(&t, id, "standard", "student").await;
     let text = printed(&student);
     assert!(text.iter().all(|s| !has_cjk(s)), "{text:?}");
     let mut k = Vec::new();
@@ -304,7 +261,7 @@ async fn nothing_selected_still_generates_and_says_what_was_chosen() {
             .any(|k| k == "answer" || k == "evidence" || k == "teacher_notes"),
         "{k:?}"
     );
-    let teacher = sheet(&app, &t, id, "standard", "teacher").await;
+    let teacher = app.sheet(&t, id, "standard", "teacher").await;
     let answers: usize = teacher["blocks"]
         .as_array()
         .unwrap()
@@ -560,7 +517,7 @@ async fn failures_are_honest_and_never_block_editing() {
             .unwrap()
             .contains(&json!("探究")));
     }
-    let student = sheet(&app, &t, id, "standard", "student").await;
+    let student = app.sheet(&t, id, "standard", "student").await;
     assert!(printed(&student).iter().all(|s| !has_cjk(s)));
     // The repair call changed the request.
     let temps: Vec<Value> = sqlx::query_scalar(
@@ -730,7 +687,7 @@ async fn a_fill_in_item_always_has_a_blank_to_write_in() {
             ),
         }
         // The student sheet gives the 簡答題 lines to write on.
-        let student = sheet(&app, &t, id, "standard", "student").await;
+        let student = app.sheet(&t, id, "standard", "student").await;
         let printed = student["blocks"]
             .as_array()
             .unwrap()
@@ -811,7 +768,7 @@ async fn a_sentence_frame_is_printed_apart_not_numbered_as_a_question() {
 
         // Every printed form: the box un-numbered, the questions numbered without a gap.
         for audience in ["student", "teacher"] {
-            let printed = sheet(&app, &t, id, "standard", audience).await;
+            let printed = app.sheet(&t, id, "standard", audience).await;
             let nos: Vec<u64> = printed["blocks"]
                 .as_array()
                 .unwrap()
@@ -921,24 +878,20 @@ async fn directions_written_as_sentence_frames_join_the_steps() {
         before = steps;
     }
     assert!(joined, "the directions joined the steps of some block");
-    let printed = sheet(&app, &t, id, "standard", "student").await;
+    let printed = app.sheet(&t, id, "standard", "student").await;
     assert!(!printed.to_string().contains("Use this frame"));
 }
 
 /// The student DOCX of the standard version, as its document XML.
 async fn export_docx(app: &common::TestApp, t: &str, id: i64) -> String {
-    let (status, _, _, bytes) = raw_get(
-        app,
-        &format!("/api/worksheets/{id}/export?format=docx&level=standard&audience=student"),
-        t,
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK);
-    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
-    let mut xml = String::new();
-    std::io::Read::read_to_string(&mut zip.by_name("word/document.xml").unwrap(), &mut xml)
-        .unwrap();
-    xml
+    let r = app
+        .get_raw(
+            &format!("/api/worksheets/{id}/export?format=docx&level=standard&audience=student"),
+            t,
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK);
+    docx_xml(r.body)
 }
 
 /// The undo row of a regenerated block is written with its version: when the version cannot be
@@ -1192,7 +1145,7 @@ async fn from_a_lesson_everything_is_prefilled_and_the_sop_is_only_changed_on_co
         sop_count,
         "generating does not touch the SOP either"
     );
-    let student = sheet(&app, &t, id, "standard", "student").await;
+    let student = app.sheet(&t, id, "standard", "student").await;
     assert_eq!(
         student["objectives"],
         json!(["I can explain, with evidence, why Mrs. Lin started the stand."])
@@ -1514,76 +1467,80 @@ async fn export_returns_docx_and_pdf_for_both_audiences() {
     let id = direct(&app, &t, &passage("")).await["id"].as_i64().unwrap();
     app.generate_and_wait(&t, id).await;
 
-    let (s, ct, cd, bytes) = raw_get(
-        &app,
-        &format!("/api/worksheets/{id}/export?format=docx&level=standard&audience=student"),
-        &t,
-    )
-    .await;
-    assert_eq!(s, StatusCode::OK);
-    assert!(ct.contains("wordprocessingml"));
+    let docx = app
+        .get_raw(
+            &format!("/api/worksheets/{id}/export?format=docx&level=standard&audience=student"),
+            &t,
+        )
+        .await;
+    assert_eq!(docx.status, StatusCode::OK);
+    assert!(docx.header("content-type").contains("wordprocessingml"));
+    let disposition = docx.header("content-disposition");
     assert!(
-        cd.starts_with("attachment;") && cd.contains("filename*=UTF-8''"),
-        "{cd}"
+        disposition.starts_with("attachment;") && disposition.contains("filename*=UTF-8''"),
+        "{disposition}"
     );
-    assert_eq!(&bytes[..2], b"PK");
-    let text = String::from_utf8_lossy(&bytes);
+    assert_eq!(&docx.body[..2], b"PK");
+    let text = String::from_utf8_lossy(&docx.body);
     assert!(text.contains("word/document.xml"));
 
     // The student PDF has the Chinese hints of the task words (SIOP V2) since the full
     // worksheet lists them: made with a CJK font, refused clearly otherwise.
-    let (s, ct, _, bytes) = raw_get(
-        &app,
-        &format!("/api/worksheets/{id}/export?format=pdf&level=standard&audience=student"),
-        &t,
-    )
-    .await;
+    let pdf = app
+        .get_raw(
+            &format!("/api/worksheets/{id}/export?format=pdf&level=standard&audience=student"),
+            &t,
+        )
+        .await;
     if manna_api::worksheet::export::pdf_supports_cjk() {
-        assert_eq!(s, StatusCode::OK);
-        assert_eq!(ct, "application/pdf");
-        assert!(bytes.starts_with(b"%PDF-"));
+        assert_eq!(pdf.status, StatusCode::OK);
+        assert_eq!(pdf.header("content-type"), "application/pdf");
+        assert!(pdf.body.starts_with(b"%PDF-"));
         assert!(
-            String::from_utf8_lossy(&bytes[bytes.len().saturating_sub(64)..]).contains("%%EOF")
+            String::from_utf8_lossy(&pdf.body[pdf.body.len().saturating_sub(64)..])
+                .contains("%%EOF")
         );
     } else {
-        assert_eq!(s, StatusCode::CONFLICT);
+        assert_eq!(pdf.status, StatusCode::CONFLICT);
     }
 
-    let (s, _, _, bytes) = raw_get(
-        &app,
-        &format!("/api/worksheets/{id}/export?format=docx&level=standard&audience=teacher"),
-        &t,
-    )
-    .await;
-    assert_eq!(s, StatusCode::OK);
-    assert_eq!(&bytes[..2], b"PK");
+    let r = app
+        .get_raw(
+            &format!("/api/worksheets/{id}/export?format=docx&level=standard&audience=teacher"),
+            &t,
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK);
+    assert_eq!(&r.body[..2], b"PK");
     // The teacher PDF has Chinese notes: made when a CJK font is available, refused clearly otherwise.
-    let (s, _, _, bytes) = raw_get(
-        &app,
-        &format!("/api/worksheets/{id}/export?format=pdf&level=standard&audience=teacher"),
-        &t,
-    )
-    .await;
+    let r = app
+        .get_raw(
+            &format!("/api/worksheets/{id}/export?format=pdf&level=standard&audience=teacher"),
+            &t,
+        )
+        .await;
     if manna_api::worksheet::export::pdf_supports_cjk() {
-        assert_eq!(s, StatusCode::OK);
-        assert!(bytes.starts_with(b"%PDF-"));
+        assert_eq!(r.status, StatusCode::OK);
+        assert!(r.body.starts_with(b"%PDF-"));
     } else {
-        assert_eq!(s, StatusCode::CONFLICT);
+        assert_eq!(r.status, StatusCode::CONFLICT);
     }
 
-    let (s, _, _, _) = raw_get(
-        &app,
-        &format!("/api/worksheets/{id}/export?format=pdf&level=advanced"),
-        &t,
-    )
-    .await;
+    let s = app
+        .get_raw(
+            &format!("/api/worksheets/{id}/export?format=pdf&level=advanced"),
+            &t,
+        )
+        .await
+        .status;
     assert_eq!(s, StatusCode::BAD_REQUEST, "進階版 was not selected");
-    let (s, _, _, _) = raw_get(
-        &app,
-        &format!("/api/worksheets/{id}/export?format=odt&level=standard"),
-        &t,
-    )
-    .await;
+    let s = app
+        .get_raw(
+            &format!("/api/worksheets/{id}/export?format=odt&level=standard"),
+            &t,
+        )
+        .await
+        .status;
     assert_eq!(s, StatusCode::BAD_REQUEST);
 }
 
@@ -1644,7 +1601,7 @@ async fn an_edited_answer_format_is_saved_projected_and_exported() {
         json!(["Kept choice A", "Kept choice B"])
     );
 
-    let sheet = sheet(&app, &t, id, "standard", "student").await;
+    let sheet = app.sheet(&t, id, "standard", "student").await;
     let printed_block = sheet["blocks"]
         .as_array()
         .unwrap()
@@ -1660,17 +1617,14 @@ async fn an_edited_answer_format_is_saved_projected_and_exported() {
     assert_eq!(items[1]["options"], json!([]));
     assert!(items[1].get("table").is_none());
 
-    let (s, _, _, bytes) = raw_get(
-        &app,
-        &format!("/api/worksheets/{id}/export?format=docx&level=standard&audience=student"),
-        &t,
-    )
-    .await;
-    assert_eq!(s, StatusCode::OK);
-    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
-    let mut xml = String::new();
-    std::io::Read::read_to_string(&mut zip.by_name("word/document.xml").unwrap(), &mut xml)
-        .unwrap();
+    let r = app
+        .get_raw(
+            &format!("/api/worksheets/{id}/export?format=docx&level=standard&audience=student"),
+            &t,
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK);
+    let xml = docx_xml(r.body);
     assert!(xml.contains(">Problem<") && xml.contains(">Solution<"));
     assert!(!xml.contains("Kept choice A"));
 
@@ -1702,7 +1656,7 @@ async fn worksheets_belong_to_their_teacher() {
         format!("/api/worksheets/{id}/checks"),
         format!("/api/worksheets/{id}/export?format=docx&level=standard"),
     ] {
-        let (s, _, _, _) = raw_get(&app, &path, &other).await;
+        let s = app.get_raw(&path, &other).await.status;
         assert_eq!(s, StatusCode::NOT_FOUND, "{path}");
     }
     let (s, _) = app
@@ -1799,7 +1753,7 @@ async fn pasted_material_goes_to_the_library_and_only_shared_notes_reach_the_mod
         .to_string()
         .contains("教師註記（提供給 AI）"));
     // Notes never reach the student sheet.
-    let student = sheet(&app, &t, id, "standard", "student").await;
+    let student = app.sheet(&t, id, "standard", "student").await;
     assert!(!student.to_string().contains("學生常忽略"));
 }
 
@@ -1918,7 +1872,7 @@ async fn failed_steps_are_not_printed_and_scaffold_targets_are_forgiving() {
         .unwrap()
         .contains("暖身沒有產生成功"));
     for audience in ["student", "teacher"] {
-        let s = sheet(&app, &t, id, "standard", audience).await;
+        let s = app.sheet(&t, id, "standard", audience).await;
         let kinds: Vec<&str> = s["blocks"]
             .as_array()
             .unwrap()
@@ -1929,14 +1883,14 @@ async fn failed_steps_are_not_printed_and_scaffold_targets_are_forgiving() {
         assert_eq!(s["blocks"][0]["label"], "A");
         assert!(!s.to_string().contains("沒有產生成功"));
     }
-    let (s, _, _, bytes) = raw_get(
-        &app,
-        &format!("/api/worksheets/{id}/export?format=docx&level=standard&audience=student"),
-        &t,
-    )
-    .await;
-    assert_eq!(s, StatusCode::OK);
-    assert_eq!(&bytes[..2], b"PK");
+    let r = app
+        .get_raw(
+            &format!("/api/worksheets/{id}/export?format=docx&level=standard&audience=student"),
+            &t,
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK);
+    assert_eq!(&r.body[..2], b"PK");
 }
 
 // ---------------------------------------------------------------- 字詞表: at the end, and 恢復
@@ -1952,7 +1906,7 @@ async fn the_word_table_can_move_to_the_end_of_every_printed_form() {
         .unwrap()
         .len();
     assert!(warm_words > 0, "the warm-up lists key words");
-    let in_block = sheet(&app, &t, id, "standard", "student").await;
+    let in_block = app.sheet(&t, id, "standard", "student").await;
     assert_eq!(
         in_block["blocks"][0]["vocabulary"]
             .as_array()
@@ -1983,7 +1937,7 @@ async fn the_word_table_can_move_to_the_end_of_every_printed_form() {
         warm_words
     );
 
-    let at_end = sheet(&app, &t, id, "standard", "student").await;
+    let at_end = app.sheet(&t, id, "standard", "student").await;
     for b in at_end["blocks"].as_array().unwrap() {
         assert!(b["vocabulary"].as_array().unwrap().is_empty(), "{b}");
     }
@@ -1997,15 +1951,15 @@ async fn the_word_table_can_move_to_the_end_of_every_printed_form() {
     assert_eq!(xml.matches("Key Vocabulary").count(), 1);
 
     // PDF: still produced.
-    let (status, _, _, bytes) = raw_get(
-        &app,
-        &format!("/api/worksheets/{id}/export?format=pdf&level=standard&audience=student"),
-        &t,
-    )
-    .await;
+    let r = app
+        .get_raw(
+            &format!("/api/worksheets/{id}/export?format=pdf&level=standard&audience=student"),
+            &t,
+        )
+        .await;
     if manna_api::worksheet::export::pdf_supports_cjk() {
-        assert_eq!(status, StatusCode::OK);
-        assert_eq!(&bytes[..4], b"%PDF");
+        assert_eq!(r.status, StatusCode::OK);
+        assert_eq!(&r.body[..4], b"%PDF");
     }
 }
 
@@ -2193,7 +2147,7 @@ async fn sentence_frames_and_hints_go_under_their_own_question() {
 
     // Printed under the question, in both audiences.
     for audience in ["student", "teacher"] {
-        let printed = sheet(&app, &t, id, "standard", audience).await;
+        let printed = app.sheet(&t, id, "standard", audience).await;
         let items: Vec<Value> = printed["blocks"]
             .as_array()
             .unwrap()
@@ -2291,7 +2245,7 @@ async fn a_new_generation_stores_the_part_of_speech_and_both_meanings() {
         assert!(!has_cjk(r["definition"].as_str().unwrap()), "{word}: {r}");
     }
     // The sheet prints English by default, with the part of speech.
-    let sheet = sheet(&app, &t, id, "standard", "student").await;
+    let sheet = app.sheet(&t, id, "standard", "student").await;
     for r in sheet["blocks"][0]["vocabulary"].as_array().unwrap() {
         assert!(!has_cjk(r["definition"].as_str().unwrap()), "{r}");
         assert!(r["pos"].as_str().is_some_and(|p| !p.is_empty()), "{r}");
@@ -2334,7 +2288,7 @@ async fn old_content_with_a_chinese_task_word_hint_and_no_pos_still_renders() {
     );
     assert_eq!(rows[1]["pos"], "v.");
     // English by default; the printed forms agree.
-    let sheet = sheet(&app, &t, id, "standard", "student").await;
+    let sheet = app.sheet(&t, id, "standard", "student").await;
     assert_eq!(
         row_of(&sheet, "compare")["definition"],
         "to look at how things are the same and different"
@@ -2383,7 +2337,7 @@ async fn the_language_switch_is_saved_and_versioned_and_chinese_is_filled_once()
     assert_eq!(zh["content"]["vocabulary_language"], "zh");
     assert!(zh["version_no"].as_i64() > saved["version_no"].as_i64());
     // Before the call: the word without Chinese keeps its English meaning.
-    let sheet1 = sheet(&app, &t, id, "standard", "student").await;
+    let sheet1 = app.sheet(&t, id, "standard", "student").await;
     assert_eq!(row_of(&sheet1, "umbrella")["definition"], "雨傘");
     assert_eq!(
         row_of(&sheet1, "trust")["definition"],
@@ -2444,7 +2398,7 @@ async fn the_language_switch_is_saved_and_versioned_and_chinese_is_filled_once()
         )
         .await;
     assert_eq!(s, StatusCode::OK, "{back}");
-    let sheet2 = sheet(&app, &t, id, "standard", "student").await;
+    let sheet2 = app.sheet(&t, id, "standard", "student").await;
     assert_eq!(
         row_of(&sheet2, "umbrella")["definition"],
         "a thing that keeps rain off you"
@@ -2488,7 +2442,7 @@ async fn with_ai_off_the_switch_still_works_and_the_teacher_is_told() {
     assert_eq!(v["version_no"], saved["version_no"], "nothing was changed");
     assert_eq!(gloss_calls(&app).await, 0);
     // The sheet prints the English meaning.
-    let sheet = sheet(&app, &t, id, "standard", "student").await;
+    let sheet = app.sheet(&t, id, "standard", "student").await;
     assert_eq!(
         row_of(&sheet, "trust")["definition"],
         "to believe someone is honest"
@@ -2532,7 +2486,7 @@ async fn a_word_bank_prints_every_word_with_its_pos_and_the_ticked_meanings() {
     )
     .await;
     // Every word with its part of speech; no meaning while nothing is ticked.
-    let s1 = sheet(&app, &t, id, "standard", "student").await;
+    let s1 = app.sheet(&t, id, "standard", "student").await;
     assert_eq!(
         bank_support(&s1).as_deref(),
         Some("plain (adj.), fork (n.)")
@@ -2553,7 +2507,7 @@ async fn a_word_bank_prints_every_word_with_its_pos_and_the_ticked_meanings() {
         )
         .await;
     assert_eq!(s, StatusCode::OK, "{v}");
-    let s2 = sheet(&app, &t, id, "standard", "student").await;
+    let s2 = app.sheet(&t, id, "standard", "student").await;
     assert_eq!(
         bank_support(&s2).as_deref(),
         Some("plain (adj.): easy to see\nfork (n.)")
@@ -2573,7 +2527,7 @@ async fn a_word_bank_prints_every_word_with_its_pos_and_the_ticked_meanings() {
         )
         .await;
     assert_eq!(s, StatusCode::OK, "{v}");
-    let s3 = sheet(&app, &t, id, "standard", "student").await;
+    let s3 = app.sheet(&t, id, "standard", "student").await;
     assert_eq!(
         bank_support(&s3).as_deref(),
         Some("plain (adj.): 明顯的\nfork (n.)")
@@ -2620,7 +2574,7 @@ async fn an_old_plain_text_word_bank_loads_as_words_and_is_filled_once() {
         .collect();
     assert_eq!(words, ["umbrella", "however", "disappear"]);
     // Printed as it was, with no part of speech yet.
-    let before = sheet(&app, &t, id, "standard", "student").await;
+    let before = app.sheet(&t, id, "standard", "student").await;
     assert_eq!(
         bank_support(&before).as_deref(),
         Some("umbrella, however, disappear")
@@ -2640,7 +2594,7 @@ async fn an_old_plain_text_word_bank_loads_as_words_and_is_filled_once() {
         .unwrap()
         .iter()
         .all(|w| has_cjk(w["meaning_zh"].as_str().unwrap())));
-    let after = sheet(&app, &t, id, "standard", "student").await;
+    let after = app.sheet(&t, id, "standard", "student").await;
     assert_eq!(
         bank_support(&after).as_deref(),
         Some("umbrella (n.), however (n.), disappear (v.)")
@@ -2670,23 +2624,20 @@ async fn a_word_list_that_repeats_key_vocabulary_is_not_printed_but_one_with_an_
     )
     .await;
     for audience in ["student", "teacher"] {
-        let s = sheet(&app, &t, id, "standard", audience).await;
+        let s = app.sheet(&t, id, "standard", audience).await;
         assert!(bank_support(&s).is_none(), "{audience}: {s}");
     }
     let xml = export_docx(&app, &t, id).await;
     assert!(xml.contains(">Key Vocabulary<") && !xml.contains("Word bank"));
-    let (s, pdf, ..) = {
-        let (s, _, _, b) = raw_get(
-            &app,
+    let r = app
+        .get_raw(
             &format!("/api/worksheets/{id}/export?format=pdf&level=standard&audience=student"),
             &t,
         )
         .await;
-        (s, b, ())
-    };
     if manna_api::worksheet::export::pdf_supports_cjk() {
-        assert_eq!(s, StatusCode::OK);
-        assert_eq!(&pdf[..4], b"%PDF");
+        assert_eq!(r.status, StatusCode::OK);
+        assert_eq!(&r.body[..4], b"%PDF");
     }
     // Wherever the table is placed (at the end of the sheet too).
     let mut content = saved["content"].clone();
@@ -2699,7 +2650,7 @@ async fn a_word_list_that_repeats_key_vocabulary_is_not_printed_but_one_with_an_
         )
         .await;
     assert_eq!(s, StatusCode::OK, "{v}");
-    assert!(bank_support(&sheet(&app, &t, id, "standard", "student").await).is_none());
+    assert!(bank_support(&app.sheet(&t, id, "standard", "student").await).is_none());
     // A word the table does not have: the list prints, with every word's part of speech slot.
     let mut content = v["content"].clone();
     content["blocks"][0]["scaffolds"][0]["content"] = json!("umbrella, trust, forest");
@@ -2712,7 +2663,7 @@ async fn a_word_list_that_repeats_key_vocabulary_is_not_printed_but_one_with_an_
         )
         .await;
     assert_eq!(s, StatusCode::OK, "{v}");
-    let printed = sheet(&app, &t, id, "standard", "student").await;
+    let printed = app.sheet(&t, id, "standard", "student").await;
     assert_eq!(
         bank_support(&printed).as_deref(),
         Some("umbrella, trust, forest")
@@ -2755,13 +2706,9 @@ async fn the_reading_text_is_attached_to_an_export_only_when_asked() {
     app.generate_and_wait(&t, id).await;
 
     async fn xml(app: &common::TestApp, t: &str, path: &str) -> String {
-        let (status, _, _, bytes) = raw_get(app, path, t).await;
-        assert_eq!(status, StatusCode::OK);
-        let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
-        let mut xml = String::new();
-        std::io::Read::read_to_string(&mut zip.by_name("word/document.xml").unwrap(), &mut xml)
-            .unwrap();
-        xml
+        let r = app.get_raw(path, t).await;
+        assert_eq!(r.status, StatusCode::OK);
+        docx_xml(r.body)
     }
 
     let plain = xml(
@@ -2821,14 +2768,7 @@ async fn a_watched_worksheet_rings_the_bell_once_and_opening_it_reads_it() {
         .as_i64()
         .unwrap();
 
-    let (s, v) = app
-        .post(
-            &format!("/api/worksheets/{id}/generate"),
-            Some(&t),
-            json!({}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
+    app.start_generate(&t, id).await;
 
     // Watched as the page watches it: asking about the jobs, which does not open the worksheet.
     let mut running = true;

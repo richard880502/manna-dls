@@ -8,9 +8,11 @@
 
 use crate::common;
 
-use axum::http::{Method, StatusCode};
+use axum::http::StatusCode;
 use serde_json::{json, Value};
 
+use common::db::{calls, fix_student_order};
+use common::fixtures::docx_xml;
 use common::fixtures::{passage, UMBRELLA_1 as P1, UMBRELLA_2 as P2, UMBRELLA_3 as P3};
 
 const TITLES: [&str; 6] = [
@@ -36,8 +38,7 @@ async fn create(app: &common::TestApp, t: &str, body: Value) -> (StatusCode, Val
 
 /// A worksheet made directly from the passage, with the given partial settings and request.
 async fn made(app: &common::TestApp, t: &str, marker: &str, settings: Value, request: &str) -> i64 {
-    let (s, v) = create(
-        app,
+    app.create_worksheet(
         t,
         json!({
             "material": { "title": "The Umbrella Stand", "text": passage(marker) },
@@ -45,39 +46,19 @@ async fn made(app: &common::TestApp, t: &str, marker: &str, settings: Value, req
             "request": request,
         }),
     )
-    .await;
-    assert_eq!(s, StatusCode::CREATED, "{v}");
-    v["id"].as_i64().unwrap()
-}
-
-async fn sheet(app: &common::TestApp, t: &str, id: i64, level: &str, audience: &str) -> Value {
-    let (s, v) = app
-        .get(
-            &format!("/api/worksheets/{id}/sheet?level={level}&audience={audience}"),
-            Some(t),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
-    v
+    .await
 }
 
 /// The document text of a DOCX export.
 async fn docx(app: &common::TestApp, t: &str, id: i64, level: &str, audience: &str) -> String {
-    let auth = format!("Bearer {t}");
     let r = app
-        .send_raw(
-            Method::GET,
+        .get_raw(
             &format!("/api/worksheets/{id}/export?format=docx&level={level}&audience={audience}"),
-            &[("authorization", auth.as_str())],
-            Vec::new(),
+            t,
         )
         .await;
     assert_eq!(r.status, StatusCode::OK);
-    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(r.body)).unwrap();
-    let mut xml = String::new();
-    std::io::Read::read_to_string(&mut zip.by_name("word/document.xml").unwrap(), &mut xml)
-        .unwrap();
-    xml
+    docx_xml(r.body)
 }
 
 fn blocks(state: &Value) -> Vec<Value> {
@@ -112,16 +93,6 @@ fn intro(level: &str) -> &'static str {
         "create" => "In this part, you will use ideas from the text to make something new.",
         other => panic!("unknown level {other}"),
     }
-}
-
-async fn calls(app: &common::TestApp, module: &str) -> Vec<(i32, String, Value)> {
-    sqlx::query_as(
-        "SELECT attempt, status, input_snapshot FROM ai_interactions WHERE module = $1 ORDER BY id",
-    )
-    .bind(module)
-    .fetch_all(&app.db)
-    .await
-    .unwrap()
 }
 
 fn error_message(v: &Value) -> String {
@@ -253,13 +224,13 @@ async fn comprehension_end_to_end() {
     assert_eq!(judge[0].2["inputs"]["question_count"], "8");
 
     // Teacher sheet: a Bloom tag on every question and a summary per block; student: neither.
-    let teacher = sheet(&app, &t, id, "standard", "teacher").await;
+    let teacher = app.sheet(&t, id, "standard", "teacher").await;
     let first = &teacher["blocks"][0];
     assert_eq!(first["title"], "Find the Facts");
     assert_eq!(first["bloom_summary"], "Bloom：記憶 2");
     assert_eq!(first["items"][0]["bloom"], "remember");
     assert_eq!(teacher["blocks"][4]["items"][0]["bloom"], "evaluate");
-    let student = sheet(&app, &t, id, "standard", "student").await;
+    let student = app.sheet(&t, id, "standard", "student").await;
     let s = student.to_string();
     assert!(!s.contains("\"bloom\"") && !s.contains("bloom_summary"));
     // One version (一般版): the hints print there, the lowest version the sheet has.
@@ -289,15 +260,12 @@ async fn export_raw(
     level: &str,
     audience: &str,
 ) -> common::RawResponse {
-    let auth = format!("Bearer {t}");
     let r = app
-        .send_raw(
-            Method::GET,
+        .get_raw(
             &format!(
                 "/api/worksheets/{id}/export?format={format}&level={level}&audience={audience}"
             ),
-            &[("authorization", auth.as_str())],
-            Vec::new(),
+            t,
         )
         .await;
     assert_eq!(r.status, StatusCode::OK);
@@ -492,7 +460,7 @@ async fn a_tiered_worksheet_made_before_the_redesign_still_opens_and_exports() {
     assert_eq!(s, StatusCode::OK);
     assert_eq!(items(&blocks(&state)[0])[0]["tiers"], json!([]));
     // Each version as before: its own questions, the hint in 基礎版 only.
-    let basic = sheet(&app, &t, id, "basic", "student").await;
+    let basic = app.sheet(&t, id, "basic", "student").await;
     let prompts: Vec<String> = sheet_items(&basic).into_iter().map(|x| x.0).collect();
     assert_eq!(
         prompts,
@@ -503,7 +471,7 @@ async fn a_tiered_worksheet_made_before_the_redesign_still_opens_and_exports() {
         "Look at paragraph 2."
     );
     assert_eq!(basic["version_code"], "A");
-    let advanced = sheet(&app, &t, id, "advanced", "teacher").await;
+    let advanced = app.sheet(&t, id, "advanced", "teacher").await;
     let prompts: Vec<String> = sheet_items(&advanced).into_iter().map(|x| x.0).collect();
     assert_eq!(
         prompts,
@@ -518,15 +486,10 @@ async fn a_tiered_worksheet_made_before_the_redesign_still_opens_and_exports() {
     for level in ["basic", "standard", "advanced"] {
         for audience in ["student", "teacher"] {
             for format in ["docx", "pdf"] {
-                let auth = format!("Bearer {t}");
-                let r = app
-                    .send_raw(
-                        Method::GET,
-                        &format!("/api/worksheets/{id}/export?format={format}&level={level}&audience={audience}"),
-                        &[("authorization", auth.as_str())],
-                        Vec::new(),
-                    )
-                    .await;
+                let path = format!(
+                    "/api/worksheets/{id}/export?format={format}&level={level}&audience={audience}"
+                );
+                let r = app.get_raw(&path, &t).await;
                 // The teacher PDF needs a CJK font for the Bloom tags (409 without one).
                 assert!(
                     r.status == StatusCode::OK
@@ -586,7 +549,7 @@ async fn the_judge_relabels_what_still_misses_with_a_notice() {
     let redo_user = redo[6].2["prompt"]["user"].as_str().unwrap();
     assert!(redo_user.contains("【重新出題】") && redo_user.contains("審查判斷：理解"));
     // The teacher sheet tags it as judged.
-    let teacher = sheet(&app, &t, id, "standard", "teacher").await;
+    let teacher = app.sheet(&t, id, "standard", "teacher").await;
     assert_eq!(teacher["blocks"][4]["items"][0]["bloom"], "understand");
     assert_eq!(teacher["blocks"][4]["bloom_summary"], "Bloom：理解 1");
 }
@@ -764,7 +727,7 @@ async fn invalid_bloom_settings_and_templates_with_other_outputs_are_400s() {
     assert_eq!(v["request"], "");
 
     // A template only makes the full worksheet.
-    let template_id = ready_template(&app, &t).await;
+    let template_id = app.ready_template(&t).await;
     let (s, v) = create(
         &app,
         &t,
@@ -810,30 +773,6 @@ async fn invalid_bloom_settings_and_templates_with_other_outputs_are_400s() {
         )
         .await;
     assert_eq!(s, StatusCode::BAD_REQUEST);
-}
-
-pub(super) async fn ready_template(app: &common::TestApp, t: &str) -> i64 {
-    let (s, m) = app
-        .post(
-            "/api/materials",
-            Some(t),
-            json!({ "kind": "text", "title": "L2 Reading Worksheet",
-                    "text": "Name: ____\n\n## Warm-up: [主題]\nWhat do you know?\n\n## Reading: [主題]\n1. Why?" }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{m}");
-    let (s, v) = app
-        .post(
-            "/api/worksheet-templates",
-            Some(t),
-            json!({ "material_id": m["id"] }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    let id = v["id"].as_i64().unwrap();
-    let template = app.wait_template(t, id).await;
-    assert_eq!(template["status"], "ready", "{template}");
-    id
 }
 
 #[tokio::test]
@@ -1156,7 +1095,7 @@ async fn a_comprehension_does_not_claim_a_word_bank_it_does_not_make() {
         json!(["顯示學習目標"])
     );
     assert_eq!(state["settings"]["generation"], ticked);
-    let student = sheet(&app, &t, id, "standard", "student").await;
+    let student = app.sheet(&t, id, "standard", "student").await;
     assert!(empty(&student["end_words"]));
     for b in student["blocks"].as_array().unwrap() {
         assert!(empty(&b["vocabulary"]), "{b}");
@@ -1231,7 +1170,7 @@ async fn the_full_worksheet_still_works_and_labels_its_items() {
     .await
     .unwrap();
     assert!(!v1.contains("bloom"), "version 1 stays as it was");
-    let teacher = sheet(&app, &t, id, "standard", "teacher").await;
+    let teacher = app.sheet(&t, id, "standard", "teacher").await;
     let activity = teacher["blocks"]
         .as_array()
         .unwrap()
@@ -1295,37 +1234,6 @@ async fn another_teachers_worksheet_is_a_404() {
         )
         .await;
     assert_eq!(s, StatusCode::NOT_FOUND);
-}
-
-/// T9: a generated 差異化學習單 stores its students' codes in a random order. Checks that the order
-/// lists the three versions once, then fixes it to 基礎＝A, 一般＝B, 進階＝C so the rest of the test
-/// can name the codes.
-async fn fix_student_order(app: &common::TestApp, worksheet_id: i64) {
-    let order: serde_json::Value = sqlx::query_scalar(
-        "SELECT content->'student_order' FROM worksheet_versions
-          WHERE worksheet_id = $1 ORDER BY version_no DESC LIMIT 1",
-    )
-    .bind(worksheet_id)
-    .fetch_one(&app.db)
-    .await
-    .unwrap();
-    let mut got: Vec<String> = order
-        .as_array()
-        .expect("a 差異化學習單 has a student_order")
-        .iter()
-        .map(|l| l.as_str().unwrap().to_string())
-        .collect();
-    got.sort();
-    assert_eq!(got, ["advanced", "basic", "standard"]);
-    app.rewrite_history(
-        sqlx::query(
-            "UPDATE worksheet_versions
-                SET content = jsonb_set(content, '{student_order}', '[\"basic\", \"standard\", \"advanced\"]')
-              WHERE worksheet_id = $1",
-        )
-        .bind(worksheet_id),
-    )
-    .await;
 }
 
 // ------------------------------------------------------- steps match the questions (#584)

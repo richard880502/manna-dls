@@ -3,9 +3,10 @@
 
 use crate::common;
 
-use axum::http::{Method, StatusCode};
+use axum::http::StatusCode;
 use serde_json::{json, Value};
 
+use common::fixtures::last_turn;
 use common::fixtures::passage;
 use common::{err_message, TestApp};
 
@@ -31,22 +32,11 @@ async fn made(app: &TestApp, t: &str, options: Value, request: &str) -> Value {
     let (s, v) = start(app, t, options, request).await;
     assert_eq!(s, StatusCode::CREATED, "{v}");
     let session = app.wait_session(t, v["id"].as_i64().unwrap()).await;
-    let turn = session["turns"].as_array().unwrap().last().unwrap().clone();
+    let turn = last_turn(&session);
     assert_eq!(turn["kind"], "vocabulary");
     assert_eq!(turn["status"], "done", "{turn}");
     app.wait_worksheet(t, turn["worksheet"]["id"].as_i64().unwrap())
         .await
-}
-
-async fn sheet(app: &TestApp, t: &str, id: i64, level: &str, audience: &str) -> Value {
-    let (s, v) = app
-        .get(
-            &format!("/api/worksheets/{id}/sheet?level={level}&audience={audience}"),
-            Some(t),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
-    v
 }
 
 fn block<'a>(state: &'a Value, step: &str) -> Option<&'a Value> {
@@ -254,7 +244,7 @@ async fn the_words_become_a_worksheet_with_fixed_steps() {
         assert!(passage("").contains(phrase), "{phrase}");
     }
 
-    let student = sheet(&app, &t, id, "standard", "student").await;
+    let student = app.sheet(&t, id, "standard", "student").await;
     assert_student_sheet(&student);
     let end: Vec<&str> = student["end_words"]
         .as_array()
@@ -269,7 +259,7 @@ async fn the_words_become_a_worksheet_with_fixed_steps() {
         .as_str()
         .unwrap()
         .contains("My word is ______"));
-    let teacher = sheet(&app, &t, id, "standard", "teacher").await;
+    let teacher = app.sheet(&t, id, "standard", "teacher").await;
     let text = teacher.to_string();
     assert!(text.contains("I think about trust every day."), "{text}");
 
@@ -295,19 +285,12 @@ async fn the_words_become_a_worksheet_with_fixed_steps() {
     assert_eq!(s, StatusCode::OK, "{saved}");
     assert_eq!(steps(&saved), steps(&state));
 
-    let auth = format!("Bearer {t}");
     for format in ["docx", "pdf"] {
         for audience in ["student", "teacher"] {
-            let r = app
-                .send_raw(
-                    Method::GET,
-                    &format!(
-                        "/api/worksheets/{id}/export?format={format}&level=standard&audience={audience}"
-                    ),
-                    &[("authorization", auth.as_str())],
-                    Vec::new(),
-                )
-                .await;
+            let path = format!(
+                "/api/worksheets/{id}/export?format={format}&level=standard&audience={audience}"
+            );
+            let r = app.get_raw(&path, &t).await;
             assert_eq!(r.status, StatusCode::OK, "{format} {audience}");
             assert!(r.body.len() > 1000);
         }
@@ -347,7 +330,7 @@ async fn a_failing_word_stays_on_the_sheet_and_the_teacher_is_told() {
         "{notices}"
     );
     let id = state["id"].as_i64().unwrap();
-    assert_student_sheet(&sheet(&app, &t, id, "standard", "student").await);
+    assert_student_sheet(&app.sheet(&t, id, "standard", "student").await);
 
     // Every call fails: still a sheet to work with, and the run says why.
     let state = made(&app, &t, json!({ "words": ["trust"] }), "FAKE_ERROR").await;
@@ -393,7 +376,7 @@ async fn the_extras_are_added_in_order_and_a_block_can_be_made_again() {
         block(&state, "concept_map").unwrap()["items"][0]["organizer"]["type"],
         "mind_map"
     );
-    assert_student_sheet(&sheet(&app, &t, id, "standard", "student").await);
+    assert_student_sheet(&app.sheet(&t, id, "standard", "student").await);
 
     let again = |block_id: String| {
         let (app, t) = (&app, t.as_str());
@@ -483,7 +466,7 @@ async fn a_differentiated_vocabulary_sheet_keeps_the_rating_and_sharing() {
     let printed = |sheet: &Value, at: usize| sheet["blocks"][at].clone();
     let mut sheets = Vec::new();
     for level in ["basic", "standard", "advanced"] {
-        let student = sheet(&app, &t, id, level, "student").await;
+        let student = app.sheet(&t, id, level, "student").await;
         assert_student_sheet(&student);
         sheets.push(student);
     }
@@ -508,7 +491,7 @@ async fn a_differentiated_vocabulary_sheet_keeps_the_rating_and_sharing() {
     assert_eq!(s, StatusCode::ACCEPTED, "{v}");
     app.wait_worksheet(&t, id).await;
     for level in ["basic", "standard", "advanced"] {
-        let student = sheet(&app, &t, id, level, "student").await;
+        let student = app.sheet(&t, id, level, "student").await;
         assert_eq!(
             student["blocks"][4]["items"].as_array().unwrap().len(),
             WORDS.len(),

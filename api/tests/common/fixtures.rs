@@ -68,6 +68,15 @@ pub fn docx(paragraphs: &[&str]) -> Vec<u8> {
     zip.finish().unwrap().into_inner()
 }
 
+/// The text of `word/document.xml` in a DOCX.
+pub fn docx_xml(bytes: Vec<u8>) -> String {
+    let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).expect("a zip");
+    let mut xml = String::new();
+    std::io::Read::read_to_string(&mut zip.by_name("word/document.xml").unwrap(), &mut xml)
+        .unwrap();
+    xml
+}
+
 /// A minimal text PDF: one page per entry, each a list of paragraphs, each a list of lines
 /// (Helvetica 12pt; a blank line's worth of space between paragraphs). An empty page has no
 /// text operators at all, like a scanned page.
@@ -179,6 +188,16 @@ pub fn slot<'a>(images: &'a Value, slot_id: &str) -> &'a Value {
         .unwrap_or_else(|| panic!("no slot {slot_id} in {images}"))
 }
 
+/// The block `id` of a `WorksheetState`.
+pub fn block<'a>(state: &'a Value, id: &str) -> &'a Value {
+    state["content"]["blocks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|b| b["id"] == id)
+        .unwrap_or_else(|| panic!("no block {id} in {state}"))
+}
+
 /// Every slot of the content, in order: (block id, slot).
 pub fn slots_of(state: &Value) -> Vec<(String, Value)> {
     state["content"]["blocks"]
@@ -197,7 +216,30 @@ pub fn slots_of(state: &Value) -> Vec<(String, Value)> {
         .collect()
 }
 
+/// A new unit with one lesson; returns the lesson id.
+pub async fn lesson(app: &TestApp, t: &str) -> i64 {
+    let unit = app.create_unit(t, "L3 The Umbrella Stand").await;
+    app.create_lesson(t, unit, "第 2 節 精讀與提問").await
+}
+
+pub fn last_turn(session: &Value) -> Value {
+    session["turns"].as_array().unwrap().last().unwrap().clone()
+}
+
+pub fn session_id(session: &Value) -> i64 {
+    session["id"].as_i64().unwrap()
+}
+
 impl TestApp {
+    /// A session from pasted material, first turn `kind`.
+    pub async fn pasted_session(&self, token: &str, kind: &str, marker: &str) -> Value {
+        self.create_prep_session(
+            token,
+            json!({ "kind": kind, "material": { "title": "The Umbrella Stand", "text": passage(marker) } }),
+        )
+        .await
+    }
+
     pub async fn paste(&self, token: &str, title: &str, text: &str) -> Value {
         self.paste_with_note(token, title, text, "").await
     }
@@ -220,13 +262,38 @@ impl TestApp {
             .expect("pasted material id")
     }
 
+    /// A ready template extracted from a pasted two-section worksheet.
+    pub async fn ready_template(&self, t: &str) -> i64 {
+        let (s, m) = self
+            .post(
+                "/api/materials",
+                Some(t),
+                json!({ "kind": "text", "title": "L2 Reading Worksheet",
+                        "text": "Name: ____\n\n## Warm-up: [主題]\nWhat do you know?\n\n## Reading: [主題]\n1. Why?" }),
+            )
+            .await;
+        assert_eq!(s, StatusCode::OK, "{m}");
+        let (s, v) = self
+            .post(
+                "/api/worksheet-templates",
+                Some(t),
+                json!({ "material_id": m["id"] }),
+            )
+            .await;
+        assert_eq!(s, StatusCode::ACCEPTED, "{v}");
+        let id = v["id"].as_i64().unwrap();
+        let template = self.wait_template(t, id).await;
+        assert_eq!(template["status"], "ready", "{template}");
+        id
+    }
+
     pub async fn session_with_worksheet(&self, token: &str) -> i64 {
-        let (status, body) = self.post(
-            "/api/prep-sessions",
-            Some(token),
-            json!({"kind": "worksheet", "material": {"title": "The Umbrella Stand", "text": passage("")}}),
-        ).await;
-        assert_eq!(status, StatusCode::CREATED, "{body}");
+        let body = self
+            .create_prep_session(
+                token,
+                json!({"kind": "worksheet", "material": {"title": "The Umbrella Stand", "text": passage("")}}),
+            )
+            .await;
         let id = body["id"].as_i64().expect("prep session id");
         let session = self.wait_session(token, id).await;
         let worksheet = session["turns"][0]["worksheet"]["id"]

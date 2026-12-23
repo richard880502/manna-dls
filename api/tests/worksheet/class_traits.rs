@@ -4,7 +4,8 @@
 
 use crate::common;
 
-use axum::http::{Method, StatusCode};
+use axum::http::StatusCode;
+use common::fixtures::docx_xml;
 use common::fixtures::passage;
 use serde_json::{json, Value};
 
@@ -27,10 +28,9 @@ async fn class(app: &common::TestApp, t: &str, profile: &str) -> i64 {
 }
 
 async fn generated(app: &common::TestApp, t: &str, class: i64, settings: Value) -> (i64, Value) {
-    let (s, v) = app
-        .post(
-            "/api/worksheets",
-            Some(t),
+    let id = app
+        .create_worksheet(
+            t,
             json!({
                 "class_id": class,
                 "material": { "title": "The Umbrella Stand", "text": passage("") },
@@ -38,8 +38,6 @@ async fn generated(app: &common::TestApp, t: &str, class: i64, settings: Value) 
             }),
         )
         .await;
-    assert_eq!(s, StatusCode::CREATED, "{v}");
-    let id = v["id"].as_i64().unwrap();
     let state = app.generate_and_wait(t, id).await;
     assert_eq!(state["generated"], true, "{state}");
     (id, state)
@@ -76,33 +74,15 @@ async fn class_texts(app: &common::TestApp, module: &str, id: i64) -> Vec<String
     texts
 }
 
-async fn sheet(app: &common::TestApp, t: &str, id: i64, audience: &str) -> Value {
-    let (s, v) = app
-        .get(
-            &format!("/api/worksheets/{id}/sheet?level=standard&audience={audience}"),
-            Some(t),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
-    v
-}
-
 async fn docx(app: &common::TestApp, t: &str, id: i64, audience: &str) -> String {
-    let auth = format!("Bearer {t}");
     let r = app
-        .send_raw(
-            Method::GET,
+        .get_raw(
             &format!("/api/worksheets/{id}/export?format=docx&level=standard&audience={audience}"),
-            &[("authorization", auth.as_str())],
-            Vec::new(),
+            t,
         )
         .await;
     assert_eq!(r.status, StatusCode::OK);
-    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(r.body)).unwrap();
-    let mut xml = String::new();
-    std::io::Read::read_to_string(&mut zip.by_name("word/document.xml").unwrap(), &mut xml)
-        .unwrap();
-    xml
+    docx_xml(r.body)
 }
 
 #[tokio::test]
@@ -141,7 +121,7 @@ async fn every_writer_is_told_the_class_is_a_starting_point() {
         }
     }
 
-    let template = super::worksheet_bloom::ready_template(&app, &t).await;
+    let template = app.ready_template(&t).await;
     let (s, v) = app
         .post(
             "/api/worksheets",
@@ -232,7 +212,7 @@ async fn a_blank_profile_is_not_guessed_about() {
     }
     assert!(calls(&app, "worksheet_class_design").await.is_empty());
     assert!(state["content"].get("class_design").is_none(), "{state}");
-    let teacher = sheet(&app, &t, id, "teacher").await;
+    let teacher = app.sheet(&t, id, "standard", "teacher").await;
     assert!(teacher.get("design_reason").is_none(), "{teacher}");
     assert!(!docx(&app, &t, id, "teacher").await.contains("設計理由"));
 }
@@ -288,10 +268,10 @@ async fn two_classes_differ_in_arrangement_and_not_in_what_is_asked() {
     let id = quiet.0;
     let reason = quiet.1["reason_zh"].as_str().unwrap();
     assert_eq!(
-        sheet(&app, &t, id, "teacher").await["design_reason"],
+        app.sheet(&t, id, "standard", "teacher").await["design_reason"],
         reason
     );
-    let student = sheet(&app, &t, id, "student").await;
+    let student = app.sheet(&t, id, "standard", "student").await;
     assert!(student.get("design_reason").is_none(), "{student}");
     assert!(!student.to_string().contains(reason), "{student}");
     assert!(docx(&app, &t, id, "teacher")

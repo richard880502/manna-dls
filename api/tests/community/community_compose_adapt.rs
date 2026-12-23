@@ -13,6 +13,7 @@ use manna_api::worksheet::ai::adapt;
 use serde_json::{json, Value};
 
 use common::db::usage;
+use common::fixtures::block;
 use common::fixtures::passage;
 
 fn queued(c: &mut Config) {
@@ -38,23 +39,13 @@ async fn drain_queue(app: &common::TestApp) {
 
 /// A generated worksheet and the ids of its first `n` blocks that have questions.
 async fn generated(app: &common::TestApp, t: &str, n: usize) -> (i64, Vec<String>) {
-    let (s, v) = app
-        .post(
-            "/api/worksheets",
-            Some(t),
+    let id = app
+        .create_worksheet(
+            t,
             json!({"material": {"title": "The Umbrella Stand", "text": passage("")}}),
         )
         .await;
-    assert_eq!(s, StatusCode::CREATED, "{v}");
-    let id = v["id"].as_i64().unwrap();
-    let (s, v) = app
-        .post(
-            &format!("/api/worksheets/{id}/generate"),
-            Some(t),
-            json!({}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
+    app.start_generate(t, id).await;
     if app.state.config.ai_queue_enabled {
         drain_queue(app).await;
     }
@@ -126,21 +117,6 @@ async fn until_ended(app: &common::TestApp, t: &str, ws: i64) -> Value {
     panic!("the adaptation did not end");
 }
 
-async fn state(app: &common::TestApp, t: &str, ws: i64) -> Value {
-    let (s, v) = app.get(&format!("/api/worksheets/{ws}"), Some(t)).await;
-    assert_eq!(s, StatusCode::OK, "{v}");
-    v
-}
-
-fn block<'a>(st: &'a Value, id: &str) -> &'a Value {
-    st["content"]["blocks"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|b| b["id"] == id)
-        .unwrap()
-}
-
 async fn versions(app: &common::TestApp, ws: i64) -> i64 {
     sqlx::query_scalar("SELECT count(*) FROM worksheet_versions WHERE worksheet_id = $1")
         .bind(ws)
@@ -165,7 +141,7 @@ async fn adapt_states(app: &common::TestApp, ws: i64) -> Vec<(String, String)> {
 async fn every_block_is_revised_in_turn_and_applied(app: common::TestApp) {
     let (t, tid) = app.teacher_with_id("T-AD-OK", "general").await;
     let (ws, blocks) = generated(&app, &t, 3).await;
-    let before = state(&app, &t, ws).await;
+    let before = app.worksheet(&t, ws).await;
     let versions_before = versions(&app, ws).await;
     new_passage(&app, &t, ws, "").await;
     begin(&app, ws, tid, &blocks).await;
@@ -180,7 +156,7 @@ async fn every_block_is_revised_in_turn_and_applied(app: common::TestApp) {
 
     // Each block was written as its own new version, and its questions changed.
     assert_eq!(versions(&app, ws).await, versions_before + 3);
-    let after = state(&app, &t, ws).await;
+    let after = app.worksheet(&t, ws).await;
     for b in &blocks {
         assert_ne!(block(&before, b)["items"], block(&after, b)["items"], "{b}");
     }
@@ -296,7 +272,7 @@ async fn a_text_the_model_cannot_use_fails_every_block_and_changes_nothing() {
     let app = test_app!();
     let (t, tid) = app.teacher_with_id("T-AD-NOTHING", "general").await;
     let (ws, blocks) = generated(&app, &t, 2).await;
-    let before = state(&app, &t, ws).await;
+    let before = app.worksheet(&t, ws).await;
     let versions_before = versions(&app, ws).await;
     new_passage(&app, &t, ws, "FAKE_REVISE_NOTHING").await;
     begin(&app, ws, tid, &blocks).await;
@@ -307,7 +283,7 @@ async fn a_text_the_model_cannot_use_fails_every_block_and_changes_nothing() {
     assert_eq!(done["failed"], 2);
     assert_eq!(done["failed_block_ids"], json!(blocks));
     assert_eq!(versions(&app, ws).await, versions_before);
-    let after = state(&app, &t, ws).await;
+    let after = app.worksheet(&t, ws).await;
     for b in &blocks {
         assert_eq!(block(&before, b), block(&after, b));
     }
@@ -363,7 +339,7 @@ async fn a_block_taken_out_meanwhile_is_skipped() {
     let (t, tid) = app.teacher_with_id("T-AD-GONE", "general").await;
     let (ws, blocks) = generated(&app, &t, 3).await;
     // The teacher deletes the second block before Manna reaches it.
-    let st = state(&app, &t, ws).await;
+    let st = app.worksheet(&t, ws).await;
     let mut content = st["content"].clone();
     content["blocks"]
         .as_array_mut()
@@ -625,7 +601,7 @@ async fn a_proposal_the_adaptation_did_not_record_is_left_to_her() {
     .execute(&app.db)
     .await
     .unwrap();
-    let before = state(&app, &t, ws).await;
+    let before = app.worksheet(&t, ws).await;
 
     let done = until_ended(&app, &t, ws).await;
     assert_eq!(done["status"], "cancelled", "{done}");
@@ -639,6 +615,6 @@ async fn a_proposal_the_adaptation_did_not_record_is_left_to_her() {
     .await
     .unwrap();
     assert_eq!(status, "proposed", "applied by the server");
-    let after = state(&app, &t, ws).await;
+    let after = app.worksheet(&t, ws).await;
     assert_eq!(block(&before, &blocks[0]), block(&after, &blocks[0]));
 }

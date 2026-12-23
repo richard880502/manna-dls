@@ -3,9 +3,10 @@
 
 use crate::common;
 
-use axum::http::{Method, StatusCode};
+use axum::http::StatusCode;
 use serde_json::{json, Value};
 
+use common::fixtures::last_turn;
 use common::fixtures::passage;
 use common::{err_message, TestApp};
 
@@ -45,22 +46,11 @@ async fn made(app: &TestApp, t: &str, approach: &str, request: &str) -> Value {
     let (s, v) = start(app, t, json!({ "pattern": ask(approach) }), request).await;
     assert_eq!(s, StatusCode::CREATED, "{v}");
     let session = app.wait_session(t, v["id"].as_i64().unwrap()).await;
-    let turn = session["turns"].as_array().unwrap().last().unwrap().clone();
+    let turn = last_turn(&session);
     assert_eq!(turn["kind"], "pattern");
     assert_eq!(turn["status"], "done", "{turn}");
     app.wait_worksheet(t, turn["worksheet"]["id"].as_i64().unwrap())
         .await
-}
-
-async fn sheet(app: &TestApp, t: &str, id: i64, level: &str, audience: &str) -> Value {
-    let (s, v) = app
-        .get(
-            &format!("/api/worksheets/{id}/sheet?level={level}&audience={audience}"),
-            Some(t),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
-    v
 }
 
 fn block<'a>(state: &'a Value, step: &str) -> &'a Value {
@@ -131,19 +121,12 @@ async fn calls(app: &TestApp, id: i64) -> i64 {
 }
 
 async fn assert_exports(app: &TestApp, t: &str, id: i64) {
-    let auth = format!("Bearer {t}");
     for format in ["docx", "pdf"] {
         for audience in ["student", "teacher"] {
-            let r = app
-                .send_raw(
-                    Method::GET,
-                    &format!(
-                        "/api/worksheets/{id}/export?format={format}&level=standard&audience={audience}"
-                    ),
-                    &[("authorization", auth.as_str())],
-                    Vec::new(),
-                )
-                .await;
+            let path = format!(
+                "/api/worksheets/{id}/export?format={format}&level=standard&audience={audience}"
+            );
+            let r = app.get_raw(&path, t).await;
             assert_eq!(r.status, StatusCode::OK, "{format} {audience}");
             assert!(r.body.len() > 1000);
         }
@@ -207,7 +190,7 @@ async fn the_students_find_the_rule_and_it_prints_last() {
     assert_eq!(block(&state, "find")["items"].as_array().unwrap().len(), 4);
     assert_eq!(block(&state, "check")["items"].as_array().unwrap().len(), 3);
 
-    let student = sheet(&app, &t, id, "standard", "student").await;
+    let student = app.sheet(&t, id, "standard", "student").await;
     assert_eq!(student["objectives"], json!([]));
     assert_eq!(student["blocks"].as_array().unwrap().len(), 7);
     assert_eq!(student["last_page"]["title"], "The Rule");
@@ -230,7 +213,7 @@ async fn the_students_find_the_rule_and_it_prints_last() {
             assert!(i.get("answer").is_none_or(Value::is_null), "{i}");
         }
     }
-    let teacher = sheet(&app, &t, id, "standard", "teacher").await;
+    let teacher = app.sheet(&t, id, "standard", "teacher").await;
     assert_eq!(
         teacher["objectives"],
         json!([format!("I can use \"{FORM}\" to compare two amounts.")])
@@ -252,7 +235,7 @@ async fn the_students_find_the_rule_and_it_prints_last() {
         .await;
     assert_eq!(s, StatusCode::OK, "{saved}");
     assert_eq!(steps(&saved)[0], "rule");
-    let moved = sheet(&app, &t, id, "standard", "student").await;
+    let moved = app.sheet(&t, id, "standard", "student").await;
     assert_eq!(moved["blocks"], student["blocks"]);
     assert_eq!(moved["last_page"], student["last_page"]);
     assert_exports(&app, &t, id).await;
@@ -274,7 +257,7 @@ async fn the_rule_can_come_first() {
         .as_str()
         .unwrap()
         .contains("last page"));
-    let student = sheet(&app, &t, id, "standard", "student").await;
+    let student = app.sheet(&t, id, "standard", "student").await;
     assert!(student.get("last_page").is_none(), "{student}");
     assert!(student["blocks"][1].to_string().contains(FORM));
     assert_eq!(student["objectives"].as_array().unwrap().len(), 1);
@@ -294,7 +277,7 @@ async fn what_would_tell_the_rule_is_taken_out() {
         "Which words do you see in every sentence?"
     );
     assert_eq!(block(&state, "check")["items"].as_array().unwrap().len(), 2);
-    assert_hidden(&sheet(&app, &t, id, "standard", "student").await["blocks"]);
+    assert_hidden(&app.sheet(&t, id, "standard", "student").await["blocks"]);
 }
 
 #[tokio::test]
@@ -313,7 +296,7 @@ async fn a_failing_model_still_leaves_a_sheet_and_keeps_old_blocks() {
     let find = block(&state, "find");
     assert_eq!(find["items"].as_array().unwrap().len(), 4);
     assert!(!find.to_string().contains("last sentence"), "{find}");
-    let student = sheet(&app, &t, id, "standard", "student").await;
+    let student = app.sheet(&t, id, "standard", "student").await;
     // Read, look, find, the line that turns to the rule, and sharing.
     assert_eq!(student["blocks"].as_array().unwrap().len(), 5, "{student}");
     assert!(student["last_page"].is_object());
@@ -390,7 +373,7 @@ async fn each_step_can_be_made_again_from_what_the_sheet_was_made_with() {
     let rule = block(&last, "rule").to_string();
     assert!(rule.contains(FORM));
     assert!(rule.contains(contrast), "{rule}");
-    assert_hidden(&sheet(&app, &t, id, "standard", "student").await["blocks"]);
+    assert_hidden(&app.sheet(&t, id, "standard", "student").await["blocks"]);
 }
 
 #[tokio::test]
@@ -439,7 +422,7 @@ async fn a_differentiated_sheet_changes_only_the_practice_and_the_tasks() {
     assert_eq!(asked, practised);
     let mut sheets = Vec::new();
     for level in ["basic", "standard", "advanced"] {
-        let student = sheet(&app, &t, id, level, "student").await;
+        let student = app.sheet(&t, id, level, "student").await;
         assert_hidden(&Value::Array(
             student["blocks"].as_array().unwrap()[..4].to_vec(),
         ));
@@ -581,7 +564,7 @@ async fn manna_may_not_tell_the_rule_when_changing_the_sheet() {
             .await;
         assert_eq!(s, StatusCode::ACCEPTED, "{v}");
         let done = app.wait_session(&t, session).await;
-        let turn = done["turns"].as_array().unwrap().last().unwrap().clone();
+        let turn = last_turn(&done);
         assert_eq!(turn["status"], "done", "{turn}");
         let (_, after) = app.get(&format!("/api/worksheets/{id}"), Some(&t)).await;
         let told = block(&after, "read").to_string().contains("S + V");

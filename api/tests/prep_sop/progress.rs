@@ -13,6 +13,7 @@ use std::time::Duration;
 use axum::http::StatusCode;
 use serde_json::{json, Value};
 
+use common::fixtures::last_turn as last;
 use common::fixtures::passage;
 
 const POLL: Duration = Duration::from_millis(15);
@@ -107,15 +108,11 @@ impl Watch {
 // ---------------------------------------------------------------- the worksheet page
 
 async fn direct(app: &common::TestApp, t: &str, text: &str) -> i64 {
-    let (s, v) = app
-        .post(
-            "/api/worksheets",
-            Some(t),
-            json!({ "material": { "title": "The Umbrella Stand", "text": text } }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::CREATED, "{v}");
-    v["id"].as_i64().unwrap()
+    app.create_worksheet(
+        t,
+        json!({ "material": { "title": "The Umbrella Stand", "text": text } }),
+    )
+    .await
 }
 
 /// Polls `GET …/jobs` until the run is over, watching its progress; returns the state then.
@@ -148,14 +145,7 @@ async fn the_full_worksheet_goes_through_its_four_steps() {
     let (_, fresh) = app.get(&format!("/api/worksheets/{id}"), Some(&t)).await;
     assert!(fresh["progress"].is_null(), "{}", fresh["progress"]);
 
-    let (s, started) = app
-        .post(
-            &format!("/api/worksheets/{id}/generate"),
-            Some(&t),
-            json!({}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::ACCEPTED, "{started}");
+    let started = app.start_generate(&t, id).await;
     // The 202 already lists the steps (pictures are off here, so there is no 配圖).
     let p = &started["progress"];
     assert_eq!(
@@ -221,14 +211,7 @@ async fn failed_steps_say_why_and_skipped_ones_are_left_out() {
     // The provider does not answer: every model step fails, the scaffolds have nothing to work
     // on and are skipped.
     let id = direct(&app, &t, &passage("FAKE_TIMEOUT")).await;
-    let (s, _) = app
-        .post(
-            &format!("/api/worksheets/{id}/generate"),
-            Some(&t),
-            json!({}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::ACCEPTED);
+    app.start_generate(&t, id).await;
     let state = watch_worksheet(&app, &t, id, &mut Watch::default()).await;
     let p = &state["progress"];
     assert_eq!(p["status"], "failed", "{p}");
@@ -251,14 +234,7 @@ async fn failed_steps_say_why_and_skipped_ones_are_left_out() {
     // A run that died with the server (its jobs closed by the stale rule, its steps never
     // settled) reads as failed at the step it was on.
     let id = direct(&app, &t, &passage("")).await;
-    let (s, _) = app
-        .post(
-            &format!("/api/worksheets/{id}/generate"),
-            Some(&t),
-            json!({}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::ACCEPTED);
+    app.start_generate(&t, id).await;
     watch_worksheet(&app, &t, id, &mut Watch::default()).await;
     sqlx::query(
         "UPDATE worksheets SET progress = jsonb_set(jsonb_set(progress, '{finished}', 'false'),
@@ -281,14 +257,7 @@ async fn rows_from_before_progress_have_none() {
     let app = test_app!();
     let t = app.teacher("T-PROG-3", "general").await;
     let id = direct(&app, &t, &passage("")).await;
-    let (s, _) = app
-        .post(
-            &format!("/api/worksheets/{id}/generate"),
-            Some(&t),
-            json!({}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::ACCEPTED);
+    app.start_generate(&t, id).await;
     let state = watch_worksheet(&app, &t, id, &mut Watch::default()).await;
     assert_eq!(state["progress"]["status"], "done");
     // What every row made before the migration has.
@@ -344,10 +313,6 @@ async fn rows_from_before_progress_have_none() {
 }
 
 // ---------------------------------------------------------------- the prep conversation
-
-fn last(session: &Value) -> Value {
-    session["turns"].as_array().unwrap().last().unwrap().clone()
-}
 
 /// Polls the session until its last turn's progress is over (its SIOP 自我檢核 included),
 /// watching that progress.

@@ -14,15 +14,11 @@ In the first month, twelve of the thirty umbrellas did disappear.\n\n\
 Today the stand holds more umbrellas than it did at the start.";
 
 async fn direct(app: &common::TestApp, t: &str) -> i64 {
-    let (s, v) = app
-        .post(
-            "/api/worksheets",
-            Some(t),
-            json!({ "material": { "title": "The Umbrella Stand", "text": TEXT } }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::CREATED, "{v}");
-    v["id"].as_i64().unwrap()
+    app.create_worksheet(
+        t,
+        json!({ "material": { "title": "The Umbrella Stand", "text": TEXT } }),
+    )
+    .await
 }
 
 async fn events(app: &common::TestApp, worksheet_id: i64) -> Vec<(String, Value)> {
@@ -45,14 +41,7 @@ async fn every_call_and_step_of_a_worksheet_names_it() {
         .unwrap();
     assert_eq!(entry.as_deref(), Some("direct"));
 
-    let (s, v) = app
-        .post(
-            &format!("/api/worksheets/{id}/generate"),
-            Some(&t),
-            json!({}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
+    app.start_generate(&t, id).await;
     app.wait_worksheet_jobs(&t, id).await;
 
     // Every model call of the generation names the worksheet; the steps also name their job.

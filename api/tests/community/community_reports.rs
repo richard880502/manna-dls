@@ -6,11 +6,10 @@ use crate::common;
 use axum::http::StatusCode;
 use serde_json::{json, Value};
 
+use super::community_stickers::shared_worksheet;
 use common::db::{count, usage};
-use common::fixtures::{UMBRELLA_1, UMBRELLA_2, UMBRELLA_4};
 use common::TestApp;
 
-const P: [&str; 3] = [UMBRELLA_1, UMBRELLA_2, UMBRELLA_4];
 const SECRET_NOTE: &str = "SECRET-REPORT-NOTE-HERON 連結點開是別的網站";
 
 async fn app_on() -> Option<TestApp> {
@@ -45,37 +44,6 @@ async fn resource(app: &TestApp, t: &str, name: &str) -> i64 {
         .await;
     assert_eq!(s, StatusCode::CREATED, "{v}");
     v["id"].as_i64().unwrap()
-}
-
-/// A generated worksheet shared on the wall; returns (worksheet id, post id).
-async fn shared_worksheet(app: &TestApp, t: &str, name: &str) -> (i64, i64) {
-    let (s, v) = app
-        .post(
-            "/api/worksheets",
-            Some(t),
-            json!({"material": {"title": "Sheet", "text": P.join("\n\n")}}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::CREATED, "{v}");
-    let id = v["id"].as_i64().unwrap();
-    let (s, v) = app
-        .post(
-            &format!("/api/worksheets/{id}/generate"),
-            Some(t),
-            json!({}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    app.wait_worksheet_jobs(t, id).await;
-    let (s, v) = app
-        .put(
-            &format!("/api/worksheets/{id}/share"),
-            Some(t),
-            json!({"shared": true, "name": name}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
-    (id, v["post_id"].as_i64().unwrap())
 }
 
 fn report_path(kind: &str, id: i64) -> String {

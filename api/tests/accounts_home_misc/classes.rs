@@ -36,7 +36,7 @@ fn class_names(unit: &Value) -> Vec<&str> {
         .collect()
 }
 
-fn labels(r: &Value) -> Vec<&str> {
+pub(super) fn labels(r: &Value) -> Vec<&str> {
     r["context"]
         .as_array()
         .unwrap_or_else(|| panic!("no context: {r}"))
@@ -45,7 +45,7 @@ fn labels(r: &Value) -> Vec<&str> {
         .collect()
 }
 
-fn context_preview<'a>(r: &'a Value, label: &str) -> &'a str {
+pub(super) fn context_preview<'a>(r: &'a Value, label: &str) -> &'a str {
     r["context"]
         .as_array()
         .unwrap()

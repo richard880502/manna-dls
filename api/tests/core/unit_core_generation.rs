@@ -157,8 +157,7 @@ async fn conversation(app: &TestApp, token: &str, extra: Value) -> (i64, i64) {
     body.as_object_mut()
         .unwrap()
         .extend(extra.as_object().unwrap().clone());
-    let (s, v) = app.post("/api/prep-sessions", Some(token), body).await;
-    assert_eq!(s, StatusCode::CREATED, "{v}");
+    let v = app.create_prep_session(token, body).await;
     let session = v["id"].as_i64().unwrap();
     let done = app.wait_session(token, session).await;
     let turn = &done["turns"][0];

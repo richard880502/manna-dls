@@ -5,61 +5,20 @@ use crate::common;
 use axum::http::StatusCode;
 use serde_json::{json, Value};
 
-use common::fixtures::{UMBRELLA_1, UMBRELLA_2, UMBRELLA_4};
+use common::community::{share, simple_worksheet, switch};
 
-const P: [&str; 3] = [UMBRELLA_1, UMBRELLA_2, UMBRELLA_4];
 const LIST: &str = "/api/notifications";
 const READ: &str = "/api/notifications/read";
 
 async fn shared_worksheet(app: &common::TestApp, owner: &str, title: &str) -> i64 {
-    let (s, v) = app
-        .post(
-            "/api/worksheets",
-            Some(owner),
-            json!({"material": {"title": title, "text": P.join("\n\n")}}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::CREATED, "{v}");
-    let id = v["id"].as_i64().unwrap();
-    let (s, v) = app
-        .post(
-            &format!("/api/worksheets/{id}/generate"),
-            Some(owner),
-            json!({}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    app.wait_worksheet_jobs(owner, id).await;
+    let id = simple_worksheet(app, owner, title).await;
     // These tests are about what others do with the worksheet, not its own 「做好了」.
     sqlx::query("DELETE FROM notifications WHERE kind = 'worksheet_ready'")
         .execute(&app.db)
         .await
         .unwrap();
-    let (s, v) = app
-        .put(
-            &format!("/api/worksheets/{id}"),
-            Some(owner),
-            json!({"title": title}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
-    let pi = app.pi_token().await;
-    let (s, v) = app
-        .put(
-            "/api/admin/community-settings",
-            Some(&pi),
-            json!({"enabled": true}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
-    let (s, v) = app
-        .put(
-            &format!("/api/worksheets/{id}/share"),
-            Some(owner),
-            json!({"shared": true, "name": "name", "allow_remix": true}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
+    switch(app, true).await;
+    share(app, owner, id, "name", true).await;
     id
 }
 

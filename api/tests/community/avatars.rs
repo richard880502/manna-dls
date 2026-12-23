@@ -3,75 +3,10 @@
 use crate::common;
 
 use axum::http::StatusCode;
-use serde_json::{json, Value};
+use serde_json::json;
 
+use common::community::{explore, share, simple_worksheet, switch};
 use common::db::usage;
-use common::fixtures::{UMBRELLA_1, UMBRELLA_2, UMBRELLA_4};
-
-/// Strings that only exist in the owner's private things: none may ever reach another teacher.
-const P: [&str; 3] = [UMBRELLA_1, UMBRELLA_2, UMBRELLA_4];
-
-async fn simple_worksheet(app: &common::TestApp, t: &str, title: &str) -> i64 {
-    let (s, v) = app
-        .post(
-            "/api/worksheets",
-            Some(t),
-            json!({"material": {"title": title, "text": P.join("\n\n")}}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::CREATED, "{v}");
-    let id = v["id"].as_i64().unwrap();
-    let (s, v) = app
-        .post(
-            &format!("/api/worksheets/{id}/generate"),
-            Some(t),
-            json!({}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    app.wait_worksheet_jobs(t, id).await;
-    let (s, v) = app
-        .put(
-            &format!("/api/worksheets/{id}"),
-            Some(t),
-            json!({"title": title}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
-    id
-}
-
-async fn switch(app: &common::TestApp, on: bool) {
-    let pi = app.pi_token().await;
-    let (s, v) = app
-        .put(
-            "/api/admin/community-settings",
-            Some(&pi),
-            json!({"enabled": on}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
-}
-
-async fn share(app: &common::TestApp, t: &str, id: i64, name: &str, remix: bool) {
-    let (s, v) = app
-        .put(
-            &format!("/api/worksheets/{id}/share"),
-            Some(t),
-            json!({"shared": true, "name": name, "allow_remix": remix}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
-    assert_eq!(v["shared"], true);
-}
-
-async fn explore(app: &common::TestApp, t: &str, query: &str) -> Value {
-    let (s, v) = app
-        .get(&format!("/api/community/worksheets{query}"), Some(t))
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
-    v
-}
 
 #[tokio::test]
 async fn a_preset_replaces_nothing_and_null_clears_it() {
@@ -90,15 +25,7 @@ async fn a_preset_replaces_nothing_and_null_clears_it() {
     assert!(v["avatar_image"].is_null());
 
     // A preset is a drawing, not a picture of her own.
-    let auth = format!("Bearer {t}");
-    let raw = app
-        .send_raw(
-            axum::http::Method::GET,
-            "/api/me/avatar",
-            &[("authorization", &auth)],
-            Vec::new(),
-        )
-        .await;
+    let raw = app.get_raw("/api/me/avatar", &t).await;
     assert_eq!(raw.status, StatusCode::NOT_FOUND);
 
     let (s, v) = app
@@ -163,15 +90,7 @@ async fn an_upload_is_a_square_jpeg_that_replaces_the_preset() {
     assert!(v["avatar_preset"].is_null());
     assert_eq!(v["avatar_image"], json!(version));
 
-    let auth = format!("Bearer {t}");
-    let raw = app
-        .send_raw(
-            axum::http::Method::GET,
-            "/api/me/avatar",
-            &[("authorization", &auth)],
-            Vec::new(),
-        )
-        .await;
+    let raw = app.get_raw("/api/me/avatar", &t).await;
     assert_eq!(raw.status, StatusCode::OK);
     assert_eq!(
         raw.headers
@@ -204,14 +123,7 @@ async fn an_upload_is_a_square_jpeg_that_replaces_the_preset() {
     assert_eq!(s, StatusCode::OK, "{v}");
     assert_eq!(v["avatar"], json!({"preset": "moon"}));
 
-    let raw = app
-        .send_raw(
-            axum::http::Method::GET,
-            "/api/me/avatar",
-            &[("authorization", &auth)],
-            Vec::new(),
-        )
-        .await;
+    let raw = app.get_raw("/api/me/avatar", &t).await;
     assert_eq!(raw.status, StatusCode::NOT_FOUND);
 
     let events = usage(&app, "avatar_changed").await;
@@ -268,14 +180,8 @@ async fn others_see_it_on_named_posts_and_the_card_only() {
     assert_eq!(s, StatusCode::OK, "{card}");
     assert_eq!(card["avatar"], json!({"image": version}));
 
-    let auth = format!("Bearer {reader}");
     let raw = app
-        .send_raw(
-            axum::http::Method::GET,
-            &format!("/api/community/teachers/{key}/avatar"),
-            &[("authorization", &auth)],
-            Vec::new(),
-        )
+        .get_raw(&format!("/api/community/teachers/{key}/avatar"), &reader)
         .await;
     assert_eq!(raw.status, StatusCode::OK);
     assert_eq!(
@@ -307,12 +213,7 @@ async fn others_see_it_on_named_posts_and_the_card_only() {
         .await;
     assert_eq!(s, StatusCode::OK, "{v}");
     let raw = app
-        .send_raw(
-            axum::http::Method::GET,
-            &format!("/api/community/teachers/{key}/avatar"),
-            &[("authorization", &auth)],
-            Vec::new(),
-        )
+        .get_raw(&format!("/api/community/teachers/{key}/avatar"), &reader)
         .await;
     assert_eq!(raw.status, StatusCode::NOT_FOUND);
 
@@ -325,12 +226,7 @@ async fn others_see_it_on_named_posts_and_the_card_only() {
         .await;
     assert_eq!(s, StatusCode::OK, "{v}");
     let raw = app
-        .send_raw(
-            axum::http::Method::GET,
-            &format!("/api/community/teachers/{key}/avatar"),
-            &[("authorization", &auth)],
-            Vec::new(),
-        )
+        .get_raw(&format!("/api/community/teachers/{key}/avatar"), &reader)
         .await;
     assert_eq!(raw.status, StatusCode::OK);
 
@@ -345,23 +241,13 @@ async fn others_see_it_on_named_posts_and_the_card_only() {
     assert_eq!(s, StatusCode::OK, "{v}");
 
     let raw = app
-        .send_raw(
-            axum::http::Method::GET,
-            &format!("/api/community/teachers/{key}/avatar"),
-            &[("authorization", &auth)],
-            Vec::new(),
-        )
+        .get_raw(&format!("/api/community/teachers/{key}/avatar"), &reader)
         .await;
     assert_eq!(raw.status, StatusCode::NOT_FOUND);
 
-    let pi_auth = format!("Bearer {}", app.pi_token().await);
+    let pi = app.pi_token().await;
     let raw = app
-        .send_raw(
-            axum::http::Method::GET,
-            &format!("/api/community/teachers/{key}/avatar"),
-            &[("authorization", &pi_auth)],
-            Vec::new(),
-        )
+        .get_raw(&format!("/api/community/teachers/{key}/avatar"), &pi)
         .await;
     assert_eq!(raw.status, StatusCode::OK);
 }

@@ -8,30 +8,14 @@ use axum::http::{Method, StatusCode};
 use serde_json::{json, Value};
 
 use common::db::usage;
-use common::fixtures::passage;
+use common::fixtures::{last_turn as last, session_id as sid};
 
 const MARK: &str = "（Manna 改過）";
 const NEW_REVIEW: &str = "兩分鐘的同桌討論";
 
-async fn create(app: &common::TestApp, t: &str, body: Value) -> Value {
-    let (s, v) = app.post("/api/prep-sessions", Some(t), body).await;
-    assert_eq!(s, StatusCode::CREATED, "{v}");
-    v
-}
-
-/// A session from pasted material, first turn `kind`.
-async fn pasted(app: &common::TestApp, t: &str, kind: &str, marker: &str) -> Value {
-    create(
-        app,
-        t,
-        json!({ "kind": kind, "material": { "title": "The Umbrella Stand", "text": passage(marker) } }),
-    )
-    .await
-}
-
 /// A teacher's session with one finished 課堂活動: `(session id, turn id, the stored plan)`.
 async fn finished(app: &common::TestApp, t: &str) -> (i64, i64, Value) {
-    let session = pasted(app, t, "activity", "").await;
+    let session = app.pasted_session(t, "activity", "").await;
     let id = sid(&session);
     let done = app.wait_session(t, id).await;
     let turn = last(&done);
@@ -54,14 +38,6 @@ async fn send(
         body.to_string().into_bytes(),
     )
     .await
-}
-
-fn last(session: &Value) -> Value {
-    session["turns"].as_array().unwrap().last().unwrap().clone()
-}
-
-fn sid(session: &Value) -> i64 {
-    session["id"].as_i64().unwrap()
 }
 
 /// The stored 複習與評量 part of a plan.

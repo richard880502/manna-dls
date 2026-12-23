@@ -1507,14 +1507,7 @@ async fn the_template_cannot_change_while_generating() {
         )
         .await;
     let ws_id = ws["id"].as_i64().unwrap();
-    let (s, _) = app
-        .post(
-            &format!("/api/worksheets/{ws_id}/generate"),
-            Some(&t),
-            json!({}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::ACCEPTED);
+    app.start_generate(&t, ws_id).await;
     let (s, v) = app
         .put(
             &format!("/api/worksheets/{ws_id}"),

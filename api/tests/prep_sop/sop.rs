@@ -9,6 +9,7 @@ use serde_json::{json, Value};
 
 use common::db::lesson_interactions;
 use common::err_code;
+use common::fixtures::lesson;
 use common::fixtures::{
     passage, UMBRELLA_1 as P1, UMBRELLA_2 as P2, UMBRELLA_3 as P3, UMBRELLA_4 as P4,
 };
@@ -33,12 +34,7 @@ async fn import_curriculum(app: &common::TestApp) {
     assert_eq!(s, StatusCode::OK, "{v}");
 }
 
-async fn lesson(app: &common::TestApp, t: &str) -> i64 {
-    let unit = app.create_unit(t, "L3 The Umbrella Stand").await;
-    app.create_lesson(t, unit, "第 2 節 精讀與提問").await
-}
-
-async fn put_material(app: &common::TestApp, t: &str, lesson: i64, text: &str) -> Value {
+pub(super) async fn put_material(app: &common::TestApp, t: &str, lesson: i64, text: &str) -> Value {
     let (s, v) = app
         .put(
             &format!("/api/lessons/{lesson}/sop/material"),
@@ -64,7 +60,7 @@ async fn put_sop(
     .await
 }
 
-async fn get_sop(app: &common::TestApp, t: &str, lesson: i64) -> Value {
+pub(super) async fn get_sop(app: &common::TestApp, t: &str, lesson: i64) -> Value {
     let (s, v) = app
         .get(&format!("/api/lessons/{lesson}/sop"), Some(t))
         .await;

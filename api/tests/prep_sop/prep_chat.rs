@@ -12,6 +12,7 @@ use manna_api::worksheet::images::ImageConfig;
 use serde_json::{json, Value};
 
 use common::db::usage;
+use common::fixtures::last_turn;
 use common::fixtures::{UMBRELLA_1, UMBRELLA_3, UMBRELLA_4};
 use common::storage::{fake_images, TempDir};
 
@@ -70,13 +71,7 @@ async fn chat(app: &common::TestApp, t: &str, id: i64, request: &str) -> Value {
     let (s, v) = chat_raw(app, t, id, request).await;
     assert_eq!(s, StatusCode::ACCEPTED, "{v}");
     let done = app.wait_session(t, id).await;
-    done["turns"].as_array().unwrap().last().unwrap().clone()
-}
-
-async fn worksheet(app: &common::TestApp, t: &str, ws: i64) -> Value {
-    let (s, v) = app.get(&format!("/api/worksheets/{ws}"), Some(t)).await;
-    assert_eq!(s, StatusCode::OK, "{v}");
-    v
+    last_turn(&done)
 }
 
 fn first_block(w: &Value) -> Value {
@@ -151,7 +146,7 @@ async fn a_question_gets_an_answer_and_no_new_version() {
     let app = test_app!();
     let t = app.teacher("T-CHAT-1", "general").await;
     let (id, ws) = session(&app, &t).await;
-    let before = worksheet(&app, &t, ws).await;
+    let before = app.worksheet(&t, ws).await;
     let turn = chat(&app, &t, id, "第 2 段在講什麼？ FAKE_CHAT_ASK").await;
     assert_eq!(turn["kind"], "chat");
     assert_eq!(turn["status"], "done", "{turn}");
@@ -167,7 +162,7 @@ async fn a_question_gets_an_answer_and_no_new_version() {
     assert_eq!(r["version_no"], Value::Null);
     assert_eq!(r["undoable"], false);
     assert_eq!(r["tool_calls"], 0);
-    let after = worksheet(&app, &t, ws).await;
+    let after = app.worksheet(&t, ws).await;
     assert_eq!(after["versions_count"], before["versions_count"]);
     let turn_log = usage(&app, "prep_chat_turn").await;
     assert_eq!(turn_log[0]["changed"], false);
@@ -216,7 +211,7 @@ async fn an_edit_writes_one_version_with_history_and_the_server_lists_the_change
     let app = test_app!();
     let t = app.teacher("T-CHAT-2", "general").await;
     let (id, ws) = session(&app, &t).await;
-    let before = worksheet(&app, &t, ws).await;
+    let before = app.worksheet(&t, ws).await;
     let block = first_block(&before);
     let block_id = block["id"].as_str().unwrap().to_string();
     let versions = before["versions_count"].as_i64().unwrap();
@@ -236,7 +231,7 @@ async fn an_edit_writes_one_version_with_history_and_the_server_lists_the_change
     assert!(changes[0]["label"].as_str().unwrap().ends_with("區"));
     assert_eq!(changes[0]["summary"], "第 1 題改了題目");
 
-    let after = worksheet(&app, &t, ws).await;
+    let after = app.worksheet(&t, ws).await;
     assert_eq!(after["versions_count"].as_i64().unwrap(), versions + 1);
     let new_block = first_block(&after);
     assert!(new_block["items"][0]["prompt"]
@@ -317,7 +312,7 @@ async fn a_bad_edit_is_fixed_after_the_reasons_come_back() {
     let app = test_app!();
     let t = app.teacher("T-CHAT-3", "general").await;
     let (id, ws) = session(&app, &t).await;
-    let versions = worksheet(&app, &t, ws).await["versions_count"]
+    let versions = app.worksheet(&t, ws).await["versions_count"]
         .as_i64()
         .unwrap();
     let turn = chat(&app, &t, id, "改一下 FAKE_CHAT_BAD_EDIT").await;
@@ -327,7 +322,7 @@ async fn a_bad_edit_is_fixed_after_the_reasons_come_back() {
     assert_eq!(r["not_applied"], json!([]), "{r}");
     assert_eq!(r["changes"].as_array().unwrap().len(), 1);
     assert_eq!(
-        worksheet(&app, &t, ws).await["versions_count"]
+        app.worksheet(&t, ws).await["versions_count"]
             .as_i64()
             .unwrap(),
         versions + 1
@@ -345,7 +340,7 @@ async fn a_refused_edit_is_listed_and_changes_nothing() {
     let app = test_app!();
     let t = app.teacher("T-CHAT-4", "general").await;
     let (id, ws) = session(&app, &t).await;
-    let before = worksheet(&app, &t, ws).await;
+    let before = app.worksheet(&t, ws).await;
     let turn = chat(&app, &t, id, "改一下 FAKE_CHAT_REFUSED").await;
     assert_eq!(turn["status"], "done", "{turn}");
     let r = &turn["result"];
@@ -357,7 +352,7 @@ async fn a_refused_edit_is_listed_and_changes_nothing() {
     assert_eq!(not_applied.len(), 1, "{r}");
     assert!(not_applied[0]["label"].as_str().unwrap().ends_with("區"));
     assert!(!not_applied[0]["reason"].as_str().unwrap().is_empty());
-    let after = worksheet(&app, &t, ws).await;
+    let after = app.worksheet(&t, ws).await;
     assert_eq!(after["content"], before["content"]);
     assert_eq!(after["versions_count"], before["versions_count"]);
     let codes: Vec<Value> = usage(&app, "prep_chat_tool")
@@ -388,7 +383,7 @@ async fn a_table_edit_is_checked_like_a_generated_table() {
         change["summary"],
         "第 1 題改成表格整理（欄：Reading One、Reading Two）"
     );
-    let item = &first_block(&worksheet(&app, &t, ws).await)["items"][0];
+    let item = &first_block(&app.worksheet(&t, ws).await)["items"][0];
     assert_eq!(item["answer_format"], "表格整理");
     assert_eq!(
         item["table"]["columns"],
@@ -406,7 +401,7 @@ async fn scaffolds_vocabulary_and_blocks_have_their_tools() {
     let app = test_app!();
     let t = app.teacher("T-CHAT-6", "general").await;
     let (id, ws) = session(&app, &t).await;
-    let before = worksheet(&app, &t, ws).await;
+    let before = app.worksheet(&t, ws).await;
 
     let turn = chat(
         &app,
@@ -422,7 +417,7 @@ async fn scaffolds_vocabulary_and_blocks_have_their_tools() {
         .as_str()
         .unwrap()
         .contains("句型框架"));
-    let blocks = worksheet(&app, &t, ws).await["content"]["blocks"].clone();
+    let blocks = app.worksheet(&t, ws).await["content"]["blocks"].clone();
     let framed = blocks
         .as_array()
         .unwrap()
@@ -448,7 +443,7 @@ async fn scaffolds_vocabulary_and_blocks_have_their_tools() {
         .unwrap()
         .iter()
         .all(|c| c["target"] == "vocabulary"));
-    let w = worksheet(&app, &t, ws).await;
+    let w = app.worksheet(&t, ws).await;
     assert_eq!(w["content"]["vocabulary_language"], "zh");
     let words: Vec<Value> = w["content"]["blocks"]
         .as_array()
@@ -466,7 +461,7 @@ async fn scaffolds_vocabulary_and_blocks_have_their_tools() {
     assert_eq!(turn["status"], "done", "{turn}");
     let r = &turn["result"];
     assert_eq!(r["not_applied"], json!([]), "{r}");
-    let w = worksheet(&app, &t, ws).await;
+    let w = app.worksheet(&t, ws).await;
     assert_eq!(count(&w), n + 1);
     assert_eq!(w["content"]["blocks"][0]["title"], "Extra practice");
     assert_eq!(w["content"]["blocks"][0]["items"][0]["origin"], "ai");
@@ -487,7 +482,7 @@ async fn scaffolds_vocabulary_and_blocks_have_their_tools() {
         )
         .await;
     assert_eq!(s, StatusCode::OK, "{v}");
-    assert_eq!(count(&worksheet(&app, &t, ws).await), n);
+    assert_eq!(count(&app.worksheet(&t, ws).await), n);
 }
 
 // ---------------------------------------------------------------- pictures
@@ -498,7 +493,7 @@ async fn a_redraw_is_queued_after_the_version_is_written() {
     let app = test_app!(dir.configure(Some(ImageConfig::fake()), None));
     let t = app.teacher("T-CHAT-7", "general").await;
     let (id, ws) = session(&app, &t).await;
-    let before = worksheet(&app, &t, ws).await;
+    let before = app.worksheet(&t, ws).await;
     let left = before["images"]["regenerations_left"].as_i64().unwrap();
     assert!(before["images"]["slots"]
         .as_array()
@@ -535,7 +530,7 @@ async fn a_redraw_is_queued_after_the_version_is_written() {
         .await
         .unwrap();
     assert!(image_at >= version_at);
-    let after = worksheet(&app, &t, ws).await;
+    let after = app.worksheet(&t, ws).await;
     assert_eq!(
         after["images"]["regenerations_left"].as_i64().unwrap(),
         left - 1
@@ -550,7 +545,7 @@ async fn a_redraw_is_queued_after_the_version_is_written() {
         .await;
     assert_eq!(s, StatusCode::OK);
     assert_eq!(
-        worksheet(&app, &t, ws).await["images"]["regenerations_left"]
+        app.worksheet(&t, ws).await["images"]["regenerations_left"]
             .as_i64()
             .unwrap(),
         left - 1
@@ -579,7 +574,7 @@ async fn a_loop_stops_at_sixteen_tool_calls_and_says_so() {
     let app = test_app!();
     let t = app.teacher("T-CHAT-9", "general").await;
     let (id, ws) = session(&app, &t).await;
-    let versions = worksheet(&app, &t, ws).await["versions_count"]
+    let versions = app.worksheet(&t, ws).await["versions_count"]
         .as_i64()
         .unwrap();
     let turn = chat(&app, &t, id, "一直讀 FAKE_CHAT_LOOP").await;
@@ -591,7 +586,7 @@ async fn a_loop_stops_at_sixteen_tool_calls_and_says_so() {
     assert_eq!(r["version_no"], Value::Null);
     assert!(calls(&app).await.len() <= 18);
     assert_eq!(
-        worksheet(&app, &t, ws).await["versions_count"]
+        app.worksheet(&t, ws).await["versions_count"]
             .as_i64()
             .unwrap(),
         versions
@@ -609,7 +604,7 @@ async fn a_worksheet_changed_during_the_turn_fails_the_turn_and_applies_nothing(
     let (s, v) = chat_raw(&app, &t, id, "改 FAKE_CHAT_EDIT FAKE_CHAT_PACED").await;
     assert_eq!(s, StatusCode::ACCEPTED, "{v}");
     // The teacher edits the worksheet while Manna works.
-    let w = worksheet(&app, &t, ws).await;
+    let w = app.worksheet(&t, ws).await;
     let mut content = w["content"].clone();
     content["blocks"][0]["title"] = json!("Edited by hand");
     let (s, v) = app
@@ -621,10 +616,10 @@ async fn a_worksheet_changed_during_the_turn_fails_the_turn_and_applies_nothing(
         .await;
     assert_eq!(s, StatusCode::OK, "{v}");
     let done = app.wait_session(&t, id).await;
-    let turn = done["turns"].as_array().unwrap().last().unwrap().clone();
+    let turn = last_turn(&done);
     assert_eq!(turn["status"], "failed", "{turn}");
     assert!(turn["error"].as_str().unwrap().contains("被改過"));
-    let after = worksheet(&app, &t, ws).await;
+    let after = app.worksheet(&t, ws).await;
     assert_eq!(after["content"]["blocks"][0]["title"], "Edited by hand");
     assert!(!first_block(&after)["items"][0]["prompt"]
         .as_str()
@@ -660,7 +655,7 @@ async fn a_turn_is_undone_as_a_whole_until_a_block_is_edited_again() {
     let app = test_app!();
     let t = app.teacher("T-CHAT-12", "general").await;
     let (id, ws) = session(&app, &t).await;
-    let before = worksheet(&app, &t, ws).await;
+    let before = app.worksheet(&t, ws).await;
     let turn = chat(&app, &t, id, "改 FAKE_CHAT_EDIT").await;
     let turn_id = turn["id"].as_i64().unwrap();
     let path = format!("/api/prep-sessions/{id}/turns/{turn_id}/undo");
@@ -674,7 +669,7 @@ async fn a_turn_is_undone_as_a_whole_until_a_block_is_edited_again() {
     assert_eq!(v["id"], turn["id"]);
     assert_eq!(v["result"]["undoable"], false);
     assert_eq!(v["result"]["undone"], true);
-    let after = worksheet(&app, &t, ws).await;
+    let after = app.worksheet(&t, ws).await;
     assert_eq!(after["content"]["blocks"], before["content"]["blocks"]);
     assert_eq!(
         after["versions_count"].as_i64().unwrap(),
@@ -705,7 +700,7 @@ async fn a_turn_is_undone_as_a_whole_until_a_block_is_edited_again() {
     // A second turn, then the teacher edits the block by hand: no whole-turn undo.
     let turn2 = chat(&app, &t, id, "再改 FAKE_CHAT_EDIT").await;
     assert_eq!(turn2["result"]["undoable"], true);
-    let mut content = worksheet(&app, &t, ws).await["content"].clone();
+    let mut content = app.worksheet(&t, ws).await["content"].clone();
     let idx = content["blocks"]
         .as_array()
         .unwrap()
@@ -741,7 +736,7 @@ async fn a_turn_is_undone_as_a_whole_until_a_block_is_edited_again() {
     assert_eq!(s, StatusCode::CONFLICT, "{v}");
     assert!(v["error"]["message"].as_str().unwrap().contains("又改過"));
     assert_eq!(
-        worksheet(&app, &t, ws).await["content"]["blocks"][idx]["title"],
+        app.worksheet(&t, ws).await["content"]["blocks"][idx]["title"],
         "Edited by hand"
     );
 }

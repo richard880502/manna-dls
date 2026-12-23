@@ -7,10 +7,10 @@
 
 use crate::common;
 
-use axum::http::Method;
 use serde_json::{json, Value};
 
 use axum::http::StatusCode;
+use common::fixtures::block;
 
 const SHA: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 
@@ -104,15 +104,12 @@ async fn setup(app: &common::TestApp, t: &str, marker: &str) -> (i64, Value) {
         .post_csv("/api/admin/vocabulary/import", Some(&pi), &vocabulary_csv())
         .await;
     assert!(s == StatusCode::OK || s == StatusCode::CONFLICT, "{s} {v}");
-    let (s, ws) = app
-        .post(
-            "/api/worksheets",
-            Some(t),
+    let id = app
+        .create_worksheet(
+            t,
             json!({ "material": { "title": "The Farm", "text": MATERIAL } }),
         )
         .await;
-    assert_eq!(s, StatusCode::CREATED, "{ws}");
-    let id = ws["id"].as_i64().unwrap();
     let (s, v) = app
         .put(
             &format!("/api/worksheets/{id}"),
@@ -147,15 +144,6 @@ fn suggestion<'a>(s: &'a Value, base: &str) -> &'a Value {
         .unwrap()
         .iter()
         .find(|w| w["base"] == base)
-        .unwrap()
-}
-
-fn block<'a>(state: &'a Value, id: &str) -> &'a Value {
-    state["content"]["blocks"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|b| b["id"] == id)
         .unwrap()
 }
 
@@ -607,25 +595,17 @@ async fn glosses_print_in_every_version_chosen_and_in_docx_and_pdf() {
     assert_eq!(b1["glosses"][0]["origin"], "ai_edited");
 
     for (level, audience) in [("basic", "student"), ("standard", "teacher")] {
-        let (s, sheet) = app
-            .get(
-                &format!("/api/worksheets/{id}/sheet?level={level}&audience={audience}"),
-                Some(&t),
-            )
-            .await;
-        assert_eq!(s, StatusCode::OK);
+        let sheet = app.sheet(&t, id, level, audience).await;
         assert_eq!(
             sheet["blocks"][0]["glosses"],
             json!([{ "word": "abandon", "pos": "v.", "meaning_zh": "放棄", "definition_en": "" }])
         );
         let docx = app
-            .send_raw(
-                Method::GET,
+            .get_raw(
                 &format!(
                     "/api/worksheets/{id}/export?format=docx&level={level}&audience={audience}"
                 ),
-                &[("authorization", &format!("Bearer {t}"))],
-                Vec::new(),
+                &t,
             )
             .await;
         assert_eq!(docx.status, StatusCode::OK);
@@ -636,13 +616,11 @@ async fn glosses_print_in_every_version_chosen_and_in_docx_and_pdf() {
             "{level}"
         );
         let pdf = app
-            .send_raw(
-                Method::GET,
+            .get_raw(
                 &format!(
                     "/api/worksheets/{id}/export?format=pdf&level={level}&audience={audience}"
                 ),
-                &[("authorization", &format!("Bearer {t}"))],
-                Vec::new(),
+                &t,
             )
             .await;
         if manna_api::worksheet::export::pdf_supports_cjk() {
