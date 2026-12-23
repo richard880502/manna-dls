@@ -11,13 +11,14 @@
 //! * The API key never reaches logs: [`OcrConfig`]'s `Debug` leaves it out, and errors carry
 //!   the HTTP status but never the response body or the URL.
 
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::Duration;
 
 use base64::Engine;
 use serde_json::{json, Value};
 use tokio::sync::Semaphore;
+
+use crate::jobs::Live;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OcrProviderKind {
@@ -310,26 +311,8 @@ pub struct Ocr {
     http: reqwest::Client,
     pub pages: Arc<Semaphore>,
     pub files: Arc<Semaphore>,
-    live: Arc<Mutex<HashMap<i64, usize>>>,
-}
-
-/// Registers a job of this process for a material while it is held.
-pub struct LiveJob {
-    live: Arc<Mutex<HashMap<i64, usize>>>,
-    material_id: i64,
-}
-
-impl Drop for LiveJob {
-    fn drop(&mut self) {
-        if let Ok(mut live) = self.live.lock() {
-            if let Some(n) = live.get_mut(&self.material_id) {
-                *n -= 1;
-                if *n == 0 {
-                    live.remove(&self.material_id);
-                }
-            }
-        }
-    }
+    /// Materials with a job in this process.
+    pub live: Live,
 }
 
 impl Ocr {
@@ -340,7 +323,7 @@ impl Ocr {
             http: reqwest::Client::new(),
             pages: Arc::new(Semaphore::new(slots)),
             files: Arc::new(Semaphore::new(slots)),
-            live: Arc::default(),
+            live: Live::default(),
         }
     }
 
@@ -361,24 +344,6 @@ impl Ocr {
             Ask::Text => &self.config.model,
             Ask::Pictures => &self.config.picture_model,
         }
-    }
-
-    pub fn track(&self, material_id: i64) -> LiveJob {
-        if let Ok(mut live) = self.live.lock() {
-            *live.entry(material_id).or_insert(0) += 1;
-        }
-        LiveJob {
-            live: self.live.clone(),
-            material_id,
-        }
-    }
-
-    /// Materials with a job in this process.
-    pub fn live_ids(&self) -> Vec<i64> {
-        self.live
-            .lock()
-            .map(|l| l.keys().copied().collect())
-            .unwrap_or_default()
     }
 
     /// Reads one page. One request, no retry (the job retries and logs each attempt).
@@ -558,6 +523,7 @@ pub async fn fake_reply(ask: Ask, hints: &FakeHints) -> Result<OcrReply, OcrErro
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::HashMap;
 
     fn cfg(pairs: &[(&str, &str)], ai_fake: bool) -> OcrConfig {
         let map: HashMap<String, String> = pairs

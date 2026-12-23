@@ -52,7 +52,7 @@ const MSG_NO_TEXT_FOUND: &str = "辨識完成，但沒有找到文字。";
 pub fn spawn(state: &AppState, material_id: i64, run: DateTime<Utc>) {
     let state = state.clone();
     // Registered now, so `expire_stale` never takes a queued job for a dead one.
-    let live = state.ocr.track(material_id);
+    let live = state.ocr.live.track(material_id);
     tokio::spawn(async move {
         let _live = live;
         let work = {

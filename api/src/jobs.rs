@@ -1,7 +1,9 @@
 //! Shared isolation for background work. The caller owns persistence and finalization:
 //! OCR/images resume guarded runs, Graphiti retries durable leases, and text jobs close
 //! their existing result rows. This module does not silently replay model calls.
+use std::collections::HashMap;
 use std::future::Future;
+use std::sync::{Arc, Mutex};
 
 use crate::error::{AppError, AppResult};
 
@@ -23,6 +25,49 @@ where
     result
 }
 
+/// Which rows have a job in this process, so recovery and stale checks leave them alone.
+#[derive(Clone, Default)]
+pub struct Live(Arc<Mutex<HashMap<i64, usize>>>);
+
+/// Keeps a row in [`Live`] while it is held.
+pub struct LiveGuard {
+    live: Live,
+    id: i64,
+}
+
+impl Drop for LiveGuard {
+    fn drop(&mut self) {
+        if let Ok(mut live) = self.live.0.lock() {
+            if let Some(n) = live.get_mut(&self.id) {
+                *n -= 1;
+                if *n == 0 {
+                    live.remove(&self.id);
+                }
+            }
+        }
+    }
+}
+
+impl Live {
+    pub fn track(&self, id: i64) -> LiveGuard {
+        if let Ok(mut live) = self.0.lock() {
+            *live.entry(id).or_insert(0) += 1;
+        }
+        LiveGuard {
+            live: self.clone(),
+            id,
+        }
+    }
+
+    /// The rows with a job, in no particular order.
+    pub fn ids(&self) -> Vec<i64> {
+        self.0
+            .lock()
+            .map(|l| l.keys().copied().collect())
+            .unwrap_or_default()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -38,6 +83,17 @@ mod tests {
         assert!(matches!(panic, Err(AppError::Internal(_))));
         // The owner still runs after either failure, with the original panic isolated.
         assert_eq!(run("test", 4, async { Ok(8) }).await.unwrap(), 8);
+    }
+
+    #[test]
+    fn a_row_tracked_twice_stays_until_both_guards_are_gone() {
+        let live = Live::default();
+        let first = live.track(5);
+        let second = live.track(5);
+        drop(first);
+        assert_eq!(live.ids(), [5]);
+        drop(second);
+        assert!(live.ids().is_empty());
     }
 
     #[tokio::test]

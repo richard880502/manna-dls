@@ -21,14 +21,15 @@
 //! `safety_identifier` ≤ 128 characters. A request refused by the safety system answers
 //! `error.code = "moderation_blocked"`; it is not retried.
 
-use std::collections::HashSet;
 use std::io::Cursor;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::Duration;
 
 use base64::Engine;
 use serde_json::{json, Value};
 use tokio::sync::Semaphore;
+
+use crate::jobs::Live;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ImageProviderKind {
@@ -378,21 +379,8 @@ pub struct Images {
     config: ImageConfig,
     http: reqwest::Client,
     pub slots: Arc<Semaphore>,
-    live: Arc<Mutex<HashSet<i64>>>,
-}
-
-/// Registers a job of this process for a picture row while it is held.
-pub struct LiveImage {
-    live: Arc<Mutex<HashSet<i64>>>,
-    id: i64,
-}
-
-impl Drop for LiveImage {
-    fn drop(&mut self) {
-        if let Ok(mut live) = self.live.lock() {
-            live.remove(&self.id);
-        }
-    }
+    /// Picture rows with a job in this process.
+    pub live: Live,
 }
 
 impl Images {
@@ -402,7 +390,7 @@ impl Images {
             config,
             http: reqwest::Client::new(),
             slots: Arc::new(Semaphore::new(slots)),
-            live: Arc::default(),
+            live: Live::default(),
         }
     }
 
@@ -420,24 +408,6 @@ impl Images {
 
     pub fn model(&self) -> &str {
         &self.config.model
-    }
-
-    pub fn track(&self, id: i64) -> LiveImage {
-        if let Ok(mut live) = self.live.lock() {
-            live.insert(id);
-        }
-        LiveImage {
-            live: self.live.clone(),
-            id,
-        }
-    }
-
-    /// Picture rows with a job in this process.
-    pub fn live_ids(&self) -> Vec<i64> {
-        self.live
-            .lock()
-            .map(|l| l.iter().copied().collect())
-            .unwrap_or_default()
     }
 
     /// Makes one picture. One request, no retry (the job retries and logs each attempt).

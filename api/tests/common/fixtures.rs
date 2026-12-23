@@ -169,12 +169,12 @@ pub fn pdf_lines(pages: &[Vec<&str>]) -> Vec<u8> {
 /// can still count as held for a moment, and `images::expire_stale` leaves a held row open.
 pub async fn wait_images_released(state: &AppState) {
     for _ in 0..800 {
-        if state.images.live_ids().is_empty() {
+        if state.images.live.ids().is_empty() {
             return;
         }
         tokio::time::sleep(std::time::Duration::from_millis(25)).await;
     }
-    panic!("picture jobs still hold rows {:?}", state.images.live_ids());
+    panic!("picture jobs still hold rows {:?}", state.images.live.ids());
 }
 
 /// One slot of a `WorksheetImages`: either `GET /api/worksheets/:id/images` itself, or the
