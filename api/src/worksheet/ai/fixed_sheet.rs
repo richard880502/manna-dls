@@ -1,5 +1,6 @@
-//! What the pipelines of the fixed-step sheets (單字學習單, 句型學習單) do the same way: saving
-//! the assembled sheet and putting one block made again back in its place.
+//! What the pipelines of the fixed-step sheets (單字學習單, 句型學習單) do the same way: the one
+//! objective, the prompt variables every call has, saving the assembled sheet, putting one block
+//! made again back in its place, and keeping the old one when nothing came of it.
 
 use std::collections::HashMap;
 

@@ -1,6 +1,7 @@
 //! The two questions the home page asks before a 句型學習單 (#642): 「請 Manna 從文章挑」 patterns,
 //! and the form, meaning and use of the pattern the teacher chose. Sentences said to be from the
-//! article are looked up in it: what is not there word for word is dropped.
+//! article are looked up in it: what is not there word for word is dropped. The call itself
+//! ([`call`], [`Spec`], [`Asked`]) is shared with the word suggestions ([`super::word_suggest`]).
 
 use std::collections::HashMap;
 
