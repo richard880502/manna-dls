@@ -336,6 +336,16 @@ pub async fn finish(
     turn_id: i64,
     outcome: Result<(Option<Value>, Option<i64>), String>,
 ) -> sqlx::Result<Option<i64>> {
+    finish_at(db, turn_id, outcome, None).await
+}
+
+/// [`finish`], at the time the work really ended when that is known.
+async fn finish_at(
+    db: &PgPool,
+    turn_id: i64,
+    outcome: Result<(Option<Value>, Option<i64>), String>,
+    ended: Option<DateTime<Utc>>,
+) -> sqlx::Result<Option<i64>> {
     let (status, error, result, interaction_id) = match outcome {
         Ok((result, interaction_id)) => (STATUS_DONE, None, result, interaction_id),
         Err(message) => (STATUS_FAILED, Some(message), None, None),
@@ -343,7 +353,8 @@ pub async fn finish(
     let mut tx = db.begin().await?;
     let closed: Option<(i64, String)> = sqlx::query_as(
         "UPDATE prep_turns
-            SET status = $2, error = $3, result = $4, interaction_id = $5, finished_at = now()
+            SET status = $2, error = $3, result = $4, interaction_id = $5,
+                finished_at = COALESCE($6, now())
           WHERE id = $1 AND status = 'running'
         RETURNING session_id, kind",
     )
@@ -352,6 +363,7 @@ pub async fn finish(
     .bind(error)
     .bind(result)
     .bind(interaction_id)
+    .bind(ended)
     .fetch_optional(&mut *tx)
     .await?;
     let check = after_close(&mut tx, turn_id, closed, status).await?;
@@ -590,10 +602,15 @@ pub async fn refresh(state: &AppState, session_id: i64) -> AppResult<()> {
     let open: Vec<(i64, i64)> = sqlx::query_as(&format!(
         "SELECT id, worksheet_id FROM prep_turns
           WHERE session_id = $1 AND status = '{STATUS_RUNNING}'
-            AND kind = ANY($2) AND worksheet_id IS NOT NULL"
+            AND kind = ANY($2) AND worksheet_id IS NOT NULL
+            -- A run too old that made nothing died with its server: the stale rule below fails it.
+            AND (created_at >= now() - make_interval(secs => $3)
+                 OR (SELECT w.generated FROM worksheets w
+                      WHERE w.id = prep_turns.worksheet_id))"
     ))
     .bind(session_id)
     .bind(TurnKind::names_where(TurnKind::is_worksheet_only))
+    .bind(stale_after(state))
     .fetch_all(db)
     .await?;
     for (turn_id, worksheet_id) in open {
@@ -601,7 +618,8 @@ pub async fn refresh(state: &AppState, session_id: i64) -> AppResult<()> {
         // No job yet: the worksheet was made but its generation is still being started (a
         // start that fails closes the turn itself).
         if !jobs.is_empty() && !running {
-            if let Some(check) = finish(db, turn_id, Ok((None, None))).await? {
+            let ended = jobs.iter().filter_map(|j| j.finished_at).max();
+            if let Some(check) = finish_at(db, turn_id, Ok((None, None)), ended).await? {
                 start_selfcheck(state, turn_id, check);
             }
         }
