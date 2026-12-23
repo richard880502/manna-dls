@@ -53,7 +53,7 @@ export function BrowseTab({
   const navigate = useNavigate();
   // 社群動態 on the home page hands over the share it shows; history state is untyped, so check its shape.
   const [open, setOpen] = useState<CommunityMeta | null>(() => (kind === "explore" ? sharedFrom(location.state) : null));
-  // Opened by a tile's 挑大題: the preview goes to its picker.
+  // Opened to pick blocks from a tile (只挑幾個大題, or 挑大題 on one's own): the preview goes to its picker.
   const [picking, setPicking] = useState(false);
   const show = (card: CommunityMeta, pick: boolean) => {
     setPicking(pick);

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { api, errorMessage } from "../../api/client";
 import type { CommunityMeta, CommunityPreview, WsLevel } from "../../api/types";
 import { LEVEL_LABEL } from "../../lib/worksheet";
@@ -11,7 +11,7 @@ import { PostExtras, PostLinks } from "./PostText";
 import { ReportButton } from "./ReportDialog";
 import { SaveButton } from "./SaveButton";
 import { StickerRow } from "./StickerRow";
-import { outputLabel } from "./labels";
+import { outputLabel, REMIX_SOME, REMIX_WHOLE } from "./labels";
 import { OwnerName } from "./OwnerName";
 
 
@@ -39,7 +39,7 @@ export function PreviewOverlay({
   onSticker?: (card: CommunityMeta, sticker: string | null) => void;
   /** The PI looking at a reported post: no save, remix, block picking or report. */
   review?: boolean;
-  /** Opened to pick blocks: go to 挑大題 once the worksheet is there. */
+  /** Opened to pick blocks: go to the block picker once the worksheet is there. */
   pick?: boolean;
 }) {
   const [level, setLevel] = useState<WsLevel | null>(null);
@@ -72,6 +72,44 @@ export function PreviewOverlay({
   }, [preview]);
   const levels = card.levels;
   const kind = outputLabel(card.output);
+  const ids = useId();
+  // Another teacher's worksheet, open to remixing: the whole of it or some blocks, in one area.
+  const remixable = !review && !card.is_mine && card.allow_remix;
+
+  const picker = (
+    <>
+      {preview && !review && (card.allow_remix || card.is_mine) && (
+        <BlockPicker
+          ref={
+            pick
+              ? (el) => {
+                  pickRef.current = el;
+                }
+              : undefined
+          }
+          worksheetId={card.id}
+          title={card.title}
+          legend={remixable ? REMIX_SOME : undefined}
+          ownerName={card.is_mine ? `${card.owner_name}（你）` : card.owner_name}
+          ownerKey={card.owner_key ?? null}
+          levels={card.levels}
+          blocks={preview.blocks}
+          onDone={onClose}
+        />
+      )}
+      {pick && preview && preview.blocks.length === 0 && (
+        <p
+          className="field-hint com-pick-none"
+          tabIndex={-1}
+          ref={(el) => {
+            pickRef.current = el;
+          }}
+        >
+          這份學習單沒有可以挑的大題。
+        </p>
+      )}
+    </>
+  );
 
   return (
     <Dialog title={card.title || "未命名的學習單"} size="large" className="com-dialog" onClose={onClose}>
@@ -121,52 +159,34 @@ export function PreviewOverlay({
               ))}
             </div>
           )}
-          {preview && !review && (card.allow_remix || card.is_mine) && (
-            <BlockPicker
-              ref={
-                pick
-                  ? (el) => {
-                      pickRef.current = el;
-                    }
-                  : undefined
-              }
-              worksheetId={card.id}
-              title={card.title}
-              ownerName={card.is_mine ? `${card.owner_name}（你）` : card.owner_name}
-              ownerKey={card.owner_key ?? null}
-              levels={card.levels}
-              blocks={preview.blocks}
-              onDone={onClose}
-            />
-          )}
-          {pick && preview && preview.blocks.length === 0 && (
-            <p
-              className="field-hint com-pick-none"
-              tabIndex={-1}
-              ref={(el) => {
-                pickRef.current = el;
-              }}
-            >
-              這份學習單沒有可以挑的大題。
-            </p>
+          {remixable ? (
+            <section className="com-remix-area" aria-labelledby={`${ids}-remix`}>
+              <h3 id={`${ids}-remix`}>拿來改</h3>
+              <button
+                type="button"
+                className="primary-button"
+                disabled={busy}
+                aria-describedby={`${ids}-whole`}
+                onClick={() => onRemix(card)}
+              >
+                {REMIX_WHOLE}
+              </button>
+              <p id={`${ids}-whole`} className="field-hint">
+                複製一份成為你的學習單，原版會加入「我的收藏」。原作者不會知道是誰改的。
+              </p>
+              {picker}
+            </section>
+          ) : (
+            picker
           )}
           {review ? null : card.is_mine ? (
             <p className="field-hint">這是你分享的學習單，其他老師看到的就是這個樣子。</p>
           ) : (
             <div className="button-row">
               <SaveButton card={card} busy={busy} onToggle={() => onToggleSave(card)} />
-              {card.allow_remix ? (
-                <button type="button" className="primary-button" disabled={busy} onClick={() => onRemix(card)}>
-                  拿來改
-                </button>
-              ) : (
-                <p className="field-hint">這份學習單的老師沒有開放改編。</p>
-              )}
+              {!card.allow_remix && <p className="field-hint">這份學習單的老師沒有開放改編。</p>}
               <ReportButton kind="worksheet" id={card.id} />
             </div>
-          )}
-          {!review && !card.is_mine && card.allow_remix && (
-            <p className="field-hint">「拿來改」會建立私人副本，並將原版加入「我的收藏」。原作者不會知道是誰改的。</p>
           )}
           {!review && !card.is_mine && onSticker && (
             <div className="com-ov-sticker">

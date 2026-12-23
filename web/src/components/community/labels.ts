@@ -20,6 +20,10 @@ export function ownNameShown(name: CommunityShareName | null, publicName: string
   return ANONYMOUS_NAME;
 }
 
+/** The two ways of 拿來改, on a tile's menu and in the preview. */
+export const REMIX_WHOLE = "整份拿來改";
+export const REMIX_SOME = "只挑幾個大題";
+
 export type CommunityTab = "explore" | "saved" | "mine";
 export const COMMUNITY_TABS: ReadonlyArray<readonly [CommunityTab, string]> = [
   ["explore", "探索"],

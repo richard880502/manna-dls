@@ -12,7 +12,7 @@ import type {
   WorksheetState,
   WsSheet,
 } from "../api/types";
-import { openBarPopover } from "../test/menus";
+import { chooseRemix, openBarPopover } from "../test/menus";
 import { worksheetContent, worksheetState, wsSheet } from "../test/fixtures/worksheet";
 import { mockWorksheetApi as mockApi } from "../test/fixtures/prep";
 import { piTeacher, baseRoutes, renderApp, respond, signIn, type MockCall, teacher } from "../test/mockApi";
@@ -259,7 +259,7 @@ describe("社群: tabs and explore", () => {
     const user = userEvent.setup();
     const { router } = renderApp("/community");
     const grid = within(await screen.findByRole("list", { name: "分享的學習單" }));
-    await user.click(grid.getByRole("button", { name: "拿來改" }));
+    await chooseRemix(user, grid, "整份拿來改");
     // The optional 貼紙 offer comes first; skipping it opens the copy.
     await user.click(await screen.findByRole("button", { name: "不用了，去看副本" }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/worksheets/90"));

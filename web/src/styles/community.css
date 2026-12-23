@@ -123,7 +123,7 @@
   display: none;
 }
 
-/* Three of them have to fit the narrowest tile. */
+/* Narrow enough that they sit side by side on the narrowest tile. */
 .com-hover-acts button {
   padding-inline: var(--space-sm);
   box-shadow: var(--shadow-float);
@@ -153,6 +153,59 @@
     opacity: 1;
     transform: none;
   }
+}
+
+/* The 拿來改 menu opens upward over its own cover, as wide as the row of actions: the panel is
+   placed against that row, so it cannot leave the screen or go under the 組合籃 bar. */
+.com-hover-acts .com-remix {
+  position: static;
+}
+
+.com-remix-popover {
+  top: auto;
+  right: 0;
+  bottom: calc(100% + var(--space-2xs));
+  left: 0;
+  min-width: 0;
+  max-width: none;
+  scroll-margin-block: calc(var(--sticky-top) + var(--space-xs)) var(--space-sm);
+}
+
+/* Also over `.com-hover-acts button`: no shadow or row padding on the items. */
+.com-remix-popover .popover-item {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: var(--space-3xs);
+  min-height: 2.75rem;
+  padding: var(--space-xs) var(--space-sm);
+  box-shadow: none;
+  text-align: left;
+  white-space: normal;
+}
+
+.com-remix-title {
+  font-weight: var(--weight-strong);
+}
+
+/* Two lines break at the comma, not inside a word. */
+.com-remix-about {
+  color: var(--color-muted);
+  font-size: var(--text-xs);
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+/* An open menu keeps its row in sight (the pointer may leave the tile, and Safari does not focus a
+   clicked button) and above the rows of the tiles after it, but under the 組合籃 bar (5). */
+.com-hover-acts:has([aria-expanded="true"]) {
+  z-index: 4;
+  opacity: 1;
+  transform: none;
+}
+
+.com-cover-wrap:has([aria-expanded="true"])::after {
+  opacity: 1;
 }
 
 .com-title {
@@ -899,12 +952,32 @@
   border-radius: var(--radius-card);
 }
 
-/* Focused from a tile's 挑大題, by a click too, so not only :focus-visible. Drawn inside: the side
-   column scrolls and would cut off what is outside. */
+/* Focused when a tile opens the preview to pick blocks, by a click too, so not only
+   :focus-visible. Drawn inside: the side column scrolls and would cut off what is outside. */
 .com-pick:focus,
 .com-pick-none:focus {
   outline: var(--focus-ring);
   outline-offset: calc(-1 * var(--focus-offset));
+}
+
+/* The preview's 拿來改: the whole worksheet, then the picker. A heading and a gap, no box. */
+.com-remix-area {
+  display: grid;
+  gap: var(--space-xs);
+  min-width: 0;
+}
+
+.com-remix-area h3 {
+  margin: 0;
+  font-size: var(--text-md);
+}
+
+.com-remix-area > .primary-button {
+  justify-self: start;
+}
+
+.com-remix-area > .field-hint {
+  margin: 0;
 }
 
 .com-pick legend {

@@ -28,7 +28,10 @@ export function BlockPicker({
   blocks,
   ref,
   onDone,
+  legend = "挑大題",
 }: PickSource & {
+  /** The group's heading; the preview of another's worksheet says 只挑幾個大題. */
+  legend?: string;
   ref?: Ref<HTMLFieldSetElement>;
   /** Offers 完成 once something is picked; left out where the caller has its own. */
   onDone?: () => void;
@@ -60,7 +63,7 @@ export function BlockPicker({
 
   return (
     <fieldset className="com-pick" aria-describedby={`${ids}-hint`} ref={ref} tabIndex={ref ? -1 : undefined}>
-      <legend>挑大題</legend>
+      <legend>{legend}</legend>
       <label className="check-row">
         <input type="checkbox" checked={all} onChange={toggleAll} />
         全選

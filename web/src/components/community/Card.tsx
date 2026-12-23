@@ -7,12 +7,14 @@ import { Counts } from "./Counts";
 import { Cover } from "./Cover";
 import { outputLabel } from "./labels";
 import { OwnerName } from "./OwnerName";
+import { RemixMenu } from "./RemixMenu";
 import { SaveButton } from "./SaveButton";
 
 /**
  * One shared worksheet as a tile: its cover (a button that opens the preview), the title on up to
  * two lines, the meta line (kind・versions・date), the owner (as they chose to be shown) and the
- * counts. Save, remix and 挑大題 show over the cover on hover or focus, and always on a touch screen.
+ * counts. Over the cover, on hover or focus and always on a touch screen: 收藏 and the 拿來改 menu on
+ * another teacher's worksheet (收藏 only when it is not open to remixing), 挑大題 on one's own.
  */
 export function Card({
   card,
@@ -29,7 +31,7 @@ export function Card({
   onOpen: (card: CommunityCard) => void;
   onToggleSave: (card: CommunityCard) => void;
   onRemix: (card: CommunityCard) => void;
-  /** Open the preview at its 挑大題. */
+  /** Open the preview at its block picker. */
   onPick: (card: CommunityCard) => void;
 }) {
   const kind = outputLabel(card.output);
@@ -46,18 +48,9 @@ export function Card({
             <SaveButton card={card} busy={busy} onToggle={() => onToggleSave(card)} />
           )}
           {!card.is_mine && card.allow_remix && (
-            <button
-              type="button"
-              className="primary-button"
-              aria-disabled={busy || undefined}
-              onClick={() => {
-                if (!busy) onRemix(card);
-              }}
-            >
-              拿來改
-            </button>
+            <RemixMenu busy={busy} onWhole={() => onRemix(card)} onSome={() => onPick(card)} />
           )}
-          {(card.is_mine || card.allow_remix) && (
+          {card.is_mine && (
             <button type="button" className="secondary-button" aria-haspopup="dialog" onClick={() => onPick(card)}>
               挑大題
             </button>

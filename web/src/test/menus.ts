@@ -35,3 +35,10 @@ export async function openAccountMenu(user: UserEvent): Promise<Scope> {
   if (!panel) throw new Error("the account menu did not open");
   return within(panel);
 }
+
+/** Opens a community tile's 拿來改 menu (if it is closed) and clicks one of its two ways. */
+export async function chooseRemix(user: UserEvent, tile: Scope, name: "整份拿來改" | "只挑幾個大題"): Promise<void> {
+  const trigger = tile.getByRole("button", { name: "拿來改" });
+  if (trigger.getAttribute("aria-expanded") !== "true") await user.click(trigger);
+  await user.click(tile.getByRole("button", { name }));
+}
