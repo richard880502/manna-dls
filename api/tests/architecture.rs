@@ -345,6 +345,7 @@ const ORDER: &[&str] = &[
     "text",
     "validation",
     "teacher_names",
+    "cefr",
     "serde_support",
     "syllables",
     "db",
