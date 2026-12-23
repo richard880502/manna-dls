@@ -53,6 +53,43 @@ pub async fn count_dependents(
     .await
 }
 
+/// Makes `ids` the lesson's current links in `table`, keyed by `column` (both fixed names in the
+/// code, never request text). A link left out is only marked removed, never deleted. `ids` must
+/// not repeat an id.
+pub async fn replace_lesson_links(
+    db: &sqlx::PgPool,
+    lesson_id: i64,
+    table: &'static str,
+    column: &'static str,
+    ids: &[i64],
+) -> sqlx::Result<()> {
+    let mut tx = db.begin().await?;
+    sqlx::query("SELECT id FROM lessons WHERE id = $1 FOR UPDATE")
+        .bind(lesson_id)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query(&format!(
+        "UPDATE {table} SET removed_at = now()
+          WHERE lesson_id = $1 AND removed_at IS NULL AND NOT ({column} = ANY($2))"
+    ))
+    .bind(lesson_id)
+    .bind(ids)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query(&format!(
+        "INSERT INTO {table} (lesson_id, {column})
+         SELECT $1, f FROM unnest($2::bigint[]) WITH ORDINALITY AS t(f, ord)
+          WHERE NOT EXISTS (SELECT 1 FROM {table}
+                             WHERE lesson_id = $1 AND {column} = t.f AND removed_at IS NULL)
+          ORDER BY ord"
+    ))
+    .bind(lesson_id)
+    .bind(ids)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
 pub struct LessonStep {
     pub position: i32,
