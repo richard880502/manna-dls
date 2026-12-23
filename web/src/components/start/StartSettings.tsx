@@ -332,6 +332,23 @@ export function StartSettings({
     );
   }
 
+  /** 好了 of a tick-list card: keeps what was ticked and moves on. */
+  const doneButton = (keep: () => void) => (
+    <div className="start-go">
+      <button
+        type="button"
+        className="primary-button"
+        disabled={busy}
+        onClick={() => {
+          keep();
+          settled();
+        }}
+      >
+        {FORMATS_DONE}
+      </button>
+    </div>
+  );
+
   function formatsCard() {
     const choices = genTool ? FORMAT_CHOICES : [];
     return (
@@ -363,19 +380,7 @@ export function StartSettings({
             </button>
           ))}
         </div>
-        <div className="start-go">
-          <button
-            type="button"
-            className="primary-button"
-            disabled={busy}
-            onClick={() => {
-              setFormats(formatsDraft);
-              settled();
-            }}
-          >
-            {FORMATS_DONE}
-          </button>
-        </div>
+        {doneButton(() => setFormats(formatsDraft))}
         {settingQuiet}
       </StartCard>
     );
@@ -396,19 +401,7 @@ export function StartSettings({
           />
         </StartOptions>
         <PictureAsks output={pictureOutput} value={picturesDraft} onChange={setPicturesDraft} disabled={busy} />
-        <div className="start-go">
-          <button
-            type="button"
-            className="primary-button"
-            disabled={busy}
-            onClick={() => {
-              setPictures(picturesDraft);
-              settled();
-            }}
-          >
-            {FORMATS_DONE}
-          </button>
-        </div>
+        {doneButton(() => setPictures(picturesDraft))}
         {settingQuiet}
       </StartCard>
     );
@@ -418,19 +411,7 @@ export function StartSettings({
     return (
       <StartCard step={STEP_CONFIRM} title={SETTING_Q.extras} headingRef={headingRef}>
         <ExtraChecks value={extrasDraft} disabled={busy} onChange={setExtrasDraft} />
-        <div className="start-go">
-          <button
-            type="button"
-            className="primary-button"
-            disabled={busy}
-            onClick={() => {
-              setWordExtras(extrasDraft);
-              settled();
-            }}
-          >
-            {FORMATS_DONE}
-          </button>
-        </div>
+        {doneButton(() => setWordExtras(extrasDraft))}
         {settingQuiet}
       </StartCard>
     );
