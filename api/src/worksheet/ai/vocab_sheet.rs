@@ -9,15 +9,13 @@ use futures_util::stream::{self, StreamExt, TryStreamExt};
 use serde_json::json;
 
 use super::candidates::whole_sentences;
-use super::fixed_sheet::{self, Assembled};
+use super::fixed_sheet::{self, Assembled, OBJECTIVE_ID};
 use super::{
     drive, open_progress, run_step, Failed, JobStep, Run, RunInput, Start, StepCall, StepInfo,
     StepResult,
 };
 use crate::error::{AppError, AppResult};
-use crate::lesson_text::ObjectiveType;
 use crate::progress::Step;
-use crate::teaching_context::track_label;
 use crate::vocabulary;
 use crate::worksheet::assemble::vocab_sheet::{SheetWordData, VocabSheet};
 use crate::worksheet::checks::vocab_sheet::{
@@ -26,8 +24,8 @@ use crate::worksheet::checks::vocab_sheet::{
 };
 use crate::worksheet::key_vocab::listed_pos_of;
 use crate::worksheet::{
-    Block, Chosen, Content, ExampleKind, Level, Objective, Origin, Output, Settings, WordExtra,
-    WordStep, MSG_NEED_WORDS,
+    Block, Chosen, Content, ExampleKind, Level, Objective, Output, Settings, WordExtra, WordStep,
+    MSG_NEED_WORDS,
 };
 use crate::AppState;
 
@@ -43,7 +41,6 @@ const CHUNK: usize = 4;
 const MAX_PARALLEL: usize = 3;
 const WORDS_MAX_TOKENS: u32 = 4000;
 const EXTRAS_MAX_TOKENS: u32 = 2500;
-const OBJECTIVE_ID: &str = "o1";
 
 const WORDS: StepInfo = StepInfo {
     key: KEY_WORDS,
@@ -88,14 +85,7 @@ fn objective(words: &[String]) -> Objective {
     } else {
         format!("I can explain and use these words: {}.", words.join(", "))
     };
-    Objective {
-        id: OBJECTIVE_ID.to_string(),
-        kind: ObjectiveType::Language,
-        text: line.clone(),
-        student_facing_en: line,
-        origin: Origin::Ai,
-        sop_id: None,
-    }
+    fixed_sheet::objective(line)
 }
 
 /// What the code knows of each word: its level in the 大考中心 list and the article's sentence.
@@ -166,14 +156,6 @@ fn word_list(facts: &[WordFacts]) -> String {
         .join("\n")
 }
 
-fn base_vars(run: &Run) -> HashMap<&'static str, String> {
-    HashMap::from([
-        ("school_track", track_label(&run.input.track).to_string()),
-        ("class_profile", run.class_profile_var()),
-        ("teacher_notes_for_ai", run.notes_for_ai(true)),
-    ])
-}
-
 struct Words {
     data: Vec<SheetWordData>,
     /// The interaction of the first call that delivered.
@@ -197,8 +179,7 @@ async fn call_words(run: &Run, job_id: i64) -> AppResult<Words> {
             let taught = &taught;
             async move {
                 let names: Vec<String> = chunk.iter().map(|f| f.word.clone()).collect();
-                let mut vars = base_vars(run);
-                vars.insert("passage_numbered", run.input.worksheet.material.marked());
+                let mut vars = fixed_sheet::base_vars(run);
                 vars.insert("word_list", word_list(&chunk));
                 let fake_context = json!({
                     "task": KEY_WORDS,
@@ -273,8 +254,7 @@ async fn call_extras(
     let mut forms = words.clone();
     forms.extend_from_slice(family);
     let chosen: Vec<&str> = extras.iter().map(|e| e.label()).collect();
-    let mut vars = base_vars(run);
-    vars.insert("passage_numbered", run.input.worksheet.material.marked());
+    let mut vars = fixed_sheet::base_vars(run);
     vars.insert("word_list", words.join(", "));
     vars.insert("extras", chosen.join("、"));
     let call = StepCall {

@@ -1,14 +1,43 @@
 //! What the pipelines of the fixed-step sheets (單字學習單, 句型學習單) do the same way: saving
 //! the assembled sheet and putting one block made again back in its place.
 
+use std::collections::HashMap;
+
 use serde_json::{json, Value};
 
 use super::{Failed, Run};
 use crate::ai::pipeline::AiContextItem;
 use crate::audit::log_usage;
 use crate::error::{AppError, AppResult};
+use crate::lesson_text::ObjectiveType;
+use crate::teaching_context::track_label;
 use crate::worksheet::store::{self, VersionSource};
-use crate::worksheet::{Block, Chosen, Content, Level, Objective};
+use crate::worksheet::{Block, Chosen, Content, Level, Objective, Origin};
+
+/// The id of the one objective of the sheet.
+pub(super) const OBJECTIVE_ID: &str = "o1";
+
+/// The one objective of the sheet, written by code: `line` for the teacher and the students.
+pub(super) fn objective(line: String) -> Objective {
+    Objective {
+        id: OBJECTIVE_ID.to_string(),
+        kind: ObjectiveType::Language,
+        text: line.clone(),
+        student_facing_en: line,
+        origin: Origin::Ai,
+        sop_id: None,
+    }
+}
+
+/// The prompt variables every call of these sheets has.
+pub(super) fn base_vars(run: &Run) -> HashMap<&'static str, String> {
+    HashMap::from([
+        ("school_track", track_label(&run.input.track).to_string()),
+        ("class_profile", run.class_profile_var()),
+        ("teacher_notes_for_ai", run.notes_for_ai(true)),
+        ("passage_numbered", run.input.worksheet.material.marked()),
+    ])
+}
 
 /// A sheet put together in code.
 pub(super) struct Assembled {

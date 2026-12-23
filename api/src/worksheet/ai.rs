@@ -272,10 +272,7 @@ impl Pipeline {
                 .await
             }
             Self::Pattern => {
-                Box::pin(pattern_sheet::begin_generation(
-                    state, input, run_no, ids, how,
-                ))
-                .await
+                Box::pin(pattern_sheet::begin(state, input, None, run_no, ids, how)).await
             }
         }
     }
@@ -351,8 +348,13 @@ impl BlockPipeline {
                 .await
             }
             Self::Pattern => {
-                Box::pin(pattern_sheet::begin_block(
-                    state, input, block, run_no, ids, how,
+                Box::pin(pattern_sheet::begin(
+                    state,
+                    input,
+                    Some(block),
+                    run_no,
+                    ids,
+                    how,
                 ))
                 .await
             }
