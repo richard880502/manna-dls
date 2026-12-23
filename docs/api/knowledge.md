@@ -235,7 +235,7 @@ python kb/build_import_csv.py                   # → import/curriculum_import.c
 
 ## 教材的語意索引
 
-教材（`purpose = material`、有文字，包含平台教材和老師自己的教材）另外建立索引，供教材搜尋找出內容相近的教材（`docs/SEARCH.md`「語意搜尋」）。老師自己的教材只有本人搜尋得到；文字會送到嵌入服務，「隱私說明」頁有寫。
+教材（`purpose = material`、有文字或有圖片描述，包含平台教材和老師自己的教材）另外建立索引，供教材搜尋找出內容相近的教材（`docs/SEARCH.md`「語意搜尋」）。老師自己的教材只有本人搜尋得到；文字會送到嵌入服務，「隱私說明」頁有寫。
 
 - `material_chunks`：每份教材切成約 600 字的段落（`start_char`、`char_len` 是字元位置），每段一個向量；`material_embedding_state`：每份教材的 `model`、`dims`、`content_hash`（版本標記、標題、類別、全文的 SHA-256）、`chunk_count`。刪除教材時一併刪除。沒有向量索引，精確掃描（約一千五百列）。
 - 觸發：啟動時、之後每 10 分鐘（新增或改過的老師教材由這一次補上，所以剛存的教材最多 10 分鐘後才找得到相近內容）、管理員新增或修改（標題、類別、標籤）平台教材之後、平台教材 OCR 完成之後、知識庫頁的「建立語意索引」（`rebuild`，`force` 同時重做教材）。和知識庫共用同一個「一次只跑一個」的背景工作，知識庫先、教材後；每份教材一個交易（刪舊段落、寫新段落、更新狀態），每批 32 段，失敗重試 2 次；連續 3 份失敗就停下，錯誤記在 `embedding_jobs`，下次從沒做完的繼續。
@@ -260,7 +260,7 @@ interface EmbeddingStatus {
   running: boolean;
   job: { id; trigger; model; dims; status; total; embedded; error: string | null; created_at; finished_at } | null;  // 最近一次（知識庫）
   materials: {                   // 教材的語意索引
-    total: number;               // 有文字的教材（purpose = material，平台和老師自己的）
+    total: number;               // 有文字或有圖片描述的教材（purpose = material，平台和老師自己的）
     embedded: number;            // 有目前模型索引的
     chunks: number;              // 它們的段落數
     job: { …同上，total／embedded 以教材份數計 } | null;  // 最近一次教材的建立
@@ -609,12 +609,12 @@ type TemplateBrowse = BrowsePage<TemplateCard, { categories: Facet[]; tags: Face
 | `OCR_PROVIDER` | `none`（後端程式沒設時的預設：什麼都不變）、`openai_compatible`（`docker-compose.yml` 也就是正式環境的預設；要關掉就在 Coolify 設 `none` 再重新部署）、`fake`（測試；`AI_PROVIDER=fake` 且沒設這個變數時的預設） |
 | `OCR_BASE_URL`、`OCR_API_KEY` | 沒設時沿用 `EMBEDDING_BASE_URL`、`EMBEDDING_API_KEY` |
 | `OCR_MODEL` | 預設 `chandra-ocr-2` |
-| `OCR_PICTURE_MODEL` | 描述 PDF 圖片的模型，用同一個閘道與金鑰，預設 `gemma-4-31B-it`（`docs/SEARCH.md`「圖片內容」） |
+| `OCR_PICTURE_MODEL` | 描述 PDF、DOCX 和圖片檔裡的圖的模型，用同一個閘道與金鑰，預設 `gemma-4-31B-it`（`docs/SEARCH.md`「圖片內容」） |
 | `OCR_TIMEOUT_SECS` | 每一頁請求的時限，預設 120 |
 | `OCR_MAX_PAGES` | 每個檔案最多辨識幾頁，預設 40；其餘略過並註明 |
 | `OCR_CONCURRENCY` | 全站同時辨識的頁數（全域 semaphore），預設 2；同時處理的檔案數也以此為上限 |
 
-設定有誤只會關掉 OCR 並在啟動日誌警告。Docker 映像安裝 `poppler-utils`（`pdftoppm`、`pdfinfo`）。
+設定有誤只會關掉 OCR 並在啟動日誌警告。Docker 映像安裝 `poppler-utils`（`pdftoppm`、`pdfinfo`）和 `poppler-data`（沒有內嵌中文字型的 PDF 靠它畫出中文）。
 
 ## 什麼時候辨識
 
