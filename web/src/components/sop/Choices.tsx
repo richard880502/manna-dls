@@ -1,11 +1,7 @@
 import { useId } from "react";
 import type { SopOptions } from "../../api/types";
 import { emptyOptions } from "../../lib/sop";
-import {
-  GENERATION_SETTINGS,
-  MATERIAL_TYPES,
-  toggleIn,
-} from "../../lib/worksheet";
+import { GENERATION_SETTINGS, toggleIn } from "../../lib/worksheet";
 import { Chip, ChipRow } from "../worksheet/Chips";
 import type { SopController } from "./useSop";
 
@@ -23,24 +19,6 @@ function useChoices(sop: SopController) {
   // What she chose in this session wins over the server's answer, which only catches up after a save.
   const chosen = sop.content.options ?? emptyOptions();
   return { effective, suggested, setOptions, chosen };
-}
-
-/** 素材類型 (step 1). */
-export function MaterialTypeChoice({ sop }: { sop: SopController }) {
-  const { effective, suggested, setOptions, chosen } = useChoices(sop);
-  const current = chosen.material_types ?? effective?.material_types ?? [];
-  return (
-    <section className="stage-block ws-choice" aria-label="學習單的素材類型">
-      <h3>學習單的素材類型</h3>
-      <ChipRow
-        labels={MATERIAL_TYPES}
-        selected={current}
-        starred={suggested?.material_types ?? []}
-        onToggle={(label) => setOptions({ material_types: toggleIn(current, label, MATERIAL_TYPES) })}
-      />
-      <p className="field-hint">做學習單時會帶過去，不選也可以。</p>
-    </section>
-  );
 }
 
 /** A few of the 產生設定 chips, with a line saying what they do on the sheet. */
@@ -100,7 +78,6 @@ export function WorksheetChoices({ sop }: { sop: SopController }) {
       <p className="quiet-note">
         做學習單時會照這裡的選擇，不會再問一次。學生任務與作答方式在第 5 步逐段選；有 ✦ 的是 Manna 依課例內容先選的。
       </p>
-      <MaterialTypeChoice sop={sop} />
       <GenerationChoice sop={sop} labels={GENERATION_SETTINGS} heading="學習單要有什麼" />
       <div className="ws-choice-row">
         <Chip

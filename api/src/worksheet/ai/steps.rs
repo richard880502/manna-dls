@@ -394,7 +394,6 @@ pub(super) async fn step_tasks(
     };
     let mut vars = run.common_vars();
     vars.extend([
-        ("material_types", labels_or(&s.material_types, "（未指定）")),
         (
             "minutes",
             match s.minutes {

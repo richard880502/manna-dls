@@ -18,7 +18,6 @@ use crate::AppState;
 /// short answers, objectives shown, no warm-up, the standard version.
 pub fn assessment_settings() -> Settings {
     Settings {
-        material_types: Vec::new(),
         student_tasks: ["理解內容", "字彙練習", "文法／句型練習"]
             .map(String::from)
             .to_vec(),

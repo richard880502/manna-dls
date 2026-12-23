@@ -104,8 +104,8 @@ function generatedContent(): WorksheetContent {
     ],
     levels: ["basic", "standard"],
     chosen: {
-      settings: { ...emptySettings(), material_types: ["閱讀文本"], levels: ["basic", "standard"] },
-      auto: ["material_types", "levels"],
+      settings: { ...emptySettings(), student_tasks: ["理解內容"], levels: ["basic", "standard"] },
+      auto: ["student_tasks", "levels"],
       item_budget: 6,
       reasons: [],
     },
@@ -170,7 +170,6 @@ function routes(state: WorksheetState, extra: Record<string, unknown> = {}) {
 }
 
 const FORBIDDEN = ["課綱議題", "SDGs", "SEL", "探究", "高層次思考", "專題任務", "合作活動"];
-const MATERIAL_TYPES = ["閱讀文本", "聽力素材", "影片素材", "圖像素材", "資料／數據"];
 const TASK_GROUPS: Record<string, string[]> = {
   語言與內容學習: ["理解內容", "字彙練習", "文法／句型練習"],
   思考與資訊處理: ["比較／分類", "推論／預測", "評估／提出理由", "蒐集資料", "整理／分析資料"],
@@ -194,7 +193,7 @@ beforeEach(() => {
   autosaveConfig.delayMs = 20;
   worksheetConfig.pollMs = 20;
 });
-describe("options: the four blocks of spec §5", () => {
+describe("options: the three blocks of spec §5", () => {
   it("polishes the content goal in settings and keeps the language goal", async () => {
     const original = "Kindly explain the main idea.";
     const suggestion = "Please explain the main idea.";
@@ -221,7 +220,7 @@ describe("options: the four blocks of spec §5", () => {
     expect(screen.getByDisplayValue(language)).toBeInTheDocument();
   });
 
-  it("shows exactly the four blocks with every label verbatim, the five 學生任務 sub-groups, and none of the forbidden labels", async () => {
+  it("shows exactly the three blocks with every label verbatim, the five 學生任務 sub-groups, and none of the forbidden labels", async () => {
     mockApi(routes(wsState()));
     renderApp("/worksheets/5");
     expect(await screen.findByRole("heading", { name: "做一份學習單", level: 2 })).toBeInTheDocument();
@@ -229,7 +228,6 @@ describe("options: the four blocks of spec §5", () => {
     const names = (scope: { getAllByRole: (role: "checkbox") => HTMLElement[] }) =>
       scope.getAllByRole("checkbox").map((c: HTMLElement) => (c as HTMLInputElement).labels?.[0]?.textContent);
 
-    expect(names(optionBlock("素材類型"))).toEqual(MATERIAL_TYPES);
     expect(names(optionBlock("作答方式"))).toEqual(ANSWER_FORMATS);
     const tasks = optionBlock("學生任務");
     expect(tasks.getAllByRole("group").map((g) => g.getAttribute("aria-label"))).toEqual(Object.keys(TASK_GROUPS));
@@ -240,9 +238,11 @@ describe("options: the four blocks of spec §5", () => {
     // No versions to tick: 差異化學習單 is a button on the finished worksheet (#632).
     expect(names(generation)).toEqual(GENERATION);
 
-    // Four option blocks, no fifth.
+    // Three option blocks and no other between them.
     const headings = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
-    expect(headings.filter((h) => ["素材類型", "學生任務", "作答方式", "產生設定"].includes(h ?? ""))).toHaveLength(4);
+    const first = headings.indexOf("學生任務");
+    expect(headings.slice(first, first + 3)).toEqual(["學生任務", "作答方式", "產生設定"]);
+    expect(headings).not.toContain("素材類型");
     const page = document.body.textContent ?? "";
     for (const label of FORBIDDEN) expect(page).not.toContain(label);
   });
@@ -296,11 +296,11 @@ describe("options: the four blocks of spec §5", () => {
   });
 
   it("stars what Manna suggested and lets the teacher take it all off", async () => {
-    const suggested = { ...emptySettings(), material_types: ["閱讀文本"], generation: ["加入暖身活動"] };
+    const suggested = { ...emptySettings(), student_tasks: ["理解內容"], generation: ["加入暖身活動"] };
     const api = mockApi(routes(wsState({ settings: suggested, suggested })));
     const user = userEvent.setup();
     renderApp("/worksheets/5");
-    const reading = await screen.findByRole("checkbox", { name: /閱讀文本/ });
+    const reading = await screen.findByRole("checkbox", { name: /理解內容/ });
     expect(reading).toBeChecked();
     expect(reading.closest("label")).toHaveClass("is-suggested");
     expect(screen.getByText(/都可以改；全部不選也能產生，Manna 會依教材判斷。/)).toBeInTheDocument();
@@ -381,11 +381,10 @@ describe("entries", () => {
       material: { ...wsState().material, source: { kind: "lesson_sop", lesson_id: 7, material_version_no: 1, note: "課本第三課" } },
       settings: {
         ...emptySettings(),
-        material_types: ["閱讀文本"],
         student_tasks: ["理解內容"],
         language_objective: "I can use because.",
       },
-      suggested: { ...emptySettings(), material_types: ["閱讀文本"], student_tasks: ["理解內容"] },
+      suggested: { ...emptySettings(), student_tasks: ["理解內容"] },
       content: worksheetContent([], {
         objectives: [
           { id: "O1", type: "content", text: "學生能說明原因", student_facing_en: "I can explain why.", origin: "teacher", sop_id: "O1" },
@@ -485,7 +484,7 @@ describe("result editor", () => {
     expect(blockRegion("A").getByText("第 2 級")).toBeInTheDocument();
     expect(blockRegion("A").getByText("級別未知")).toBeInTheDocument();
     const info = await openBarPopover(userEvent.setup(), "關於這份學習單");
-    expect(info.getByText(/這次由 Manna 決定：素材類型：閱讀文本；版本：基礎版、一般版。/)).toBeInTheDocument();
+    expect(info.getByText(/這次由 Manna 決定：學生任務：理解內容；版本：基礎版、一般版。/)).toBeInTheDocument();
   });
 
   it("asks the teacher to confirm a step whose detail the questions lack, until it is edited", async () => {

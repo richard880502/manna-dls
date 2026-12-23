@@ -81,7 +81,6 @@ export const SCAFFOLD_FIELDS: ReadonlyArray<{ key: keyof SopScaffolds; label: st
 export const emptyScaffolds = (): SopScaffolds => ({ verbal: "", instructional: "", procedural: "" });
 
 export const emptyOptions = (): SopOptions => ({
-  material_types: null,
   generation: null,
   levels: null,
   minutes: null,

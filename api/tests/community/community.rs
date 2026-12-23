@@ -907,7 +907,7 @@ async fn explore_search_finds_words_across_fields_and_orders_by_relevance() {
     switch(&app, true).await;
     let a = app.teacher("T-AAA", "general").await;
     let c = app.teacher("T-CCC", "general").await;
-    // Oldest to newest. `title` has the words in its title, `label` in a material kind,
+    // Oldest to newest. `title` has the words in its title, `label` in a student task,
     // `goal` in its objective, `plain` nowhere.
     let title = simple_worksheet(&app, &a, "Climate Change Reading").await;
     let label = simple_worksheet(&app, &a, "Weekend Plans").await;
@@ -919,7 +919,7 @@ async fn explore_search_finds_words_across_fields_and_orders_by_relevance() {
     }
     sqlx::query(
         "UPDATE worksheets SET settings = settings
-             || '{\"material_types\": [\"影片素材\"]}'::jsonb WHERE id = $1",
+             || '{\"student_tasks\": [\"蒐集資料\"]}'::jsonb WHERE id = $1",
     )
     .bind(label)
     .execute(&app.db)
@@ -960,8 +960,8 @@ async fn explore_search_finds_words_across_fields_and_orders_by_relevance() {
         .unwrap()
         .is_empty());
 
-    // Every word must occur, each in any field: a title word and a material kind.
-    let r = explore(&app, &c, "?q=weekend%E3%80%81%E5%BD%B1%E7%89%87").await; // weekend、影片
+    // Every word must occur, each in any field: a title word and a student task.
+    let r = explore(&app, &c, "?q=weekend%E3%80%81%E8%92%90%E9%9B%86").await; // weekend、蒐集
     assert_eq!(ids(&r), vec![label]);
     assert_eq!(r["items"][0]["match"]["fields"], json!(["title", "labels"]));
     assert!(explore(&app, &c, "?q=weekend+climate").await["items"]

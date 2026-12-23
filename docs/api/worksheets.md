@@ -8,13 +8,12 @@
 
 | 區塊 | `WorksheetSettings` 欄位 | 可用的值 |
 |---|---|---|
-| 素材類型 | `material_types` | 閱讀文本、聽力素材、影片素材、圖像素材、資料／數據 |
 | 學生任務 | `student_tasks` | 語言與內容學習：理解內容、字彙練習、文法／句型練習｜思考與資訊處理：比較／分類、推論／預測、評估／提出理由、蒐集資料、整理／分析資料｜互動與合作：討論／分享、小組共同完成｜表達與成果：寫作、製作成果、成果發表｜反思與評量：學習反思、自我評量、同儕互評 |
 | 作答方式 | `answer_formats` | 填空題、選擇題、是非題、配對題、簡答題、表格整理、圖像組織、段落寫作 |
 | 產生設定 | `generation` | 加入暖身活動、顯示學習目標、提供引導問題、顯示作答示例、提供字詞表、提供句型框架 |
 | 產生設定 →「產生基礎版／一般版／進階版」 | `levels` | `basic`（基礎版）、`standard`（一般版）、`advanced`（進階版） |
 
-- 四個區塊都是複選、都可以是空陣列；沒有任何必選規則。五個小標只用來排版，不是欄位。
+- 三個區塊都是複選、都可以是空陣列；沒有任何必選規則。五個小標只用來排版，不是欄位。
 - 陣列裡出現表外的字串（包含「課綱議題」「SDGs」「SEL」「探究」「高層次思考」「專題任務」「合作活動」）→ 400。重複值會被去掉，順序依上表。
 - `minutes`（預計完成時間，分鐘）可為 null；有值時需為 5–240。
 
@@ -28,7 +27,7 @@ type WsBlockKind = "warmup" | "activity" | "exit_ticket";
 type WsScaffoldType = "verbal" | "instructional" | "procedural";   // 語言／教學／程序鷹架（規格 §3）
 
 interface WorksheetSettings {
-  material_types: string[]; student_tasks: string[]; answer_formats: string[]; generation: string[];
+  student_tasks: string[]; answer_formats: string[]; generation: string[];
   levels: WsLevel[]; minutes: number | null;
   pictures?: WsPictureAsk[];   // 「需要配圖」（#655）；沒有指定時 JSON 裡沒有這個欄位（由 Manna 決定）。PUT { settings: { pictures: [] } } 清掉
 }
@@ -160,7 +159,7 @@ interface WsBlock {
 
 interface WsChosen {             // 系統這次實際用的設定（規格 §4.6：要讓教師看到）
   settings: WorksheetSettings;
-  auto: Array<"material_types" | "student_tasks" | "answer_formats" | "generation" | "levels" | "minutes">;  // 哪些是系統決定的
+  auto: Array<"student_tasks" | "answer_formats" | "generation" | "levels" | "minutes">;  // 哪些是系統決定的
   item_budget: number;           // 主要任務的核心題數目標
   reasons: string[];
 }
@@ -259,10 +258,10 @@ interface WsSheet {
 
 ## 兩個入口
 
-- **從課例**（`POST /api/worksheets { lesson_id }`）：伺服器讀最新的 SOP 版本，把教材（`source.kind = "lesson_sop"`，是當時的快照）、目標（`content.objectives`）、任務／暖身／Exit ticket（`brief`）帶進來，並依課例內容給 `suggested`：有教材→「閱讀文本」；SOP 任務的資訊處理功能依規格 §8 對應到學生任務（發現→理解內容、整理→整理／分析資料、分析→推論／預測、比較→比較／分類、創造→寫作）；有暖身→「加入暖身活動」；有目標→「顯示學習目標」；任務裡寫了語言鷹架→「提供句型框架」「提供引導問題」。全部只是建議：`settings` 以它起始，教師可以全部取消。課例不需要先完成任何一步。
+- **從課例**（`POST /api/worksheets { lesson_id }`）：伺服器讀最新的 SOP 版本，把教材（`source.kind = "lesson_sop"`，是當時的快照）、目標（`content.objectives`）、任務／暖身／Exit ticket（`brief`）帶進來，並依課例內容給 `suggested`：SOP 任務的資訊處理功能依規格 §8 對應到學生任務（發現→理解內容、整理→整理／分析資料、分析→推論／預測、比較→比較／分類、創造→寫作）；有暖身→「加入暖身活動」；有目標→「顯示學習目標」；任務裡寫了語言鷹架→「提供句型框架」「提供引導問題」。全部只是建議：`settings` 以它起始，教師可以全部取消。課例不需要先完成任何一步。
 - **沒給標題的貼上教材**（`materials::store::title_from_text`）：用第一個非空白行，先拿掉註腳記號（黏在小寫字尾的 1–3 位數字，例如 theory1、上標數字、[3]）。80 字以內整行當標題；更長時用第一句（80 字以內）；再長才在 60 字內的字界截斷加「…」。以前一律截在 60 字，註腳數字也留著（issue #289）。
-- **直接使用**：貼上教材即可。`suggested` 只由教材判斷（素材類型：一般文字→「閱讀文本」，數字很多→再加「資料／數據」；其餘給常用的起始值）。學習單預設獨立（`lesson = null`），不會建立課例；之後可用 `link` 或 `save-as-lesson`。
-- **四個區塊完全不選也能產生**：每個空的區塊由系統決定（素材類型依教材；學生任務與作答方式由模型依教材設計後回報；產生設定預設「加入暖身活動、顯示學習目標、提供字詞表、提供句型框架」；版本一律是一般版）。實際用的設定寫在 `content.chosen`，`chosen.auto` 列出哪些是系統決定的。
+- **直接使用**：貼上教材即可。`suggested` 給常用的起始值。學習單預設獨立（`lesson = null`），不會建立課例；之後可用 `link` 或 `save-as-lesson`。
+- **三個區塊完全不選也能產生**：每個空的區塊由系統決定（學生任務與作答方式由模型依教材設計後回報；產生設定預設「加入暖身活動、顯示學習目標、提供字詞表、提供句型框架」；版本一律是一般版）。實際用的設定寫在 `content.chosen`，`chosen.auto` 列出哪些是系統決定的。
 
 ## 產生流程
 
@@ -541,7 +540,7 @@ interface WsGloss { word: string; pos: string; meaning_zh: string; definition_en
 
 ## 前端
 
-- `/prep`「我的備課」：一份清單，依 `updated_at` 新到舊，含每一次備課對話（連到 `/prep/:id`）和不屬於任何備課對話的獨立學習單（`prep_session_id` 為空，連到 `/worksheets/:id`，可刪除）；屬於備課對話的學習單不另列。社群打開時，有內容的學習單另有「分享」（備課對話的 `sheets` 有兩張以上時先開選單挑一份；按鈕寫「分享」／「已分享：第 2 則・差異化學習單」／「已分享 2 份」，見 docs/COMMUNITY.md「分享什麼」）。上方篩選晶片「全部／學習單／課堂活動／問 Manna」（單選，記在 `?type=worksheet|activity|ask`；學習單包含 kind 為 worksheet、comprehension、tiered、kit、assessment、revise 的備課對話與獨立學習單；問 Manna 包含最後一輪是 chat 或舊的 ask 的備課對話）。`/worksheets`（清單）轉到 `/prep`；已沒有「直接做一份」的表單，新的學習單一律從首頁的備課開始（`POST /api/worksheets` 仍供課例頁「產生學習單」使用）。`/worksheets/:id`：還沒產生過→設定頁（教材在左、四個區塊在右）；產生過→結果頁（版本分頁、學生版／教師參考版、區塊工具）。`/worksheets/:id/check`：詞彙級別檢查。課例頁的「產生學習單」會建立並開啟一份連結這個課例的學習單。
+- `/prep`「我的備課」：一份清單，依 `updated_at` 新到舊，含每一次備課對話（連到 `/prep/:id`）和不屬於任何備課對話的獨立學習單（`prep_session_id` 為空，連到 `/worksheets/:id`，可刪除）；屬於備課對話的學習單不另列。社群打開時，有內容的學習單另有「分享」（備課對話的 `sheets` 有兩張以上時先開選單挑一份；按鈕寫「分享」／「已分享：第 2 則・差異化學習單」／「已分享 2 份」，見 docs/COMMUNITY.md「分享什麼」）。上方篩選晶片「全部／學習單／課堂活動／問 Manna」（單選，記在 `?type=worksheet|activity|ask`；學習單包含 kind 為 worksheet、comprehension、tiered、kit、assessment、revise 的備課對話與獨立學習單；問 Manna 包含最後一輪是 chat 或舊的 ask 的備課對話）。`/worksheets`（清單）轉到 `/prep`；已沒有「直接做一份」的表單，新的學習單一律從首頁的備課開始（`POST /api/worksheets` 仍供課例頁「產生學習單」使用）。`/worksheets/:id`：還沒產生過→設定頁（教材在左、三個區塊在右）；產生過→結果頁（版本分頁、學生版／教師參考版、區塊工具）。`/worksheets/:id/check`：詞彙級別檢查。課例頁的「產生學習單」會建立並開啟一份連結這個課例的學習單。
 - 教材欄是一個可替換的插槽（`materialPane`）：這一版放唯讀的教材檢視；教材庫分支的 `MaterialViewer`（含註記）之後接在同一個位置。
 
 ---
@@ -649,7 +648,7 @@ interface WsJob { step: "tasks" | "warmup" | "scaffolds" | "exit_ticket" | "temp
 - `template_id`：必須是自己的、`status = "ready"` 的版型，否則 400。學習單記下 `template_id` 與版型目前的版本號。
 - `material_id`：自己教材庫裡、有擷取文字的教材，否則 400。它就是這份學習單的教材，優先於貼上的 `material`（這時貼上的文字不會存進教材庫）。有 `lesson_id` 且課例 SOP 有教材時，仍以課例的教材為準。教材來源記為 `source.kind = "library"` 與它的 `material_id`，並以 `material_links` 連到這份學習單（教材庫顯示的使用次數會加一）。
 
-**設定**：有版型時，`settings`（以及 `suggested`）以版型預填：`student_tasks` 與 `answer_formats` 是各區塊的聯集；`generation` 是版型的 `generation_options`；`shows_objectives` 為 true 時加「顯示學習目標」，false 時拿掉。素材類型、版本與時間沿用原本的建議。教師之後仍可修改。
+**設定**：有版型時，`settings`（以及 `suggested`）以版型預填：`student_tasks` 與 `answer_formats` 是各區塊的聯集；`generation` 是版型的 `generation_options`；`shows_objectives` 為 true 時加「顯示學習目標」，false 時拿掉。版本與時間沿用原本的建議。教師之後仍可修改。
 
 `PUT /api/worksheets/:id` 新增 `template_id?: number | null`：
 

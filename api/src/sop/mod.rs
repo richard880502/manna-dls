@@ -251,7 +251,6 @@ pub struct ExitTicket {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
 #[serde(default)]
 pub struct SopOptions {
-    pub material_types: Option<Vec<String>>,
     pub generation: Option<Vec<String>>,
     pub levels: Option<Vec<crate::worksheet::Level>>,
     pub minutes: Option<i32>,
@@ -543,9 +542,6 @@ pub fn validate(content: &SopContent) -> Result<(), String> {
         v.text("Exit ticket 的參考答案", &i.answer);
     }
     let o = &content.options;
-    if let Some(l) = &o.material_types {
-        v.labels("素材類型", l, &crate::worksheet::MATERIAL_TYPES);
-    }
     if let Some(l) = &o.generation {
         v.labels("產生設定", l, &crate::worksheet::GENERATION_OPTIONS);
     }

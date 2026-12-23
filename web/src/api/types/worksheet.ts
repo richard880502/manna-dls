@@ -38,9 +38,8 @@ export interface WsPictureAsk {
   what: string;
 }
 
-/** 四個區塊的選取（規格 §5 的標籤，逐字）；都可以是空陣列。 */
+/** 三個區塊的選取（規格 §5 的標籤，逐字）；都可以是空陣列。 */
 export interface WorksheetSettings {
-  material_types: string[];
   student_tasks: string[];
   answer_formats: string[];
   generation: string[];
@@ -419,7 +418,7 @@ export interface WsSheetImage {
 
 export type WsPractice = "model" | "guided" | "peer" | "independent";
 
-export type WsAutoField = "material_types" | "student_tasks" | "answer_formats" | "generation" | "levels" | "minutes";
+export type WsAutoField = "student_tasks" | "answer_formats" | "generation" | "levels" | "minutes";
 
 export interface WsChosen {
   settings: WorksheetSettings;

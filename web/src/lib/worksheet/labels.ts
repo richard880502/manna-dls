@@ -12,9 +12,6 @@ import type {
   WsSupportKind,
 } from "../../api/types";
 
-/** §5.1 素材類型 */
-export const MATERIAL_TYPES = ["閱讀文本", "聽力素材", "影片素材", "圖像素材", "資料／數據"] as const;
-
 /** §5.2 學生任務: the five sub-headings only arrange the chips; every label is one flat option. */
 export const STUDENT_TASK_GROUPS: ReadonlyArray<{ title: string; labels: readonly string[] }> = [
   { title: "語言與內容學習", labels: ["理解內容", "字彙練習", "文法／句型練習"] },
@@ -101,7 +98,6 @@ export const SUPPORT_KIND_LABEL: Record<WsSupportKind, string> = {
 };
 
 export const AUTO_FIELD_LABEL: Record<WsAutoField, string> = {
-  material_types: "素材類型",
   student_tasks: "學生任務",
   answer_formats: "作答方式",
   generation: "產生設定",

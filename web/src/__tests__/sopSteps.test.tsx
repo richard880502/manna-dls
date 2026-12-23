@@ -67,7 +67,6 @@ const objectives: SopContent["objectives"] = [
 ];
 
 const settings = (patch: Partial<WorksheetSettings> = {}): WorksheetSettings => ({
-  material_types: ["閱讀文本"],
   student_tasks: [],
   answer_formats: [],
   generation: ["加入暖身活動"],
@@ -731,12 +730,11 @@ describe("step 7: Exit ticket and 產生學習單", () => {
     expect(api.callsTo("POST", "/api/worksheets/12/generate")).toHaveLength(1);
   });
 
-  it("step 1 has the material types, step 3 顯示學習目標, step 5 the scaffolds' options, step 6 暖身: all saved in the SOP", async () => {
+  it("step 3 has 顯示學習目標, step 5 the scaffolds' options, step 6 暖身: all saved in the SOP", async () => {
     signIn();
     const api = mockApi(routes(sopState()));
     const user = userEvent.setup();
     await open();
-    await user.click(screen.getByRole("checkbox", { name: /資料／數據/ }));
     await goToStep(user, /內容目標與語言目標/);
     await user.click(screen.getByRole("checkbox", { name: /顯示學習目標/ }));
     await goToStep(user, /逐段問題或任務/);
@@ -747,7 +745,6 @@ describe("step 7: Exit ticket and 產生學習單", () => {
     await user.click(screen.getByRole("checkbox", { name: /加入暖身活動/ }));
     await settleAutosave();
     const o = lastSaved(api).options;
-    expect(o?.material_types).toEqual(["閱讀文本", "資料／數據"]);
     expect(o?.generation).toEqual(["顯示學習目標", "提供句型框架"]);
   });
 });

@@ -7,9 +7,6 @@ use std::collections::BTreeMap;
 // ---------------------------------------------------------------- fixed labels (spec §5)
 // These are display labels fixed by the spec: never rename, merge or split them.
 
-pub const MATERIAL_TYPES: [&str; 5] =
-    ["閱讀文本", "聽力素材", "影片素材", "圖像素材", "資料／數據"];
-
 /// 學生任務, grouped only for display (spec §5.2, §6).
 pub const STUDENT_TASK_GROUPS: [(&str, &[&str]); 5] = [
     (
@@ -403,7 +400,6 @@ pub fn normalise_pictures(asks: &[PictureAsk]) -> Result<Vec<PictureAsk>, String
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
 #[serde(default)]
 pub struct Settings {
-    pub material_types: Vec<String>,
     pub student_tasks: Vec<String>,
     pub answer_formats: Vec<String>,
     pub generation: Vec<String>,
@@ -436,7 +432,6 @@ pub struct Settings {
 #[derive(Debug, Clone, Deserialize, PartialEq, Default)]
 #[serde(default)]
 pub struct SettingsPatch {
-    pub material_types: Option<Vec<String>>,
     pub student_tasks: Option<Vec<String>>,
     pub answer_formats: Option<Vec<String>>,
     pub generation: Option<Vec<String>>,
@@ -466,7 +461,6 @@ impl SettingsPatch {
                 *old = v.clone();
             }
         };
-        take(&self.material_types, &mut s.material_types);
         take(&self.student_tasks, &mut s.student_tasks);
         take(&self.answer_formats, &mut s.answer_formats);
         take(&self.generation, &mut s.generation);
@@ -560,7 +554,6 @@ impl Settings {
         let language_objective =
             crate::objectives::normalised_field("語言目標", self.language_objective.as_deref())?;
         Ok(Settings {
-            material_types: normalise_labels("素材類型", &self.material_types, &MATERIAL_TYPES)?,
             student_tasks: normalise_labels("學生任務", &self.student_tasks, &student_tasks())?,
             answer_formats: normalise_labels("作答方式", &self.answer_formats, &ANSWER_FORMATS)?,
             generation: normalise_labels("產生設定", &self.generation, &GENERATION_OPTIONS)?,

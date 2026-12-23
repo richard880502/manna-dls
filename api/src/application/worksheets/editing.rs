@@ -413,7 +413,7 @@ async fn set_material_snapshot(
     material: &Material,
     seq: i32,
 ) -> AppResult<()> {
-    let suggested = suggest_direct(material).with_focus_of(&ws.settings);
+    let suggested = suggest_direct().with_focus_of(&ws.settings);
     // Selections the teacher never touched follow the new suggestion; her own stay.
     let settings = if ws.settings == ws.suggested {
         suggested.clone()

@@ -305,7 +305,6 @@ pub async fn run_tasks(
     let notes = notes_for_ai(state, input).await?;
     let mut vars = common_vars(input, &codes, notes.clone());
     vars.extend([
-        ("material_types", "（未指定）".to_string()),
         ("minutes", "未指定（依教材份量判斷）".to_string()),
         ("item_budget", budget.to_string()),
         (

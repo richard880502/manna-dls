@@ -245,7 +245,7 @@ fn settings_follow_the_template() {
     t.generation_options = labels(&["提供句型框架", "顯示學習目標"]);
     t.shows_objectives = false;
     let base = Settings {
-        material_types: labels(&["閱讀文本"]),
+        minutes: Some(40),
         generation: labels(&["加入暖身活動"]),
         levels: vec![super::super::Level::Standard],
         ..Settings::default()
@@ -254,7 +254,7 @@ fn settings_follow_the_template() {
     assert_eq!(s.student_tasks, labels(&["理解內容", "寫作"]));
     assert_eq!(s.answer_formats, labels(&["選擇題", "簡答題"]));
     assert_eq!(s.generation, labels(&["提供句型框架"]));
-    assert_eq!(s.material_types, base.material_types);
+    assert_eq!(s.minutes, base.minutes);
     t.shows_objectives = true;
     assert!(prefill_settings(&base, &t).wants(GEN_OBJECTIVES));
 }
