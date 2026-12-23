@@ -6,7 +6,7 @@
 //! Facets are counted over the rows that match the area and the search only (not the other
 //! filters), so each chip shows how many rows choosing it would give.
 //!
-//! A material search of the platform library (`reference` and the admin list) is also
+//! A material search (`reference`, `mine` and the admin list) is also
 //! semantic when embeddings are on (docs/SEARCH.md「語意搜尋」): materials whose text is near
 //! the query join the keyword matches, and the relevance order fuses both rankings.
 
@@ -785,9 +785,8 @@ impl MaterialQuery {
         })
     }
 
-    /// `WHERE` for the area and the search (what the facets count over). `similar` are the
-    /// materials that join the keyword matches by similarity.
-    fn push_base(&self, qb: &mut QueryBuilder<'_, Postgres>, similar: &[i64]) {
+    /// `WHERE` for the area alone.
+    fn push_area(&self, qb: &mut QueryBuilder<'_, Postgres>) {
         qb.push(" WHERE m.purpose = 'material' AND ");
         match self.area {
             MaterialArea::Reference | MaterialArea::Admin => {
@@ -798,6 +797,12 @@ impl MaterialQuery {
                 qb.push_bind(teacher_id);
             }
         }
+    }
+
+    /// `WHERE` for the area and the search (what the facets count over). `similar` are the
+    /// materials that join the keyword matches by similarity.
+    fn push_base(&self, qb: &mut QueryBuilder<'_, Postgres>, similar: &[i64]) {
+        self.push_area(qb);
         if similar.is_empty() {
             self.q.push_filter(qb, &MATERIAL_FIELDS);
         } else {
@@ -833,7 +838,7 @@ impl MaterialQuery {
     }
 }
 
-/// The semantic side of a platform material search.
+/// The semantic side of a material search.
 struct Semantic {
     /// The nearest materials, best first (all of them take part in the vector ranking).
     hits: Vec<Similar>,
@@ -842,22 +847,25 @@ struct Semantic {
 }
 
 impl MaterialQuery {
-    /// The nearest materials to the search text, when this search is semantic: platform
-    /// materials, a search with terms, embeddings on and usable. Any failure means `None`
-    /// (keyword search only), never an error.
+    /// The nearest materials to the search text in the area searched, when the search has terms
+    /// and embeddings are on and usable. Any failure means `None` (keyword search only), never an
+    /// error.
     async fn semantic(&self, db: &PgPool, embedder: &Embedder) -> Option<Semantic> {
-        if self.q.is_empty() || !matches!(self.area, MaterialArea::Reference | MaterialArea::Admin)
-        {
+        if self.q.is_empty() {
             return None;
         }
-        let hits = material_embeddings::similar(db, embedder, &self.q_text).await?;
+        let owner = match self.area {
+            MaterialArea::Mine(id) => Some(id),
+            MaterialArea::Reference | MaterialArea::Admin => None,
+        };
+        let hits = material_embeddings::similar(db, embedder, &self.q_text, owner).await?;
         // How many materials the keywords find, and which of the candidates are among them.
         let mut qb = QueryBuilder::new("SELECT m.id FROM materials m WHERE m.id = ANY(");
         qb.push_bind(hits.iter().map(|h| h.id).collect::<Vec<i64>>());
         qb.push(")");
         self.q.push_filter(&mut qb, &MATERIAL_FIELDS);
         let mut count = QueryBuilder::new("SELECT COUNT(*) FROM materials m");
-        count.push(" WHERE m.purpose = 'material' AND m.scope = 'platform'");
+        self.push_area(&mut count);
         self.q.push_filter(&mut count, &MATERIAL_FIELDS);
         let found = tokio::try_join!(
             qb.build_query_scalar::<i64>().fetch_all(db),

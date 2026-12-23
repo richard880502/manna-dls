@@ -55,10 +55,10 @@ export interface EmbeddingStatus {
   /** 舊模型或其他維度的向量：檢索不使用，重建後取代 */
   other_model: number;
   running: boolean;
-  /** 平台教材的語意索引（只有平台教材會被索引，老師自己的教材不會） */
+  /** 教材（平台教材和老師自己的教材）的語意索引 */
   materials: {
-    platform_materials: number;
-    /** 有目前模型索引的平台教材 */
+    total: number;
+    /** 有目前模型索引的教材（平台教材和老師自己的教材） */
     embedded: number;
     chunks: number;
     job: EmbeddingJob | null;

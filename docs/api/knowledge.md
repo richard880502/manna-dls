@@ -233,12 +233,12 @@ python kb/build_import_csv.py                   # → import/curriculum_import.c
 - **可續做**：每批 32 條，每批存一次；失敗的批次重試 2 次，仍失敗就停下並記在 `embedding_jobs.error`，已存的保留，下次從缺少的繼續。
 - 同時只有一個建立在跑；跑的期間又有匯入，結束時會再掃一次。停用（舊版本）條目的向量會被刪除。
 
-## 平台教材的語意索引
+## 教材的語意索引
 
-平台教材（`scope = platform`、`purpose = material`、有文字）另外建立索引，供教材搜尋找出內容相近的教材（`docs/SEARCH.md`「語意搜尋」）。**老師自己的教材不建索引**，也不會送到嵌入服務。
+教材（`purpose = material`、有文字，包含平台教材和老師自己的教材）另外建立索引，供教材搜尋找出內容相近的教材（`docs/SEARCH.md`「語意搜尋」）。老師自己的教材只有本人搜尋得到；文字會送到嵌入服務，「隱私說明」頁有寫。
 
 - `material_chunks`：每份教材切成約 600 字的段落（`start_char`、`char_len` 是字元位置），每段一個向量；`material_embedding_state`：每份教材的 `model`、`dims`、`content_hash`（版本標記、標題、類別、全文的 SHA-256）、`chunk_count`。刪除教材時一併刪除。沒有向量索引，精確掃描（約一千五百列）。
-- 觸發：啟動時、管理員新增或修改（標題、類別、標籤）平台教材之後、平台教材 OCR 完成之後、知識庫頁的「建立語意索引」（`rebuild`，`force` 同時重做教材）。和知識庫共用同一個「一次只跑一個」的背景工作，知識庫先、教材後；每份教材一個交易（刪舊段落、寫新段落、更新狀態），每批 32 段，失敗重試 2 次；連續 3 份失敗就停下，錯誤記在 `embedding_jobs`，下次從沒做完的繼續。
+- 觸發：啟動時、之後每 10 分鐘（新增或改過的老師教材由這一次補上，所以剛存的教材最多 10 分鐘後才找得到相近內容）、管理員新增或修改（標題、類別、標籤）平台教材之後、平台教材 OCR 完成之後、知識庫頁的「建立語意索引」（`rebuild`，`force` 同時重做教材）。和知識庫共用同一個「一次只跑一個」的背景工作，知識庫先、教材後；每份教材一個交易（刪舊段落、寫新段落、更新狀態），每批 32 段，失敗重試 2 次；連續 3 份失敗就停下，錯誤記在 `embedding_jobs`，下次從沒做完的繼續。
 
 ## 端點
 
@@ -259,8 +259,8 @@ interface EmbeddingStatus {
   other_model: number;           // 舊模型或其他維度的向量（檢索不用）
   running: boolean;
   job: { id; trigger; model; dims; status; total; embedded; error: string | null; created_at; finished_at } | null;  // 最近一次（知識庫）
-  materials: {                   // 平台教材的語意索引
-    platform_materials: number;  // 有文字的平台教材（purpose = material）
+  materials: {                   // 教材的語意索引
+    total: number;               // 有文字的教材（purpose = material，平台和老師自己的）
     embedded: number;            // 有目前模型索引的
     chunks: number;              // 它們的段落數
     job: { …同上，total／embedded 以教材份數計 } | null;  // 最近一次教材的建立

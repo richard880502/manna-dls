@@ -78,9 +78,10 @@ async fn run() -> anyhow::Result<()> {
         tracing::warn!("memory index is configured but needs an OpenAI-compatible text model and embeddings; pending jobs will resume when providers are available");
     }
     manna_api::memory::graph::spawn_worker(state.clone());
-    // Index whatever is not embedded yet (first deploy, model change, interrupted run). In the
-    // background: a slow or failing embedding provider must not delay startup.
-    kb_embeddings::spawn_sync(&state, "startup", None, false);
+    // Index whatever is not embedded yet (first deploy, model change, interrupted run), and then
+    // every few minutes what was added or changed since. In the background: a slow or failing
+    // embedding provider must not delay startup.
+    kb_embeddings::spawn_schedule(state.clone());
     // OCR runs the last process left open are taken over before requests are served (a read
     // could otherwise report an old one as stale first); their jobs run in the background.
     match materials::ocr::recover(&state).await {
