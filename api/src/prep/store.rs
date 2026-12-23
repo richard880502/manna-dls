@@ -336,6 +336,16 @@ pub async fn finish(
     turn_id: i64,
     outcome: Result<(Option<Value>, Option<i64>), String>,
 ) -> sqlx::Result<Option<i64>> {
+    finish_at(db, turn_id, outcome, None).await
+}
+
+/// [`finish`], at the time the work really ended when that is known.
+async fn finish_at(
+    db: &PgPool,
+    turn_id: i64,
+    outcome: Result<(Option<Value>, Option<i64>), String>,
+    ended: Option<DateTime<Utc>>,
+) -> sqlx::Result<Option<i64>> {
     let (status, error, result, interaction_id) = match outcome {
         Ok((result, interaction_id)) => (STATUS_DONE, None, result, interaction_id),
         Err(message) => (STATUS_FAILED, Some(message), None, None),
@@ -343,7 +353,8 @@ pub async fn finish(
     let mut tx = db.begin().await?;
     let closed: Option<(i64, String)> = sqlx::query_as(
         "UPDATE prep_turns
-            SET status = $2, error = $3, result = $4, interaction_id = $5, finished_at = now()
+            SET status = $2, error = $3, result = $4, interaction_id = $5,
+                finished_at = COALESCE($6, now())
           WHERE id = $1 AND status = 'running'
         RETURNING session_id, kind",
     )
@@ -352,6 +363,7 @@ pub async fn finish(
     .bind(error)
     .bind(result)
     .bind(interaction_id)
+    .bind(ended)
     .fetch_optional(&mut *tx)
     .await?;
     let check = after_close(&mut tx, turn_id, closed, status).await?;
@@ -572,10 +584,10 @@ pub fn stale_after(state: &AppState) -> f64 {
     (state.ai.longest_timeout_secs() * 8 + 60) as f64
 }
 
-/// Brings the turns of a session up to date: a turn that outlived a restart fails, a turn that
-/// only makes a worksheet is done once its worksheet's generation started and finished (even
-/// when a block failed: the block's `message` says so), and a kit is closed once both its parts
-/// are over ([`close_kit`]).
+/// Brings the turns of a session up to date: a turn that only makes a worksheet is done once its
+/// worksheet's generation started and finished (even when a block failed: the block's `message`
+/// says so), a kit is closed once both its parts are over ([`close_kit`]), and a turn left open
+/// by a restart fails, unless its work had already finished.
 pub async fn refresh(state: &AppState, session_id: i64) -> AppResult<()> {
     let db = &state.db;
     // An extraction that died with the server is reported as failed (its turn then fails too).
@@ -587,6 +599,44 @@ pub async fn refresh(state: &AppState, session_id: i64) -> AppResult<()> {
     if let Some(teacher_id) = teacher_id {
         tpl_extract::expire_stale(state, teacher_id).await?;
     }
+    let open: Vec<(i64, i64)> = sqlx::query_as(&format!(
+        "SELECT id, worksheet_id FROM prep_turns
+          WHERE session_id = $1 AND status = '{STATUS_RUNNING}'
+            AND kind = ANY($2) AND worksheet_id IS NOT NULL
+            -- A run too old that made nothing died with its server: the stale rule below fails it.
+            AND (created_at >= now() - make_interval(secs => $3)
+                 OR (SELECT w.generated FROM worksheets w
+                      WHERE w.id = prep_turns.worksheet_id))"
+    ))
+    .bind(session_id)
+    .bind(TurnKind::names_where(TurnKind::is_worksheet_only))
+    .bind(stale_after(state))
+    .fetch_all(db)
+    .await?;
+    for (turn_id, worksheet_id) in open {
+        let (jobs, running) = ws_ai::jobs(state, worksheet_id).await?;
+        // No job yet: the worksheet was made but its generation is still being started (a
+        // start that fails closes the turn itself).
+        if !jobs.is_empty() && !running {
+            let ended = jobs.iter().filter_map(|j| j.finished_at).max();
+            if let Some(check) = finish_at(db, turn_id, Ok((None, None)), ended).await? {
+                start_selfcheck(state, turn_id, check);
+            }
+        }
+    }
+    let kits: Vec<i64> = sqlx::query_scalar(&format!(
+        "SELECT id FROM prep_turns
+          WHERE session_id = $1 AND status = '{STATUS_RUNNING}' AND kind = $2
+            AND worksheet_id IS NOT NULL"
+    ))
+    .bind(session_id)
+    .bind(KIND_KIT)
+    .fetch_all(db)
+    .await?;
+    for turn_id in kits {
+        close_kit(state, turn_id).await?;
+    }
+    // What is finished was closed above, however late it is read; only what is left can be stale.
     // A turn that waited for its template's sample to be read by OCR counts from when the
     // extraction proper started (the waiting template keeps `extract_started_at` current).
     sqlx::query(&format!(
@@ -612,37 +662,6 @@ pub async fn refresh(state: &AppState, session_id: i64) -> AppResult<()> {
     .bind(state.config.ai_queue_enabled)
     .execute(db)
     .await?;
-    let open: Vec<(i64, i64)> = sqlx::query_as(&format!(
-        "SELECT id, worksheet_id FROM prep_turns
-          WHERE session_id = $1 AND status = '{STATUS_RUNNING}'
-            AND kind = ANY($2) AND worksheet_id IS NOT NULL"
-    ))
-    .bind(session_id)
-    .bind(TurnKind::names_where(TurnKind::is_worksheet_only))
-    .fetch_all(db)
-    .await?;
-    for (turn_id, worksheet_id) in open {
-        let (jobs, running) = ws_ai::jobs(state, worksheet_id).await?;
-        // No job yet: the worksheet was made but its generation is still being started (a
-        // start that fails closes the turn itself).
-        if !jobs.is_empty() && !running {
-            if let Some(check) = finish(db, turn_id, Ok((None, None))).await? {
-                start_selfcheck(state, turn_id, check);
-            }
-        }
-    }
-    let kits: Vec<i64> = sqlx::query_scalar(&format!(
-        "SELECT id FROM prep_turns
-          WHERE session_id = $1 AND status = '{STATUS_RUNNING}' AND kind = $2
-            AND worksheet_id IS NOT NULL"
-    ))
-    .bind(session_id)
-    .bind(KIND_KIT)
-    .fetch_all(db)
-    .await?;
-    for turn_id in kits {
-        close_kit(state, turn_id).await?;
-    }
     Ok(())
 }
 
@@ -1639,6 +1658,21 @@ fn counts(
         Some(used),
         (!no_selection && chosen > 0).then_some(chosen as i32),
     )
+}
+
+/// The generation of this worksheet is over, so the turns that waited for it are closed
+/// now, not when the conversation is next opened.
+pub async fn refresh_waiting_on(state: &AppState, worksheet_id: i64) -> AppResult<()> {
+    let session_ids: Vec<i64> = sqlx::query_scalar(
+        "SELECT DISTINCT session_id FROM prep_turns WHERE worksheet_id = $1 AND status = 'running'",
+    )
+    .bind(worksheet_id)
+    .fetch_all(&state.db)
+    .await?;
+    for session_id in session_ids {
+        refresh(state, session_id).await?;
+    }
+    Ok(())
 }
 
 /// A prep turn that was waiting for this worksheet's generation ends with it.

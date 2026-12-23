@@ -1052,6 +1052,69 @@ async fn a_turn_that_outlived_a_restart_fails_on_the_next_read() {
     assert!(turn["error"].as_str().unwrap().contains("中斷"));
 }
 
+#[tokio::test]
+async fn a_worksheet_turn_opened_late_ends_as_its_run_did() {
+    let app = test_app!();
+    let t = app.teacher("T-PREP-LATE", "general").await;
+    for (made, status) in [(true, "done"), (false, "failed")] {
+        let session = pasted(&app, &t, "worksheet", "").await;
+        let id = sid(&session);
+        let worksheet_id = session["turns"][0]["worksheet"]["id"].as_i64().unwrap();
+        app.wait_worksheet_jobs(&t, worksheet_id).await;
+        // Nobody opened the conversation for a day after the run.
+        sqlx::query(
+            "UPDATE prep_turns
+             SET created_at = created_at - interval '1 day'
+             WHERE session_id = $1",
+        )
+        .bind(id)
+        .execute(&app.db)
+        .await
+        .unwrap();
+        sqlx::query(
+            "UPDATE worksheet_jobs
+             SET created_at = created_at - interval '1 day',
+                 finished_at = finished_at - interval '1 day'
+             WHERE worksheet_id = $1",
+        )
+        .bind(worksheet_id)
+        .execute(&app.db)
+        .await
+        .unwrap();
+        if !made {
+            // The server died during the run.
+            sqlx::query("UPDATE worksheets SET generated = false WHERE id = $1")
+                .bind(worksheet_id)
+                .execute(&app.db)
+                .await
+                .unwrap();
+            sqlx::query(
+                "UPDATE worksheet_jobs
+                 SET status = 'running', outcome = NULL, finished_at = NULL
+                 WHERE worksheet_id = $1",
+            )
+            .bind(worksheet_id)
+            .execute(&app.db)
+            .await
+            .unwrap();
+        }
+        let (_, v) = app.get(&format!("/api/prep-sessions/{id}"), Some(&t)).await;
+        assert_eq!(last(&v)["status"], status, "{v}");
+        if made {
+            // The late open keeps the run's finish time rather than using now.
+            let finished_at_old: bool = sqlx::query_scalar(
+                "SELECT finished_at < now() - interval '23 hours'
+                 FROM prep_turns WHERE session_id = $1",
+            )
+            .bind(id)
+            .fetch_one(&app.db)
+            .await
+            .unwrap();
+            assert!(finished_at_old);
+        }
+    }
+}
+
 // ---------------------------------------------------------------- ownership, PATCH, list, delete
 
 #[tokio::test]
