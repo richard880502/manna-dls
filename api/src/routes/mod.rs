@@ -34,6 +34,7 @@ pub mod sop;
 pub mod templates;
 pub mod units;
 pub mod upload;
+pub mod word_suggestions;
 pub mod worksheet_adapt;
 pub mod worksheet_history;
 pub mod worksheet_resources;
@@ -628,6 +629,8 @@ pub fn api_router() -> Router<AppState> {
         )
         .route("/ai/{interaction_id}/decision", post(feedback::decision))
         .route("/ai-jobs/{id}", delete(ai_queue::cancel))
+        // 單字學習單（#642）：從課文挑值得教的字
+        .route("/word-suggestions", post(word_suggestions::suggest))
         // 內容目標與語言目標的草擬（SIOP G2、G3）
         .route("/objective-drafts", post(objectives::draft))
         .route(

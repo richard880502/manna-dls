@@ -9,7 +9,7 @@ pub(crate) use document::pick_meaning;
 pub use document::{
     columns_from_prompt, parse_word_list, uses_choices, BankWord, Block, Chosen, ClassDesign,
     Content, Gloss, Item, ItemTable, Objective, Practice, Scaffold, SuppliedMaterial, Vocab,
-    VocabLang, WordBank, GLOSS_DEFINITION_CHARS, GLOSS_MEANING_CHARS, GLOSS_POS_CHARS,
+    VocabLang, WordBank, WordStep, GLOSS_DEFINITION_CHARS, GLOSS_MEANING_CHARS, GLOSS_POS_CHARS,
     GLOSS_WORD_CHARS, MAX_BANK_WORDS, MAX_GLOSSES, MAX_SCAFFOLD_HEADING_CHARS, MAX_TABLE_COLUMNS,
     MAX_TABLE_ROWS, TABLE_ROWS,
 };
@@ -30,7 +30,11 @@ pub use labels_settings::{
     KIND_WORD_LIST, MAX_BLOCKS, MAX_ITEMS, MAX_LIST, MAX_REMOVED_SCAFFOLDS, MAX_TITLE_CHARS,
     MINUTES_RANGE, PROCEDURAL_KINDS, STUDENT_TASK_GROUPS, VERBAL_KINDS,
 };
+pub use labels_settings::{
+    normalise_extras, normalise_words, WordExtra, MAX_SHEET_WORDS, MSG_NEED_WORDS,
+    SHEET_PHRASE_WORDS, SHEET_WORD_CHARS,
+};
 pub use rules::{
     auto_filename, auto_title, exit_count, item_budget, resolve, safe_filename, suggest_direct,
-    vocab_count,
+    vocab_count, vocabulary_filename, vocabulary_title,
 };

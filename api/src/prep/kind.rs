@@ -22,10 +22,12 @@ pub enum TurnKind {
     Kit,
     /// The tool-based chat (docs/PREP_CHAT.md): questions and edits in one box.
     Chat,
+    /// 單字學習單 (#642): a worksheet that teaches the words of the session's options.
+    Vocabulary,
 }
 
 impl TurnKind {
-    pub const ALL: [TurnKind; 10] = [
+    pub const ALL: [TurnKind; 11] = [
         TurnKind::Worksheet,
         TurnKind::Assessment,
         TurnKind::Activity,
@@ -36,6 +38,7 @@ impl TurnKind {
         TurnKind::Tiered,
         TurnKind::Kit,
         TurnKind::Chat,
+        TurnKind::Vocabulary,
     ];
 
     /// The name stored in `prep_turns.kind` and sent in the API.
@@ -51,6 +54,7 @@ impl TurnKind {
             TurnKind::Tiered => "tiered",
             TurnKind::Kit => "kit",
             TurnKind::Chat => "chat",
+            TurnKind::Vocabulary => "vocabulary",
         }
     }
 
@@ -82,6 +86,7 @@ impl TurnKind {
             TurnKind::Tiered => "差異化學習單",
             TurnKind::Kit => "教學套件",
             TurnKind::Chat => "和 Manna 對話",
+            TurnKind::Vocabulary => "單字學習單",
         }
     }
 
@@ -94,6 +99,7 @@ impl TurnKind {
                 | TurnKind::Comprehension
                 | TurnKind::Tiered
                 | TurnKind::Kit
+                | TurnKind::Vocabulary
         )
     }
 
@@ -102,7 +108,11 @@ impl TurnKind {
     pub const fn is_worksheet_only(self) -> bool {
         matches!(
             self,
-            TurnKind::Worksheet | TurnKind::Assessment | TurnKind::Comprehension | TurnKind::Tiered
+            TurnKind::Worksheet
+                | TurnKind::Assessment
+                | TurnKind::Comprehension
+                | TurnKind::Tiered
+                | TurnKind::Vocabulary
         )
     }
 
@@ -112,6 +122,7 @@ impl TurnKind {
         match self {
             TurnKind::Comprehension => Some(Output::Comprehension),
             TurnKind::Tiered | TurnKind::Kit => Some(Output::Tiered),
+            TurnKind::Vocabulary => Some(Output::Vocabulary),
             TurnKind::Worksheet
             | TurnKind::Assessment
             | TurnKind::Activity
@@ -153,7 +164,7 @@ pub const AUTO_TITLE_CHARS: usize = 40;
 /// Labels the pages send as a request when the teacher typed nothing: the server's chip labels
 /// and the home page's chips and tool names. Such a request is no 「教師的要求」. 差異化學習單 was
 /// called 分層練習 before: a page loaded before the rename still sends the old name.
-const BARE_LABELS: [&str; 15] = [
+const BARE_LABELS: [&str; 16] = [
     "做學習單",
     "設計評量",
     "規劃教學活動",
@@ -168,6 +179,7 @@ const BARE_LABELS: [&str; 15] = [
     "學習單",
     "完整學習單",
     "照我的學習單做",
+    "單字學習單",
     ACTIVITY_FROM_WORKSHEET,
 ];
 

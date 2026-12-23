@@ -350,6 +350,84 @@ impl ScaffoldType {
 
 // ---------------------------------------------------------------- settings
 
+/// Most words of one 單字學習單 (#642).
+pub const MAX_SHEET_WORDS: usize = 12;
+/// Longest word or phrase of a 單字學習單, and most words in a phrase.
+pub const SHEET_WORD_CHARS: usize = 40;
+pub const SHEET_PHRASE_WORDS: usize = 4;
+/// What generating a 單字學習單 without words answers.
+pub const MSG_NEED_WORDS: &str = "請先填這次要教的字。";
+
+/// 「加選活動」 of a 單字學習單, in the order they are stored and printed.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum WordExtra {
+    /// 同反義
+    Synonyms,
+    /// 分類
+    Sorting,
+    /// 概念圖
+    ConceptMap,
+}
+
+impl WordExtra {
+    pub const ALL: [WordExtra; 3] = [Self::Synonyms, Self::Sorting, Self::ConceptMap];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Synonyms => "同反義",
+            Self::Sorting => "分類",
+            Self::ConceptMap => "概念圖",
+        }
+    }
+}
+
+/// The extras without duplicates, in their fixed order.
+pub fn normalise_extras(extras: &[WordExtra]) -> Vec<WordExtra> {
+    WordExtra::ALL
+        .into_iter()
+        .filter(|e| extras.contains(e))
+        .collect()
+}
+
+/// Whether `word` is an English word or short phrase: letters with spaces, hyphens and
+/// apostrophes between them.
+fn sheet_word(word: &str) -> bool {
+    word.chars().count() <= SHEET_WORD_CHARS
+        && word.split(' ').count() <= SHEET_PHRASE_WORDS
+        && word
+            .chars()
+            .all(|c| c.is_ascii_alphabetic() || matches!(c, ' ' | '-' | '\''))
+        && word
+            .split(' ')
+            .all(|w| w.chars().any(|c| c.is_ascii_alphabetic()))
+}
+
+/// The words of a 單字學習單 as stored: trimmed, curly apostrophes straightened, duplicates
+/// (in any case) dropped with the first spelling kept, at most [`MAX_SHEET_WORDS`].
+pub fn normalise_words(words: &[String]) -> Result<Vec<String>, String> {
+    let mut out: Vec<String> = Vec::new();
+    for raw in words {
+        let word = crate::text::collapse_ws(&raw.replace('’', "'"));
+        if word.is_empty() || out.iter().any(|w| w.eq_ignore_ascii_case(&word)) {
+            continue;
+        }
+        if !sheet_word(&word) {
+            return Err(format!(
+                "「{}」不是英文單字或片語。",
+                crate::text::clip_chars(&word, SHEET_WORD_CHARS)
+            ));
+        }
+        out.push(word);
+        if out.len() > MAX_SHEET_WORDS {
+            return Err(format!(
+                "一份單字學習單最多 {MAX_SHEET_WORDS} 個字，請分成兩份。"
+            ));
+        }
+    }
+    Ok(out)
+}
+
 /// Longest description of a picture the teacher asks for.
 pub const PICTURE_WHAT_CHARS: usize = 120;
 
@@ -425,6 +503,12 @@ pub struct Settings {
     /// The places the teacher asked for a picture in; none: Manna decides.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub pictures: Vec<PictureAsk>,
+    /// 單字學習單: what is taught, in the teacher's order.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub words: Vec<String>,
+    /// 單字學習單: 加選活動.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub word_extras: Vec<WordExtra>,
 }
 
 /// A partial `Settings` (`POST /api/worksheets { settings }`, `PUT …/:id { settings }`): the
@@ -450,6 +534,8 @@ pub struct SettingsPatch {
     pub language_objective: Option<Option<String>>,
     pub skip_exit_ticket: Option<bool>,
     pub pictures: Option<Vec<PictureAsk>>,
+    pub words: Option<Vec<String>>,
+    pub word_extras: Option<Vec<WordExtra>>,
 }
 
 impl SettingsPatch {
@@ -493,6 +579,12 @@ impl SettingsPatch {
         }
         if let Some(v) = &self.pictures {
             s.pictures = v.clone();
+        }
+        if let Some(v) = &self.words {
+            s.words = v.clone();
+        }
+        if let Some(v) = &self.word_extras {
+            s.word_extras = v.clone();
         }
         s
     }
@@ -567,6 +659,8 @@ impl Settings {
             language_objective,
             skip_exit_ticket: self.skip_exit_ticket,
             pictures: normalise_pictures(&self.pictures)?,
+            words: normalise_words(&self.words)?,
+            word_extras: normalise_extras(&self.word_extras),
         })
     }
 
@@ -580,6 +674,8 @@ impl Settings {
         self.content_objective = other.content_objective.clone();
         self.language_objective = other.language_objective.clone();
         self.pictures = other.pictures.clone();
+        self.words = other.words.clone();
+        self.word_extras = other.word_extras.clone();
         self
     }
 

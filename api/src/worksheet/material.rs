@@ -11,8 +11,12 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::error::{AppError, AppResult};
 use crate::lesson_text::{assign_paragraph_ids, split_paragraphs, Paragraph};
-use crate::materials::store::MSG_BAD_SELECTION;
+use crate::materials::store::{self as material_store, MaterialText, MSG_BAD_SELECTION};
+use crate::materials::PastedMaterial;
+use crate::text::clip_chars;
+use crate::worksheet::MAX_TITLE_CHARS;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
 #[serde(default)]
@@ -310,6 +314,43 @@ impl Material {
             self.word_count()
         )
     }
+}
+
+// ---------------------------------------------------------------- the material of a request
+
+/// The material a request about a text names, before there is a worksheet (`POST
+/// /api/objective-drafts`, `POST /api/word-suggestions`): a library material (`material_id`,
+/// which wins, with `paragraph_ids` for a part of it) or pasted text, which is not stored.
+/// `missing` is what a request with neither is answered.
+pub async fn requested(
+    db: &sqlx::PgPool,
+    teacher_id: i64,
+    material_id: Option<i64>,
+    pasted: Option<&PastedMaterial>,
+    paragraph_ids: Option<&[String]>,
+    missing: &str,
+) -> AppResult<Material> {
+    if let Some(id) = material_id {
+        let row = material_store::usable_text(db, id, teacher_id).await?;
+        let stored = MaterialText::from(row);
+        if let Some(ids) = paragraph_ids.filter(|ids| !ids.is_empty()) {
+            return Material::from_library_selection(SOURCE_LIBRARY, None, &stored, ids)
+                .map(|(m, _)| m)
+                .ok_or_else(|| AppError::bad_request(MSG_BAD_SELECTION));
+        }
+        return Ok(Material::from_library(SOURCE_LIBRARY, None, &stored).0);
+    }
+    let pasted = pasted.ok_or_else(|| AppError::bad_request(missing))?;
+    material_store::check_pasted(&pasted.text)?;
+    let title = clip_chars(
+        pasted.title.as_deref().unwrap_or_default().trim(),
+        MAX_TITLE_CHARS - 1,
+    );
+    let material = Material::pasted(None, 0, &title, &pasted.text, "").0;
+    if material.paragraphs.is_empty() {
+        return Err(AppError::bad_request(missing));
+    }
+    Ok(material)
 }
 
 #[cfg(test)]

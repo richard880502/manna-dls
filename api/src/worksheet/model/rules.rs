@@ -126,6 +126,26 @@ pub fn auto_title(material: &Material) -> String {
     }
 }
 
+/// The title of a 單字學習單 (#642), like [`auto_title`].
+pub fn vocabulary_title(material: &Material) -> String {
+    let t = material.title.trim();
+    if t.is_empty() {
+        "Vocabulary".to_string()
+    } else {
+        format!("{t}: Vocabulary")
+    }
+}
+
+/// Its file name, like [`auto_filename`].
+pub fn vocabulary_filename(material: &Material) -> String {
+    let t = material.title.trim();
+    if t.is_empty() {
+        "單字學習單".to_string()
+    } else {
+        safe_filename(&format!("{t} 單字學習單"))
+    }
+}
+
 /// Characters a file name may not contain on common systems are replaced.
 pub fn safe_filename(name: &str) -> String {
     let cleaned: String = name

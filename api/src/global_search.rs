@@ -40,7 +40,7 @@ impl Kind {
 /// version and the prep conversation it was made in.
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub struct WorksheetFacts {
-    /// `worksheet`, `comprehension` or `tiered` (`settings.output`; `worksheet` when unset or empty).
+    /// `worksheet`, `comprehension`, `tiered` or `vocabulary` (`settings.output`; `worksheet` when unset or empty).
     pub output: String,
     /// The newest version (`MAX(worksheet_versions.version_no)`); `None` before the first one.
     pub version_no: Option<i32>,

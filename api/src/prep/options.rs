@@ -6,7 +6,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::objectives::TeacherObjectives;
 use crate::worksheet::{Bloom, Output};
-use crate::worksheet::{PictureAsk, Settings, SettingsPatch};
+use crate::worksheet::{PictureAsk, Settings, SettingsPatch, WordExtra};
 
 /// A list that may also be sent as `null` (taken as empty).
 fn null_as_empty<'de, D, T>(d: D) -> Result<Vec<T>, D::Error>
@@ -58,6 +58,18 @@ pub struct SessionOptions {
         deserialize_with = "null_as_empty"
     )]
     pub pictures: Vec<PictureAsk>,
+    /// 單字學習單: the words to teach (1–12).
+    #[serde(
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "null_as_empty"
+    )]
+    pub words: Vec<String>,
+    /// 單字學習單: 加選活動.
+    #[serde(
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "null_as_empty"
+    )]
+    pub word_extras: Vec<WordExtra>,
 }
 
 impl SessionOptions {
@@ -74,6 +86,8 @@ impl SessionOptions {
             content_objective: self.content_objective.clone(),
             language_objective: self.language_objective.clone(),
             pictures: self.pictures.clone(),
+            words: self.words.clone(),
+            word_extras: self.word_extras.clone(),
             ..Settings::default()
         }
         .normalised()?;
@@ -87,6 +101,8 @@ impl SessionOptions {
             paragraph_ids: crate::worksheet::material::clean_selection(&self.paragraph_ids)?
                 .unwrap_or_default(),
             pictures: s.pictures,
+            words: s.words,
+            word_extras: s.word_extras,
         })
     }
 
@@ -106,6 +122,8 @@ impl SessionOptions {
         output: Option<Output>,
         with_formats: bool,
     ) -> Option<SettingsPatch> {
+        // The words belong to the 單字學習單 alone.
+        let vocabulary = output == Some(Output::Vocabulary);
         let patch = SettingsPatch {
             output,
             bloom: (!self.bloom.is_empty()).then(|| self.bloom.clone()),
@@ -116,6 +134,9 @@ impl SessionOptions {
             content_objective: self.content_objective.clone().map(Some),
             language_objective: self.language_objective.clone().map(Some),
             pictures: (!self.pictures.is_empty()).then(|| self.pictures.clone()),
+            words: (vocabulary && !self.words.is_empty()).then(|| self.words.clone()),
+            word_extras: (vocabulary && !self.word_extras.is_empty())
+                .then(|| self.word_extras.clone()),
             ..SettingsPatch::default()
         };
         (patch != SettingsPatch::default()).then_some(patch)

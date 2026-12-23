@@ -1021,7 +1021,7 @@ fn labels_and_kit_errors() {
 
 #[test]
 fn turn_kinds_match_the_database_constraint() {
-    let migration = include_str!("../../migrations/0056_prep_chat.sql");
+    let migration = include_str!("../../migrations/0123_vocabulary_sheet.sql");
     let list = migration
         .split("CHECK (kind IN")
         .nth(1)
@@ -1143,6 +1143,13 @@ fn what_each_turn_kind_is() {
         ),
         (TurnKind::Kit, "教學套件", true, false, Some(Output::Tiered)),
         (TurnKind::Chat, "和 Manna 對話", false, false, None),
+        (
+            TurnKind::Vocabulary,
+            "單字學習單",
+            true,
+            true,
+            Some(Output::Vocabulary),
+        ),
     ];
     assert_eq!(table.map(|row| row.0), TurnKind::ALL);
     for (kind, label, worksheet, worksheet_only, output) in table {

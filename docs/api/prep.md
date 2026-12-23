@@ -21,13 +21,14 @@
 - `prompt_versions` 新增 `prep_activity`（第 1、2、3、4 版）、`prep_ask`、`prep_revise`、`siop_selfcheck`。`scaffolds` 新增 `SC-PREP-ACTIVITY`（第 4 版的 prompt 起用 scaffold 第 2 版）、`SC-PREP-ASK`、`SC-PREP-REVISE`、`SC-SIOP-SELFCHECK`。
 - `siop_checks`：每一輪的 SIOP 自我檢核，每檢核一次一列（見「SIOP 自我檢核」）；刪除對話時一起刪除。
 - `prep_turns.kind` 多了 `comprehension`、`tiered`、`kit`（`0015_prep_bloom.sql`）。
+- `prep_turns.kind` 多了 `vocabulary`（`0123_vocabulary_sheet.sql`）。
 - 每次模型呼叫一列 `ai_interactions`（`module` = prompt key）；輸入快照裡的教材（以及由教材衍生的學習單內容、先前的對話摘要）只記字數與雜湊。檢索記在 `retrieval_logs`（查詢文字含教材時同樣只記字數與雜湊）。
 
 ## 型別
 
 ```ts
 type PrepKind = "worksheet" | "assessment" | "activity" | "resources" | "ask" | "revise"
-              | "comprehension" | "tiered" | "kit";
+              | "comprehension" | "tiered" | "kit" | "vocabulary";
 interface PrepSessionOptions {     // 出題選項；沒有設定的鍵不會出現（都沒設定時是 {}）
   bloom?: Bloom[];                 // 依 Bloom 順序、去重；沒有＝六個層次
   question_count?: number;         // 3–30；沒有＝該產出的預設（閱讀理解題 8、差異化學習單 6）。完整學習單：逐段任務的核心題正好這麼多（#288），沒有＝依時間或段落
@@ -37,6 +38,8 @@ interface PrepSessionOptions {     // 出題選項；沒有設定的鍵不會出
   language_objective?: string;     // 語言目標（≤300，一行一項）
   paragraph_ids?: string[];        // 只選要用的段落（教材庫那份的段落 id）；沒有＝全部（見「長教材」）
   pictures?: WsPictureAsk[];       // 「需要配圖」：帶進對話做的每一份學習單的 settings.pictures（規則與 400 見 worksheets.md）
+  words?: string[];                // 單字學習單要教的字（1–12；規則見 worksheets.md「單字學習單」）
+  word_extras?: ("synonyms" | "sorting" | "concept_map")[];   // 單字學習單的加選活動
 }
 interface PrepSessionSummary {
   id: number; title: string;
@@ -156,7 +159,7 @@ interface WorksheetSummary { /* …既有欄位… */ prep_session_id: number | 
 - 教材：`material_id` 必須是自己教材庫裡、已擷取到文字的教材（不是自己的 → 400「找不到這份教材。」；讀不到文字 → 400「這份檔案讀不到文字（可能是掃描檔）…」）。`material`（貼上的文字）先存進教材庫（和建立學習單時一樣），再當作 `material_id`；兩者都給時以 `material_id` 為準。
 - `class_id` 不是自己的 → 404；`template_id` 必須是自己的、`ready` 的版型 → 否則 400。
 - `unit_id`（「這是哪個單元的？」，選填）：自己的單元，否則 404「找不到這個單元。」。對話裡做的學習單會讀這個單元的單元想法（見「產生學習單時讀單元想法」）。
-- **需要什麼（400，訊息為中文）**：`worksheet`、`assessment`、`comprehension`、`kit`、`activity` 需要教材；`resources` 需要教材或 `topic`；`chat` 需要 `request`、不需要教材（首頁只打字、沒有選工具也沒有附文章時就是 `chat`）。
+- **需要什麼（400，訊息為中文）**：`worksheet`、`assessment`、`comprehension`、`vocabulary`、`kit`、`activity` 需要教材；`vocabulary` 另需要 `options.words`（400「請先填這次要教的字。」）；`resources` 需要教材或 `topic`；`chat` 需要 `request`、不需要教材（首頁只打字、沒有選工具也沒有附文章時就是 `chat`）。
 - **出題選項 `options`**：用學習單設定的同一套規則檢查（400，訊息同「Phase 2.7」的驗證：「題數需為 3 到 30 題；也可以不填。」「每個 Bloom 層次的題數需為 0 到 12 題，合計 3 到 30 題。」「學習目標最多 300 字。」、作答方式不是固定標籤、Bloom id 不在表內），任何一個不合格就整個請求 400，什麼都不建立。各鍵可以省略或送 `null`（＝沒有設定）；`objective` 空字串＝沒有。存起來的是整理過的值（層次依 Bloom 順序、作答方式依標籤順序），`PrepSession.options` 原樣回傳。
 - PATCH 的 `options` **整份取代**（`null` 或 `{}` 清空）；沒給 `options` 就不變。之後的輪次才會用到。
 
@@ -181,6 +184,10 @@ interface WorksheetSummary { /* …既有欄位… */ prep_session_id: number | 
 ### `comprehension`（閱讀理解題）
 
 和 `worksheet` 一樣（學習單立刻建立、產生中 `running`、結束 `done`），但學習單的 `settings.output` 是 `comprehension`，依 Bloom 層次產生（見 [worksheets.md](worksheets.md)「Phase 2.7」）；**不用對話的版型**（版型只做完整學習單），也沒有暖身。標題是學習單預設的標題。
+
+### `vocabulary`（單字學習單）
+
+和 `worksheet` 一樣（學習單立刻建立、產生中 `running`、結束 `done`），但 `settings.output` 是 `vocabulary`，帶入 `options.words` 與 `options.word_extras`，不用版型、沒有暖身（見 [worksheets.md](worksheets.md)「單字學習單」）。`words` 只帶給這種輪次，同一個對話做閱讀學習單時不受影響。可以評分，也有 SIOP 自我檢核。
 
 ### `tiered`（不再建立）
 
@@ -314,7 +321,7 @@ interface PrepChatResult {
 
 模型盲測（#615）進行時，用比較中的模型做出來的結果後面多一列「這次的結果你滿意嗎？」1–5 分（`web/src/components/prep/RatingBar.tsx`）。程式在 `api/src/prep/rating.rs`。
 
-- **哪些輪次**：`rateable` = 這一輪用了比較中的模型（`blind_model_id` 不是 null）、`done`、是 `worksheet`／`assessment`／`comprehension`／`tiered`／`activity`／`kit`。對話、找資源、不列入比較（`blind_excluded`）的輪次不問。
+- **哪些輪次**：`rateable` = 這一輪用了比較中的模型（`blind_model_id` 不是 null）、`done`、是 `worksheet`／`assessment`／`comprehension`／`vocabulary`／`tiered`／`activity`／`kit`。對話、找資源、不列入比較（`blind_excluded`）的輪次不問。
 - **`Rating`**：`{ score: number | null, reasons: string[], comment: string | null, skipped: boolean, worksheet_version_no: number | null }`。`skipped` = 略過而且沒有分數。不含模型名稱或編號。
 - **原因代碼**（依這個順序存、去重）：`difficulty`（太難或太簡單）、`wrong_content`（內容有錯）、`off_text`（和課文無關）、`not_as_asked`（沒照我的要求）、`format`（格式不好）、`too_slow`（等太久）。
 - `POST …/rating/shown`：沒有紀錄時新增一筆（`shown_at`，算回答率用），有了就不動。
@@ -328,7 +335,7 @@ interface PrepChatResult {
 
 規則見 `docs/SIOP_DESIGN_RULES.md` 第八節。`/create` 的產出做好後，Manna 依 SIOP 觀察量表檢核**產出上看得到的項目**，每項「符合／部分符合／未見」加一句理由，**不產生總分**；結果是給教師參考的建議。
 
-**哪些產出**：`worksheet`（完整學習單、照我的學習單做）、`comprehension`、`tiered`、`activity`、`kit` 的輪次。輪次變成 `done` 的同一個交易裡開一筆檢核（`running`），在背景跑；所以 `PrepTurn` 一變成 `done` 就帶著 `siop_check`。`failed` 的輪次不檢核。教學套件是一筆檢核，看活動規劃加分層學習單。
+**哪些產出**：`worksheet`（完整學習單、照我的學習單做）、`comprehension`、`vocabulary`、`tiered`、`activity`、`kit` 的輪次。輪次變成 `done` 的同一個交易裡開一筆檢核（`running`），在背景跑；所以 `PrepTurn` 一變成 `done` 就帶著 `siop_check`。`failed` 的輪次不檢核。教學套件是一筆檢核，看活動規劃加分層學習單。
 
 **項目**（伺服器的 `prep::selfcheck::ITEMS`，依量表題號；合併的照規格合併）：
 
@@ -519,7 +526,7 @@ prompt key：`prep_activity`（第 4 版）、`prep_ask`、`prep_revise`、`siop
 - 搜老師自己的：單元（`units.title`）、學習單（`worksheets.title`）、備課（`prep_sessions.title`、`topic`）、我的教材（`materials`，`scope = personal`、`purpose = material`；標題、類別、標籤、來源說明、全文，全文命中時附 `snippet`）、我的範本（`worksheet_templates.title`，`scope = personal`）。已刪除的與別人的不會出現；平台教材不在這裡（用教材頁搜）。角色沒有教材權限（`UseMaterials`，教材相關路由都要這個權限）時，教材和範本都不搜。
 - `q` 的拆詞與比對、欄位權重同所有搜尋框（`api/src/search.rs`、`docs/SEARCH.md`）；空白的 `q` → `{ items: [] }`。`limit` 預設 12，最多 30。
 - 回應 `{ items: [{ kind, id, title, snippet?, worksheet?, url, updated_at }] }`，`kind` ∈ `unit | worksheet | prep_session | material | template`。排序：分數高的先，同分新的先（單元用建立時間，其他用 `updated_at`）。`url` 是前端頁面路徑：`/units/:id`、`/worksheets/:id`、`/prep/:id`、`/templates/:id`；教材是 `/materials?open=:id`（我的教材頁會直接開啟那份教材的檢視，已經在教材頁上也一樣；讀到後只把 `open` 從網址拿掉，重新整理不會再開，同一份也能再從搜尋開一次）。
-- 學習單的結果多一個 `worksheet`（issue #546，同名的學習單才分得出來）：`{ output, version_no, prep? }`。`output` 是 `worksheet | comprehension | tiered`（`settings.output`，沒有時是 `worksheet`）；`version_no` 是最新的版本號（還沒有版本時 `null`）；`prep` 是它所屬、沒刪除的備課對話 `{ session_id, title, seq }`：由對話的某一則產生時 `seq` 是那一則的編號（第 N 則），是在對話裡打開的學習單（`prep_sessions.source_worksheet_id`）時 `seq` 是 `null`；都不是就沒有 `prep`。其他種類的結果沒有 `worksheet`。
+- 學習單的結果多一個 `worksheet`（issue #546，同名的學習單才分得出來）：`{ output, version_no, prep? }`。`output` 是 `worksheet | comprehension | tiered | vocabulary`（`settings.output`，沒有時是 `worksheet`）；`version_no` 是最新的版本號（還沒有版本時 `null`）；`prep` 是它所屬、沒刪除的備課對話 `{ session_id, title, seq }`：由對話的某一則產生時 `seq` 是那一則的編號（第 N 則），是在對話裡打開的學習單（`prep_sessions.source_worksheet_id`）時 `seq` 是 `null`；都不是就沒有 `prep`。其他種類的結果沒有 `worksheet`。
 - 實作在 `api/src/global_search.rs`（路由 `routes/me_tags.rs` 只做 HTTP）；標籤在 `api/src/teacher_tags.rs`。
 
 ### 前端

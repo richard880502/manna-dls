@@ -233,7 +233,8 @@ pub fn own_steps(kind: TurnKind) -> Option<Vec<Step>> {
         | TurnKind::Ask
         | TurnKind::Revise
         | TurnKind::Comprehension
-        | TurnKind::Tiered => None,
+        | TurnKind::Tiered
+        | TurnKind::Vocabulary => None,
     }
 }
 
@@ -432,6 +433,7 @@ async fn run(state: &AppState, input: &TurnInput, progress: &Arc<Tracker>) -> Ap
         | TurnKind::Revise
         | TurnKind::Comprehension
         | TurnKind::Tiered
+        | TurnKind::Vocabulary
         | TurnKind::Kit) => Err(AppError::Internal(anyhow::anyhow!(
             "prep turn kind {} is not run in the background",
             other.as_str()

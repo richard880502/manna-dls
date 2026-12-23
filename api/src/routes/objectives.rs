@@ -11,8 +11,7 @@ use serde_json::json;
 use crate::audit::log_usage;
 use crate::auth::AuthTeacher;
 use crate::error::{ApiJson, ApiPath, AppError, AppResult};
-use crate::materials::store::MaterialText;
-use crate::materials::{store as material_store, PastedMaterial};
+use crate::materials::PastedMaterial;
 use crate::objectives::draft::{self, DraftInput, DraftResult};
 use crate::objectives::{Stage, CONTENT_CODES, LANGUAGE_CODES};
 use crate::prep::is_bare_label;
@@ -20,8 +19,7 @@ use crate::progress::{self, Progress, Sink, Tracker};
 use crate::teaching_context::owned_class;
 use crate::text::clip_chars;
 use crate::validation::max_chars_400;
-use crate::worksheet::material::SOURCE_LIBRARY;
-use crate::worksheet::{Material, MAX_TITLE_CHARS};
+use crate::worksheet::material;
 use crate::AppState;
 
 /// The tools a draft can be for (照我的學習單做 makes a `worksheet`).
@@ -85,37 +83,6 @@ pub struct DraftObjectives {
     pub progress_id: Option<String>,
 }
 
-async fn material_of(
-    db: &sqlx::PgPool,
-    teacher_id: i64,
-    req: &DraftObjectives,
-) -> AppResult<Material> {
-    if let Some(id) = req.material_id {
-        let row = material_store::usable_text(db, id, teacher_id).await?;
-        let stored = MaterialText::from(row);
-        if let Some(ids) = req.paragraph_ids.as_deref().filter(|ids| !ids.is_empty()) {
-            return Material::from_library_selection(SOURCE_LIBRARY, None, &stored, ids)
-                .map(|(m, _)| m)
-                .ok_or_else(|| AppError::bad_request(crate::materials::store::MSG_BAD_SELECTION));
-        }
-        return Ok(Material::from_library(SOURCE_LIBRARY, None, &stored).0);
-    }
-    let pasted = req
-        .material
-        .as_ref()
-        .ok_or_else(|| AppError::bad_request(MSG_NEEDS_MATERIAL))?;
-    material_store::check_pasted(&pasted.text)?;
-    let title = clip_chars(
-        pasted.title.as_deref().unwrap_or_default().trim(),
-        MAX_TITLE_CHARS - 1,
-    );
-    let material = Material::pasted(None, 0, &title, &pasted.text, "").0;
-    if material.paragraphs.is_empty() {
-        return Err(AppError::bad_request(MSG_NEEDS_MATERIAL));
-    }
-    Ok(material)
-}
-
 pub async fn draft(
     State(state): State<AppState>,
     teacher: AuthTeacher,
@@ -141,7 +108,15 @@ pub async fn draft(
     if let Some(class_id) = req.class_id {
         owned_class(db, class_id, teacher.id()).await?;
     }
-    let material = material_of(db, teacher.id(), &req).await?;
+    let material = material::requested(
+        db,
+        teacher.id(),
+        req.material_id,
+        req.material.as_ref(),
+        req.paragraph_ids.as_deref(),
+        MSG_NEEDS_MATERIAL,
+    )
+    .await?;
     let avoid: Vec<String> = req
         .avoid
         .iter()

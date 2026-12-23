@@ -15,7 +15,7 @@ use crate::vocabulary::inflection_candidates;
 static DATA: &[u8] = include_bytes!("../data/word_families.txt.gz");
 
 /// Words that end like an inflection and are not one (seed is not see + -ed).
-const NOT_INFLECTED: [&str; 17] = [
+pub(crate) const NOT_INFLECTED: [&str; 17] = [
     "bleed", "bred", "breed", "ceiling", "deed", "evening", "feed", "heed", "morning", "need",
     "news", "reed", "seed", "shed", "shred", "speed", "weed",
 ];

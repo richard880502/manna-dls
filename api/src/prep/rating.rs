@@ -61,6 +61,7 @@ pub fn rateable(kind: TurnKind, status: &str, compared: bool) -> bool {
                 | TurnKind::Assessment
                 | TurnKind::Comprehension
                 | TurnKind::Tiered
+                | TurnKind::Vocabulary
                 | TurnKind::Activity
                 | TurnKind::Kit
         )
@@ -298,6 +299,7 @@ mod tests {
             TurnKind::Assessment,
             TurnKind::Comprehension,
             TurnKind::Tiered,
+            TurnKind::Vocabulary,
             TurnKind::Activity,
             TurnKind::Kit,
         ] {
