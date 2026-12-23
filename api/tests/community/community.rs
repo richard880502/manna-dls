@@ -1723,6 +1723,37 @@ async fn explore_since_days_keeps_only_what_was_shared_in_the_window() {
 }
 
 #[tokio::test]
+async fn home_most_borrowed_has_no_time_limit_and_newest_is_only_the_last_week() {
+    let app = test_app!();
+    switch(&app, true).await;
+    let a = app.teacher("T-HOME-A", "general").await;
+    let b = app.teacher("T-HOME-B", "general").await;
+    let c = app.teacher("T-HOME-C", "general").await;
+    let old = simple_worksheet(&app, &a, "Old Favourite").await;
+    let new = simple_worksheet(&app, &a, "New Share").await;
+    share(&app, &a, old, "name", true).await;
+    share(&app, &a, new, "name", true).await;
+    sqlx::query(
+        "UPDATE community_posts SET shared_at = now() - interval '10 days' WHERE worksheet_id = $1",
+    )
+    .bind(old)
+    .execute(&app.db)
+    .await
+    .unwrap();
+    remix_of(&app, &b, old).await;
+    remix_of(&app, &c, old).await;
+    remix_of(&app, &b, new).await;
+    assert_eq!(
+        ids(&explore(&app, &b, "?sort=remixed&limit=3").await),
+        vec![old, new]
+    );
+    assert_eq!(
+        ids(&explore(&app, &b, "?sort=newest&since_days=7&limit=3").await),
+        vec![new]
+    );
+}
+
+#[tokio::test]
 async fn my_shares_can_list_only_the_shared_most_borrowed_first_and_sum_the_borrows() {
     let app = test_app!();
     switch(&app, true).await;

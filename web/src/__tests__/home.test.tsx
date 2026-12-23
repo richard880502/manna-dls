@@ -384,27 +384,30 @@ describe("首頁: the community column", () => {
     renderApp("/");
     await screen.findByRole("heading", { name: HOME, level: 2 });
     expect(screen.queryByRole("complementary", { name: "社群動態" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: "本週熱門" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "社群動態" })).not.toBeInTheDocument();
     expect(api.calls.filter((c) => c.path.startsWith("/api/community"))).toEqual([]);
   });
 
-  it("shows 本週熱門 with her own marked 「你」, and 我的分享 with the borrow total", async () => {
+  it("shows 社群動態 with her own marked 「你」, and 我的分享 with the borrow total", async () => {
     signIn();
     const api = mockApi(communityRoutes());
     const user = userEvent.setup();
     renderApp("/");
     const side = within(await screen.findByRole("complementary", { name: "社群動態" }));
-    const trending = within((await side.findByRole("heading", { name: "本週熱門" })).closest("section") as HTMLElement);
+    const trending = within((await side.findByRole("heading", { name: "社群動態" })).closest("section") as HTMLElement);
     expect(await trending.findByText("雨傘架的故事")).toBeInTheDocument();
     expect(trending.getByText("你")).toBeInTheDocument();
     expect(trending.getByText("T-2026-007")).toBeInTheDocument();
     const popular = api.callsTo("GET", "/api/community/worksheets")[0];
     expect(popular?.url).toMatch(/sort=remixed/);
-    expect(popular?.url).toMatch(/since_days=7/);
+    expect(popular?.url).not.toMatch(/since_days/);
     expect(popular?.url).toMatch(/limit=3/);
 
     await user.click(trending.getByRole("button", { name: "最新" }));
     await waitFor(() => expect(api.callsTo("GET", "/api/community/worksheets").at(-1)?.url).toMatch(/sort=newest/));
+    expect(api.callsTo("GET", "/api/community/worksheets").at(-1)?.url).toMatch(/since_days=7/);
+    expect(api.callsTo("GET", "/api/community/worksheets").at(-1)?.url).toMatch(/limit=3/);
+    expect(api.callsTo("GET", "/api/community/worksheets")).toHaveLength(2);
 
     const shares = within((await side.findByRole("heading", { name: "我的分享" })).closest("section") as HTMLElement);
     expect(await shares.findByText("我的學習單")).toBeInTheDocument();
@@ -412,7 +415,7 @@ describe("首頁: the community column", () => {
     expect(shares.getByText("13")).toBeInTheDocument();
     expect(shares.getByText(/收到貼紙/)).toBeInTheDocument();
     expect(shares.getByText("貼紙 8")).toBeInTheDocument();
-    // 本週熱門 shows the borrow count only: no sticker text there.
+    // 社群動態 shows the borrow count only: no sticker text there.
     expect(trending.queryByText(/貼紙/)).toBeNull();
     const mineCall = api.callsTo("GET", "/api/community/mine")[0];
     expect(mineCall?.url).toMatch(/shared_only=true/);
@@ -424,7 +427,7 @@ describe("首頁: the community column", () => {
     mockApi(communityRoutes());
     const user = userEvent.setup();
     const { router } = renderApp("/");
-    const trending = within((await screen.findByRole("heading", { name: "本週熱門" })).closest("section") as HTMLElement);
+    const trending = within((await screen.findByRole("heading", { name: "社群動態" })).closest("section") as HTMLElement);
     await user.click(await trending.findByRole("link", { name: /雨傘架的故事/ }));
     const dialog = await screen.findByRole("dialog", { name: "雨傘架的故事" });
     expect(router.state.location.pathname).toBe("/community");
@@ -447,18 +450,85 @@ describe("首頁: the community column", () => {
     expect(await screen.findByText(/還沒有分享出去的學習單/)).toBeInTheDocument();
   });
 
-  it("shows the most borrowed of all time under a note when the week has no share", async () => {
+  const trendingCard = async () =>
+    within((await screen.findByRole("heading", { name: "社群動態" })).closest("section") as HTMLElement);
+
+  it("puts an old, much borrowed share first under 最受歡迎, and only the new one under 最新", async () => {
     signIn();
-    mockApi(
+    const old = card({ id: 21, title: "舊的熱門", shared_at: "2025-01-01T08:00:00Z", remixes: 9 });
+    const fresh = card({ id: 22, title: "新的分享", shared_at: new Date().toISOString(), remixes: 1 });
+    // Answers as the server does, so a wrong query shows the wrong list.
+    const api = mockApi(
       communityRoutes({
-        "GET /api/community/worksheets": (call: MockCall) =>
-          page(call.url.includes("since_days") ? [] : [card({ title: "去年的熱門" })]),
+        "GET /api/community/worksheets": (call: MockCall) => {
+          const query = new URL(call.url, "http://test").searchParams;
+          const days = query.get("since_days");
+          const items = [fresh, old].filter((c) => !days || Date.now() - Date.parse(c.shared_at ?? "") < Number(days) * 86_400_000);
+          if (query.get("sort") === "remixed") items.sort((x, y) => y.remixes - x.remixes);
+          return page(items);
+        },
       }),
     );
+    const user = userEvent.setup();
     renderApp("/");
-    const trending = within((await screen.findByRole("heading", { name: "本週熱門" })).closest("section") as HTMLElement);
-    expect(await trending.findByText("去年的熱門")).toBeInTheDocument();
-    expect(trending.getByText("這週還沒有新的分享，先看之前最受歡迎的。")).toBeInTheDocument();
+    const trending = await trendingCard();
+    await trending.findByText("舊的熱門");
+    const titles = () => trending.getAllByRole("link").map((l) => l.querySelector(".share-title")?.textContent);
+    expect(titles()).toEqual(["舊的熱門", "新的分享"]);
+    await user.click(trending.getByRole("button", { name: "最新" }));
+    await waitFor(() => expect(titles()).toEqual(["新的分享"]));
+    expect(api.callsTo("GET", "/api/community/worksheets")).toHaveLength(2);
+  });
+
+  it("words an empty list by the mode that was loaded, not by the button just pressed", async () => {
+    signIn();
+    let answer = () => {};
+    const waiting = new Promise<void>((resolve) => (answer = resolve));
+    const api = mockApi(
+      communityRoutes({
+        "GET /api/community/worksheets": async (call: MockCall) => {
+          if (!call.url.includes("sort=newest")) return page([]);
+          await waiting;
+          return page([]);
+        },
+      }),
+    );
+    const user = userEvent.setup();
+    renderApp("/");
+    const trending = await trendingCard();
+    expect(await trending.findByText("還沒有分享。")).toBeInTheDocument();
+    await user.click(trending.getByRole("button", { name: "最新" }));
+    await waitFor(() => expect(api.callsTo("GET", "/api/community/worksheets")).toHaveLength(2));
+    expect(trending.getByText("還沒有分享。")).toBeInTheDocument();
+    expect(trending.queryByText("最近 7 天沒有新的分享。")).not.toBeInTheDocument();
+    await act(async () => answer());
+    expect(await trending.findByText("最近 7 天沒有新的分享。")).toBeInTheDocument();
+  });
+
+  it("keeps the previous list, with no empty text, while the other mode loads", async () => {
+    signIn();
+    let answer = () => {};
+    const waiting = new Promise<void>((resolve) => (answer = resolve));
+    const api = mockApi(
+      communityRoutes({
+        "GET /api/community/worksheets": async (call: MockCall) => {
+          if (!call.url.includes("sort=newest")) return page([card()]);
+          await waiting;
+          return page([]);
+        },
+      }),
+    );
+    const user = userEvent.setup();
+    renderApp("/");
+    const trending = await trendingCard();
+    await trending.findByText("雨傘架的故事");
+    await user.click(trending.getByRole("button", { name: "最新" }));
+    await waitFor(() => expect(api.callsTo("GET", "/api/community/worksheets")).toHaveLength(2));
+    expect(trending.getByText("雨傘架的故事")).toBeInTheDocument();
+    expect(trending.queryByText(/沒有/)).not.toBeInTheDocument();
+    await act(async () => answer());
+    expect(await trending.findByText("最近 7 天沒有新的分享。")).toBeInTheDocument();
+    expect(trending.queryByText("雨傘架的故事")).not.toBeInTheDocument();
   });
 });
 

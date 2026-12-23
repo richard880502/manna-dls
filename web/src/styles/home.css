@@ -444,7 +444,7 @@
   font-weight: var(--weight-strong);
 }
 
-/* ---------- the right column: 本週熱門 and 我的分享 ---------- */
+/* ---------- the right column: 社群動態 and 我的分享 ---------- */
 .side-card-head {
   display: flex;
   align-items: center;
