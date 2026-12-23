@@ -13,25 +13,28 @@ const MODES: { id: Mode; label: string }[] = [
   { id: "newest", label: "最新" },
 ];
 
-/** 本週: the last seven days. */
-const WEEK_DAYS = 7;
+/** 最新 is only what was shared in these last days; 最受歡迎 has no time limit (#651). */
+const NEW_DAYS = 7;
 const SHOWN = 3;
 
 const QUERY: Record<Mode, CommunityQuery> = {
-  popular: { sort: "remixed", since_days: WEEK_DAYS, limit: SHOWN },
-  newest: { sort: "newest", limit: SHOWN },
+  popular: { sort: "remixed", limit: SHOWN },
+  newest: { sort: "newest", since_days: NEW_DAYS, limit: SHOWN },
+};
+
+const EMPTY: Record<Mode, string> = {
+  popular: "還沒有分享。",
+  newest: "最近 7 天沒有新的分享。",
 };
 
 interface Shown {
+  /** Kept with the page: while the other mode loads, the old list stays and so must its wording. */
+  mode: Mode;
   page: CommunityPage;
-  /** True when the week had no share and the most borrowed of all time is shown instead. */
-  fallback: boolean;
 }
 
 async function load(mode: Mode): Promise<Shown> {
-  const page = await api.community.explore(QUERY[mode]);
-  if (mode !== "popular" || page.items.length > 0) return { page, fallback: false };
-  return { page: await api.community.explore({ sort: "remixed", limit: SHOWN }), fallback: true };
+  return { mode, page: await api.community.explore(QUERY[mode]) };
 }
 
 function Row({ card }: { card: CommunityCard }) {
@@ -55,8 +58,8 @@ function Row({ card }: { card: CommunityCard }) {
 }
 
 /**
- * 「本週熱門」: the three most borrowed shares of the week, or of all time while the week has none
- * (#566), or the newest three; her own is marked.
+ * 「社群動態」: the three most borrowed shares of all time, or the newest three of the last seven
+ * days; her own is marked.
  */
 export function Trending() {
   const id = useId();
@@ -65,7 +68,7 @@ export function Trending() {
   return (
     <section className="home-card trending" aria-labelledby={`${id}-title`}>
       <div className="side-card-head">
-        <h2 id={`${id}-title`}>本週熱門</h2>
+        <h2 id={`${id}-title`}>社群動態</h2>
         <div className="pill-toggle" role="group" aria-label="排序">
           {MODES.map((m) => (
             <button key={m.id} type="button" aria-pressed={mode === m.id} onClick={() => setMode(m.id)}>
@@ -84,12 +87,9 @@ export function Trending() {
       ) : !data && loading ? (
         <Loading label="載入中…" />
       ) : data && data.page.items.length === 0 ? (
-        <p className="empty-line">還沒有分享。</p>
+        <p className="empty-line">{EMPTY[data.mode]}</p>
       ) : (
-        <>
-          {data?.fallback && <p className="quiet-note">這週還沒有新的分享，先看之前最受歡迎的。</p>}
-          <ul className="share-list">{data?.page.items.map((card) => <Row key={card.id} card={card} />)}</ul>
-        </>
+        <ul className="share-list">{data?.page.items.map((card) => <Row key={card.id} card={card} />)}</ul>
       )}
     </section>
   );

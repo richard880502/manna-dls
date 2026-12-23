@@ -2,7 +2,7 @@ import type { WsSheet } from "../../api/types";
 import { Cover } from "../community/Cover";
 import { Icon } from "../Icon";
 
-/** A worksheet's cover, small: the thumbnail in 本週熱門 and 我的分享. */
+/** A worksheet's cover, small: the thumbnail in 社群動態 and 我的分享. */
 export function Thumb({ sheet, id }: { sheet: WsSheet | null; id: number }) {
   return (
     <span className="home-thumb">
