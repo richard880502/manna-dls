@@ -16,9 +16,8 @@
 use serde_json::{json, Value};
 
 use super::chat::{ChatMessage, ChatRequest, ChatResponse, ToolCall};
-use super::openai::Thinking;
-use super::{ProviderError, Usage};
-use crate::text::clip_chars;
+use super::openai::{self, endpoint, Thinking};
+use super::ProviderError;
 
 /// `input_snapshot.request.api` of a tool call: which API it went to.
 pub const API: &str = "chat_completions";
@@ -30,17 +29,7 @@ fn message(m: &ChatMessage) -> Value {
     match m {
         ChatMessage::System(t) => json!({ "role": "system", "content": t }),
         ChatMessage::User { text, images } => {
-            if images.is_empty() {
-                json!({ "role": "user", "content": text })
-            } else {
-                let mut parts = vec![json!({ "type": "text", "text": text })];
-                parts.extend(
-                    images.iter().map(
-                        |i| json!({ "type": "image_url", "image_url": { "url": i.data_url() } }),
-                    ),
-                );
-                json!({ "role": "user", "content": Value::Array(parts) })
-            }
+            json!({ "role": "user", "content": openai::user_content(text, images) })
         }
         ChatMessage::Assistant {
             content,
@@ -108,10 +97,6 @@ pub fn build_body(model: &str, thinking: Thinking, req: &ChatRequest) -> Value {
     body
 }
 
-pub fn endpoint(base_url: &str) -> String {
-    format!("{}/chat/completions", base_url.trim_end_matches('/'))
-}
-
 pub fn parse_response(status: u16, body: &str) -> Result<ChatResponse, ProviderError> {
     if !(200..300).contains(&status) {
         return Err(super::http_error(status, body, None));
@@ -126,21 +111,7 @@ fn parse_body(body: &str) -> Result<ChatResponse, ProviderError> {
     let v: Value = serde_json::from_str(body)
         .map_err(|e| ProviderError::InvalidOutput(format!("response is not JSON: {e}")))?;
     let model_version = v["model"].as_str().unwrap_or_default().to_string();
-    let choice = &v["choices"][0];
-    let message = &choice["message"];
-    if let Some(refusal) = message["refusal"].as_str() {
-        return Err(ProviderError::Refusal(clip_chars(refusal, 500)));
-    }
-    match choice["finish_reason"].as_str() {
-        Some("length") => {
-            let partial = message["content"].as_str().unwrap_or_default();
-            return Err(ProviderError::MaxTokens {
-                partial: partial.to_string(),
-            });
-        }
-        Some("content_filter") => return Err(ProviderError::Refusal("content_filter".into())),
-        _ => {}
-    }
+    let message = openai::message_of(&v)?;
     let mut tool_calls = Vec::new();
     if let Some(calls) = message["tool_calls"].as_array() {
         for (k, call) in calls.iter().enumerate() {
@@ -170,24 +141,13 @@ fn parse_body(body: &str) -> Result<ChatResponse, ProviderError> {
         .as_str()
         .map(|c| c.replace('\0', ""))
         .filter(|c| !c.trim().is_empty());
-    let usage = v["usage"].is_object().then(|| Usage {
-        prompt_tokens: v["usage"]["prompt_tokens"].as_u64().unwrap_or(0),
-        completion_tokens: v["usage"]["completion_tokens"].as_u64().unwrap_or(0),
-        cached_tokens: v["usage"]["prompt_tokens_details"]["cached_tokens"]
-            .as_u64()
-            .unwrap_or(0),
-        reasoning_tokens: v["usage"]["completion_tokens_details"]["reasoning_tokens"]
-            .as_u64()
-            .unwrap_or(0),
-        transport_retries: 0,
-    });
     // This API keeps nothing between calls: the history is the state, there is nothing to replay.
     Ok(ChatResponse {
         content,
         tool_calls,
         replay: Vec::new(),
         model_version,
-        usage,
+        usage: openai::usage_of(&v),
     })
 }
 
