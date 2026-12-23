@@ -591,8 +591,8 @@ interface Home {
 - 公開名稱（migration `0098_public_names_avatars.sql`，取代 #281 的姓氏）：`Teacher.public_name: string | null`；`PUT /api/me/public-name { public_name }` 設定（`null` 或空白清掉）→ `{ public_name }`，註冊時也可以選填。1–20 個字，只能是文字（字母，加上名字裡的空白、連字號、撇號、間隔號），不能是「一位老師」；不合規則 400。只在用它分享的貼文和名片上給其他老師看到，不進通知、研究視圖與匯出；`usage_logs` 的 `public_name_changed` 只記有沒有設定。原本的 `PUT /api/me/surname` 已移除。
 - 大頭貼（同一個 migration）：`Teacher.avatar_preset: string | null`（預設圖案代號：`leaf`、`sun`、`moon`、`star`、`cloud`、`wave`、`mountain`、`book`、`pencil`、`apple`、`flower`、`bird`）、`Teacher.avatar_image: string | null`（上傳的圖的版本，換圖就變）。`PUT /api/me/avatar { preset: string | null }` → `{ avatar }`（選圖案並刪掉上傳的圖；`null` 什麼都不留；沒有這個圖案 400）；`POST /api/me/avatar`（multipart `file`，PNG／JPEG／WebP ≤ 5 MB）→ `{ avatar }`（轉正、裁成 256×256 JPEG、不留 EXIF，清掉圖案；讀不出來 400）；`GET /api/me/avatar` → 自己上傳的 JPEG（`Cache-Control: private, no-cache` 加 ETag；沒有 404）。`avatar` ＝ `{ preset } | { image } | null`。記 `avatar_changed`（`kind`，不記圖）。
 - `teachers.display_name`（`TEXT`，可空，`CHECK` 去空白後 1–20 字）與視圖 `research.teacher_usage`（`teacher_id`、`research_id`、`prompt_tokens`、`completion_tokens`、`model_calls`、`active_seconds`）由 migration `0080` 建立；視圖取代舊首頁統計的查詢條件（排除 `pending` 與 `admin_model_test`），不含稱呼。
-- 「本週熱門」的一週是依**分享時間**（`shared_at`）算的，卡片上的被借用次數則是累計的全部次數，不只這一週。這一週沒有分享時，前端改讀不限時間的 `sort=remixed&limit=3`，並說明「這週還沒有新的分享，先看之前最受歡迎的。」（#566）。
+- 首頁「社群動態」的「最受歡迎」是所有分享中累計被借用次數最多的三份，不限分享時間；「最新」只列依**分享時間**（`shared_at`）算最近 7 天的分享，最多三份（#651）。
 - 舊的 `GET /api/home-stats` 仍在，但網頁不再呼叫；`POST /api/home-stats/worksheet-activity`（接受 UTC 時戳 `{ started_at, ended_at }`，每次最多 30 秒，成功回 `204`，只記有互動的前景學習單工作頁，伺服器按教師與台灣日期合併重疊區間）仍由學習單工作頁使用。
 
-首頁右欄（只在研究開關「社群」開啟時）用社群的三個讀取：`GET /api/community/worksheets?sort=remixed&since_days=7&limit=3`（本週熱門；「最新」是 `sort=newest`）、`GET /api/community/mine?shared_only=true&sort=remixed&limit=5` 與 `GET /api/community/mine/summary`（我的分享）。社群關閉時前端完全不呼叫。
+首頁右欄（只在研究開關「社群」開啟時）用社群的三個讀取：`GET /api/community/worksheets?sort=remixed&limit=3`（社群動態的「最受歡迎」；「最新」是 `sort=newest&since_days=7&limit=3`）、`GET /api/community/mine?shared_only=true&sort=remixed&limit=5` 與 `GET /api/community/mine/summary`（我的分享）。社群關閉時前端完全不呼叫。
 

@@ -23,7 +23,7 @@ const WIDE_QUERY = "(min-width: 56.25rem)";
  * 首頁: 「完成設定」 while something is left to set up (#313 B), what happened lately (a strip), her
  * three latest preps and what she added to her unit ideas, and the conversation window that asks
  * the questions (#321) closing the column, its composer at the bottom like a chat. With 社群 on, a
- * right column shows 本週熱門 and 我的分享; with it off the main column takes the width.
+ * right column shows 社群動態 and 我的分享; with it off the main column takes the width.
  */
 export function PrepHomePage() {
   useDocumentTitle("首頁");
