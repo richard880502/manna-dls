@@ -11,6 +11,35 @@ export interface RemixOffer {
 }
 
 /**
+ * The 收藏 toggle of a worksheet or a resource. Optimistic, like the 有幫助／不合用 ratings: the
+ * tile changes at once and goes back when the server refuses (a 404 removes it instead, as it is
+ * no longer shared).
+ */
+export async function toggleSaved(
+  card: { id: number; saved: boolean; saves: number },
+  calls: { save(id: number): Promise<unknown>; unsave(id: number): Promise<unknown> },
+  onChange: (id: number, change: { saved: boolean; saves: number } | null) => void,
+  setBusyId: (id: number | null) => void,
+  setError: (message: string | null) => void,
+) {
+  const saving = !card.saved;
+  setBusyId(card.id);
+  setError(null);
+  onChange(card.id, { saved: saving, saves: saving ? card.saves + 1 : Math.max(0, card.saves - 1) });
+  try {
+    await (saving ? calls.save(card.id) : calls.unsave(card.id));
+    if (saving) announceSaved();
+    else dismissSaved();
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 404) onChange(card.id, null);
+    else onChange(card.id, { saved: card.saved, saves: card.saves });
+    setError(errorMessage(err));
+  } finally {
+    setBusyId(null);
+  }
+}
+
+/**
  * 收藏, 拿來改 and 貼紙 for a tile or the preview. `onChange` hears the new numbers (a save
  * toggled, a sticker given) or `null` when the worksheet is no longer shared (the server says
  * 404). A remix does not navigate at once: it sets `offer`, and the caller shows
@@ -38,26 +67,8 @@ export function useCardActions(onChange: (id: number, change: Partial<CommunityM
     [onChange],
   );
 
-  // Optimistic, like the 有幫助／不合用 ratings: the tile changes at once and goes back when the
-  // server refuses (a 404 removes it instead, as the worksheet is no longer shared).
   const toggleSave = useCallback(
-    async (card: CommunityMeta) => {
-      const saving = !card.saved;
-      setBusyId(card.id);
-      setError(null);
-      onChange(card.id, { saved: saving, saves: saving ? card.saves + 1 : Math.max(0, card.saves - 1) });
-      try {
-        await (saving ? api.community.save(card.id) : api.community.unsave(card.id));
-        if (saving) announceSaved();
-        else dismissSaved();
-      } catch (err) {
-        if (err instanceof ApiError && err.status === 404) onChange(card.id, null);
-        else onChange(card.id, { saved: card.saved, saves: card.saves });
-        setError(errorMessage(err));
-      } finally {
-        setBusyId(null);
-      }
-    },
+    (card: CommunityMeta) => toggleSaved(card, api.community, onChange, setBusyId, setError),
     [onChange],
   );
 

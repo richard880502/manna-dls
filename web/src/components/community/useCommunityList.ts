@@ -53,22 +53,7 @@ export function useCommunityList(kind: CommunityListKind, query: CommunityQuery,
     (offset: number) => fetcher({ q, sort, output, level, offset }),
     [fetcher, q, sort, output, level],
   );
-  const { loadMore, loadingMore, moreError } = useLoadMore(current, key, fetchPage, setLoaded);
-
-  /** Changes one tile in place (a save toggled), or takes it out (`null`: no longer there). */
-  const patch = useCallback((id: number, change: Partial<CommunityCard> | null) => {
-    setLoaded((now) =>
-      now === null
-        ? now
-        : {
-            ...now,
-            items:
-              change === null
-                ? now.items.filter((c) => c.id !== id)
-                : now.items.map((c) => (c.id === id ? { ...c, ...change } : c)),
-          },
-    );
-  }, []);
+  const { loadMore, loadingMore, moreError, patch } = useLoadMore(current, key, fetchPage, setLoaded);
 
   return {
     items: current?.items ?? null,

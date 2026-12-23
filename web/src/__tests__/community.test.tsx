@@ -264,6 +264,21 @@ describe("社群: tabs and explore", () => {
     expect(grid.getByLabelText("2 次收藏")).toBeInTheDocument();
   });
 
+  it("takes the tile out, with the error, when a 收藏 finds it no longer shared", async () => {
+    signIn();
+    mockApi(
+      on({
+        "POST /api/community/worksheets/11/save": respond(404, { error: { code: "not_found", message: "已經不分享了。" } }),
+      }),
+    );
+    const user = userEvent.setup();
+    renderApp("/community");
+    const grid = within(await screen.findByRole("list", { name: "分享的學習單" }));
+    await user.click(grid.getByRole("button", { name: "收藏" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("已經不分享了。");
+    expect(screen.queryByText("雨傘架的故事")).not.toBeInTheDocument();
+  });
+
   it("remixes into a private copy and goes to it", async () => {
     signIn();
     const api = mockApi(on({ "POST /api/community/worksheets/11/remix": { worksheet_id: 90 } }));

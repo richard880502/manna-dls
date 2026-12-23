@@ -448,6 +448,21 @@ describe("社群貼文: 資源", () => {
     expect(screen.getByLabelText("5 次收藏")).toBeInTheDocument();
   });
 
+  it("takes a resource off the wall, with the error, when a 收藏 finds it no longer shared", async () => {
+    signIn();
+    mockApi(
+      on({
+        "POST /api/community/resources/51/save": respond(404, { error: { code: "not_found", message: "已經不分享了。" } }),
+      }),
+    );
+    const user = userEvent.setup();
+    renderApp("/community?kind=resources");
+    const wall = within(await screen.findByRole("list", { name: "分享的資源" }));
+    await user.click(wall.getByRole("button", { name: "收藏" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("已經不分享了。");
+    expect(screen.queryByText("光合作用影片")).not.toBeInTheDocument();
+  });
+
   it("lists saved resources and how many are gone", async () => {
     signIn();
     mockApi(on({ "GET /api/community/resources/saves": { ...page([resource({ saved: true })]), unavailable: 1 } }));
