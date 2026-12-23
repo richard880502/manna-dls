@@ -286,24 +286,7 @@ pub async fn for_turns(
     db: &PgPool,
     turn_ids: &[i64],
 ) -> sqlx::Result<HashMap<i64, Vec<PrepImage>>> {
-    let rows: Vec<(i64, i64, i64, i32, i32, i32)> = sqlx::query_as(
-        "SELECT turn_id, id, session_id, width, height, bytes FROM prep_images
-          WHERE turn_id = ANY($1) ORDER BY id",
-    )
-    .bind(turn_ids)
-    .fetch_all(db)
-    .await?;
-    let mut out: HashMap<i64, Vec<PrepImage>> = HashMap::new();
-    for (turn, id, session_id, width, height, bytes) in rows {
-        out.entry(turn).or_default().push(PrepImage {
-            id,
-            session_id,
-            width,
-            height,
-            bytes,
-        });
-    }
-    Ok(out)
+    by_owner(db, "turn_id", turn_ids).await
 }
 
 /// The images of block proposals, by proposal id.
@@ -311,16 +294,24 @@ pub async fn for_proposals(
     db: &PgPool,
     proposal_ids: &[i64],
 ) -> sqlx::Result<HashMap<i64, Vec<PrepImage>>> {
-    let rows: Vec<(i64, i64, i64, i32, i32, i32)> = sqlx::query_as(
-        "SELECT proposal_id, id, session_id, width, height, bytes FROM prep_images
-          WHERE proposal_id = ANY($1) ORDER BY id",
-    )
-    .bind(proposal_ids)
+    by_owner(db, "proposal_id", proposal_ids).await
+}
+
+async fn by_owner(
+    db: &PgPool,
+    column: &str,
+    ids: &[i64],
+) -> sqlx::Result<HashMap<i64, Vec<PrepImage>>> {
+    let rows: Vec<(i64, i64, i64, i32, i32, i32)> = sqlx::query_as(&format!(
+        "SELECT {column}, id, session_id, width, height, bytes FROM prep_images
+          WHERE {column} = ANY($1) ORDER BY id"
+    ))
+    .bind(ids)
     .fetch_all(db)
     .await?;
     let mut out: HashMap<i64, Vec<PrepImage>> = HashMap::new();
-    for (proposal, id, session_id, width, height, bytes) in rows {
-        out.entry(proposal).or_default().push(PrepImage {
+    for (owner, id, session_id, width, height, bytes) in rows {
+        out.entry(owner).or_default().push(PrepImage {
             id,
             session_id,
             width,
