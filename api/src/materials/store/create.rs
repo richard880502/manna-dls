@@ -379,16 +379,7 @@ pub async fn create_upload(
     accept(file_type.kind, &extracted)?;
 
     let text = extracted.text();
-    let (mut paragraphs, seq) = assign_paragraph_ids(
-        &[],
-        0,
-        extracted.blocks.iter().map(|b| b.text.clone()).collect(),
-    );
-    for (p, block) in paragraphs.iter_mut().zip(&extracted.blocks) {
-        p.page = block.page;
-        p.group = block.group.clone();
-        p.front = block.front;
-    }
+    let (paragraphs, seq) = extract::number_blocks(&extracted.blocks, &[], 0);
     let title = if title.trim().is_empty() {
         // The file name's stem, its underscores read as spaces.
         let stem = filename

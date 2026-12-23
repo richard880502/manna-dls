@@ -32,10 +32,10 @@ use crate::ai::interactions::{
 use crate::audit::log_usage;
 use crate::auth::sha256_hex;
 use crate::error::AppResult;
-use crate::lesson_text::{assign_paragraph_ids, Paragraph};
+use crate::lesson_text::Paragraph;
 use crate::materials::detect;
 use crate::materials::exam::PageLines;
-use crate::materials::extract::{Block, Extracted, TextStatus};
+use crate::materials::extract::{number_blocks, Block, Extracted, TextStatus};
 use crate::AppState;
 
 const MSG_INTERNAL: &str = "文字辨識時發生錯誤。請按「用 OCR 重新讀取」再試一次。";
@@ -509,16 +509,8 @@ async fn finish(
         (STATUS_DONE, 0)
     } else {
         let text = extracted.text();
-        let (mut paragraphs, seq) = assign_paragraph_ids(
-            &row.paragraphs.0,
-            row.paragraph_seq,
-            extracted.blocks.iter().map(|b| b.text.clone()).collect(),
-        );
-        for (p, block) in paragraphs.iter_mut().zip(&extracted.blocks) {
-            p.page = block.page;
-            p.group = block.group.clone();
-            p.front = block.front;
-        }
+        let (paragraphs, seq) =
+            number_blocks(&extracted.blocks, &row.paragraphs.0, row.paragraph_seq);
         sqlx::query(&format!(
             "UPDATE materials
                 SET text = $3, paragraphs = $4, paragraph_seq = $5,
