@@ -22,6 +22,8 @@ import type {
   PatternSuggestionResult,
   WordSuggestionRequest,
   WordSuggestionResult,
+  ExamSentenceRequest,
+  ExamSentenceResult,
 } from "./types";
 import { del, download, downloadBlob, formOf, get, post, put, request } from "./http";
 
@@ -38,6 +40,8 @@ export const prepApi = {
   suggestPatterns: (body: PatternSuggestionRequest) => post<PatternSuggestionResult>("/pattern-suggestions", body),
   /** 句型學習單：請 Manna 整理句型的規則 */
   patternRule: (body: PatternRuleRequest) => post<PatternRuleResult>("/pattern-rule", body),
+  /** 單字／句型學習單：找歷屆試題裡的例句（不用 AI） */
+  searchExamSentences: (body: ExamSentenceRequest) => post<ExamSentenceResult>("/exam-sentences", body),
   /** 草擬目標進行中的步驟（用送出時的 progress_id） */
   objectiveDraftProgress: (key: string) =>
     get<ObjectiveDraftProgress>(`/objective-drafts/progress/${encodeURIComponent(key)}`),

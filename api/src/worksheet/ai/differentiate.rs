@@ -20,7 +20,7 @@ use crate::worksheet::assemble::{option_label, project};
 use crate::worksheet::checks::pattern_leak::{before_rule, LeakRule};
 use crate::worksheet::checks::{evaluate_differentiate, DiffQuestion, Differentiated, Fallback};
 use crate::worksheet::differentiate::{self as df, RawDifferentiated};
-use crate::worksheet::{store, Audience, Block, Content, Item, Level};
+use crate::worksheet::{store, Audience, Block, Content, Item, Level, RealExample};
 use crate::AppState;
 
 pub const MSG_NOT_MADE: &str = "先把一般版做好，再做差異化學習單。";
@@ -105,11 +105,17 @@ fn chunks<'a>(
     let mut out: Vec<Vec<(&Block, &Item)>> = vec![Vec::new()];
     // The fixed-step sheets' steps that are the same in every version are not sent.
     let differs = |b: &&Block| b.enabled && !b.same_in_all_versions();
+    // Nor are the past exams' sentences and questions the teacher picked.
+    let picks: &[RealExample] = standard
+        .chosen
+        .as_ref()
+        .map_or(&[], |c| &c.settings.real_examples);
     for b in standard.blocks.iter().filter(differs) {
         let items: Vec<(&Block, &Item)> = b
             .items
             .iter()
             .filter(|i| printed.contains_key(&i.id))
+            .filter(|i| !picks.iter().any(|p| p.quoted_by(i)))
             .map(|i| (b, i))
             .collect();
         for piece in items.chunks(df::CHUNK_QUESTIONS) {

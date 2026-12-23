@@ -12,7 +12,9 @@ use super::Eval;
 use crate::ai::schema::{obj, s_max, strings_max};
 use crate::cefr::{self, Cefr};
 use crate::vocabulary::{self, Lexicon};
-use crate::worksheet::{ExampleSource, PatternApproach, PatternAsk, PatternExample};
+use crate::worksheet::{
+    ExampleKind, ExampleSource, PatternApproach, PatternAsk, PatternExample, RealExample,
+};
 
 const ABOUT_CONTRAST: &str = "How is the last sentence different?";
 
@@ -49,6 +51,8 @@ pub struct PatternFacts {
     pub ask: PatternAsk,
     pub fixed: Vec<Slot>,
     pub article: Vec<ArticleSentence>,
+    /// The exam sentences the teacher picked: all of them are examples.
+    pub picked: Vec<RealExample>,
     /// Words above this level of the 大考中心 list make a check question too hard.
     pub level_cap: u8,
 }
@@ -155,13 +159,32 @@ fn push(
             text: text.to_string(),
             source,
             paragraph_id: paragraph.map(str::to_string),
+            label: None,
         });
     }
 }
 
-/// The sentences of the sheet: the textbook's, then the article's the model picked, then new ones
-/// of the model's until there are enough. Fixed words alone do not make a sentence of the article
-/// an example (「have」 stands in many that do not have 「have + p.p.」), so the code adds none.
+/// The teacher's picks, however many there are already; one the textbook has too gets the
+/// exam's source.
+fn push_picked(list: &mut Vec<PatternExample>, picked: &[RealExample]) {
+    for pick in picked.iter().filter(|p| p.kind == ExampleKind::Sentence) {
+        let example = PatternExample {
+            text: pick.text.clone(),
+            source: ExampleSource::Exam,
+            paragraph_id: None,
+            label: Some(pick.label.clone()),
+        };
+        match list.iter_mut().find(|e| same_sentence(&e.text, &pick.text)) {
+            Some(same) => *same = example,
+            None => list.push(example),
+        }
+    }
+}
+
+/// The sentences of the sheet: the textbook's, the exam sentences the teacher picked, then the
+/// article's the model picked, then new ones of the model's until there are enough. Fixed words
+/// alone do not make a sentence of the article an example (「have」 stands in many that do not
+/// have 「have + p.p.」), so the code adds none.
 pub fn examples(
     facts: &PatternFacts,
     proposed: &[String],
@@ -171,6 +194,7 @@ pub fn examples(
     for e in &facts.ask.examples {
         push(&mut list, e, ExampleSource::Textbook, None);
     }
+    push_picked(&mut list, &facts.picked);
     let article = |s: &str| facts.article.iter().find(|a| same_sentence(&a.text, s));
     let mut fresh = Vec::new();
     for p in proposed {
@@ -455,6 +479,7 @@ mod tests {
                 },
             ],
             level_cap: 4,
+            picked: Vec::new(),
             ask,
         }
     }

@@ -89,6 +89,7 @@ pub(super) async fn start_worksheet(state: &AppState, input: &TurnInput) -> AppR
             settings: Some(assessment_settings()),
             warmup: Vec::new(),
             prep_session_id: Some(session.id),
+            known_examples: Vec::new(),
         }
     } else {
         CreateOverrides {
@@ -98,6 +99,7 @@ pub(super) async fn start_worksheet(state: &AppState, input: &TurnInput) -> AppR
                 Vec::new()
             },
             prep_session_id: Some(session.id),
+            known_examples: session.options.0.real_examples.clone(),
             ..CreateOverrides::default()
         }
     };

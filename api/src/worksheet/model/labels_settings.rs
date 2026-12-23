@@ -1,3 +1,4 @@
+use super::RealExample;
 use super::{check_counts, normalise_bloom_levels, Bloom, Output, QUESTION_COUNT_RANGE};
 use crate::lesson_text::{ExitKind, InfoFunction};
 use crate::validation::{max_chars, MAX_FIELD_CHARS};
@@ -595,6 +596,9 @@ pub struct Settings {
     /// 句型學習單: the pattern and its rule.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pattern: Option<PatternAsk>,
+    /// 單字／句型學習單: the exam sentences the teacher picked.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub real_examples: Vec<RealExample>,
 }
 
 /// A partial `Settings` (`POST /api/worksheets { settings }`, `PUT …/:id { settings }`): the
@@ -624,6 +628,7 @@ pub struct SettingsPatch {
     pub word_extras: Option<Vec<WordExtra>>,
     #[serde(deserialize_with = "crate::serde_support::double_option")]
     pub pattern: Option<Option<PatternAsk>>,
+    pub real_examples: Option<Vec<RealExample>>,
 }
 
 impl SettingsPatch {
@@ -676,6 +681,9 @@ impl SettingsPatch {
         }
         if let Some(v) = &self.pattern {
             s.pattern = v.clone();
+        }
+        if let Some(v) = &self.real_examples {
+            s.real_examples = v.clone();
         }
         s
     }
@@ -736,7 +744,10 @@ impl Settings {
             crate::objectives::normalised_field("內容目標", self.content_objective.as_deref())?;
         let language_objective =
             crate::objectives::normalised_field("語言目標", self.language_objective.as_deref())?;
+        let words = normalise_words(&self.words)?;
         Ok(Settings {
+            real_examples: super::normalise_examples(&self.real_examples, &words)?,
+            words,
             student_tasks: normalise_labels("學生任務", &self.student_tasks, &student_tasks())?,
             answer_formats: normalise_labels("作答方式", &self.answer_formats, &ANSWER_FORMATS)?,
             generation: normalise_labels("產生設定", &self.generation, &GENERATION_OPTIONS)?,
@@ -750,7 +761,6 @@ impl Settings {
             language_objective,
             skip_exit_ticket: self.skip_exit_ticket,
             pictures: normalise_pictures(&self.pictures)?,
-            words: normalise_words(&self.words)?,
             word_extras: normalise_extras(&self.word_extras),
             pattern: self
                 .pattern
@@ -773,6 +783,7 @@ impl Settings {
         self.words = other.words.clone();
         self.word_extras = other.word_extras.clone();
         self.pattern = other.pattern.clone();
+        self.real_examples = other.real_examples.clone();
         self
     }
 

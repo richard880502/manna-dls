@@ -108,15 +108,29 @@ pub fn assign_paragraph_ids(
     previous_seq: i32,
     texts: Vec<String>,
 ) -> (Vec<Paragraph>, i32) {
+    assign_paragraph_ids_by(previous, previous_seq, texts, str::to_string)
+}
+
+/// [`assign_paragraph_ids`] with texts equal when `same` gives the same for both.
+pub fn assign_paragraph_ids_by(
+    previous: &[Paragraph],
+    previous_seq: i32,
+    texts: Vec<String>,
+    same: fn(&str) -> String,
+) -> (Vec<Paragraph>, i32) {
+    let keys: Vec<String> = previous.iter().map(|p| same(&p.text)).collect();
     let mut used: HashSet<&str> = HashSet::new();
     let mut seq = previous_seq;
     let paragraphs = texts
         .into_iter()
         .enumerate()
         .map(|(i, text)| {
+            let key = same(&text);
             let kept = previous
                 .iter()
-                .find(|p| p.text == text && !used.contains(p.id.as_str()));
+                .zip(&keys)
+                .find(|(p, k)| **k == key && !used.contains(p.id.as_str()))
+                .map(|(p, _)| p);
             let id = match kept {
                 Some(p) => {
                     used.insert(p.id.as_str());

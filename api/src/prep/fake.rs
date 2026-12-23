@@ -25,6 +25,7 @@
 //! | `FAKE_CHAT_SCAFFOLD`   | chat: `edit_scaffolds` gives the first 簡答題 a sentence frame and the block a hint |
 //! | `FAKE_CHAT_VOCAB`      | chat: `edit_key_vocabulary` adds "trust" and switches the meanings to Chinese |
 //! | `FAKE_CHAT_TELL`       | chat: `edit_block` writes 「S + V」 into the first question, which a 自己找規則 句型學習單 refuses |
+//! | `FAKE_CHAT_MISQUOTE`   | chat: `edit_block` puts a word into the first question's sentence, refused when it is a past exam's |
 //! | `FAKE_CHAT_BLOCKS`     | chat: `add_block` after the first block with items (or the first block, when none has items), then `move_block` of it to the front |
 //! | `FAKE_CHAT_PACED`      | chat: 400 ms before every model call (the test changes the worksheet meanwhile) |
 //! | `FAKE_SIOP_BLOCK`      | SIOP self-check: unusable output in both calls (the check fails)      |
@@ -559,6 +560,15 @@ pub fn chat(req: &ChatRequest, model: &str) -> Result<ChatResponse, ProviderErro
         (steps == 0).then(|| {
             let mut items = edited_items(None);
             items[0]["prompt"] = json!("Which part is S + V?");
+            edit(items)
+        })
+    } else if has("FAKE_CHAT_MISQUOTE") {
+        (steps == 0).then(|| {
+            let mut items = edited_items(None);
+            let prompt = items[0]["prompt"].as_str().unwrap_or_default();
+            items[0]["prompt"] = json!(prompt
+                .replace(" (revised)", "")
+                .replacen(' ', " really ", 1));
             edit(items)
         })
     } else if has("FAKE_CHAT_EDIT") {

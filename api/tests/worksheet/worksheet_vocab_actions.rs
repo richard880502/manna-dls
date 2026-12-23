@@ -752,3 +752,91 @@ fn read_entry(zip: &mut zip::ZipArchive<std::io::Cursor<Vec<u8>>>, name: &str) -
 fn pdf_text(bytes: &[u8]) -> String {
     pdf_extract::extract_text_from_mem(bytes).unwrap_or_default()
 }
+
+/// 歷屆試題 (#643): a replacement that would change a past exam's words is not written; the rest
+/// of the request is.
+#[tokio::test]
+async fn a_replacement_never_rewrites_a_past_exams_sentence() {
+    let app = test_app!();
+    let t = app.teacher("T-001", "general").await;
+    let (id, _) = setup(&app, &t, "").await;
+    // A question of two sentences: its source stands after the second.
+    let quoted = "Name two obstacles you face. Then leave the farm.";
+    let mut c = content("");
+    c["blocks"][1]["items"][0]["prompt"] = json!(format!("{quoted}（114 統測）"));
+    c["chosen"] = json!({ "settings": { "output": "pattern", "real_examples": [
+        { "material_id": 1, "text": quoted, "label": "114 統測", "source": "exam" }
+    ] }, "auto": [], "item_budget": 0, "reasons": [] });
+    let (s, v) = app
+        .put(
+            &format!("/api/worksheets/{id}"),
+            Some(&t),
+            json!({ "content": c }),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let (s, check) = app
+        .post(
+            &format!("/api/worksheets/{id}/checks/vocabulary"),
+            Some(&t),
+            json!({ "level": "standard", "target_level": 4 }),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{check}");
+    let check_id = check["id"].as_i64().unwrap();
+    let (s, sugg) = app
+        .post(
+            &format!("/api/worksheets/{id}/checks/{check_id}/suggest"),
+            Some(&t),
+            json!({ "action": "replace", "words": ["obstacle", "enormous"] }),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{sugg}");
+    let of = |start: &str| {
+        let p = place(&sugg, start);
+        json!({ "field": p["field"], "start": p["start"], "end": p["end"],
+                "original": p["original"], "rewritten": p["rewritten"], "bases": p["bases"] })
+    };
+    let sent = [of("Name two")];
+    let request = |check: &Value, words: &[&str], rewrites: &[Value]| {
+        let words: Vec<Value> = words
+            .iter()
+            .map(|w| json!({ "base": w, "action": "replace" }))
+            .collect();
+        json!({ "base_version_no": check["version_no"], "words": words, "rewrites": rewrites })
+    };
+    let url = format!("/api/worksheets/{id}/checks/{check_id}/apply");
+    let (s, applied) = app
+        .post(&url, Some(&t), request(&check, &["obstacle"], &sent))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{applied}");
+    assert!(applied["version_no"].is_null(), "{applied}");
+    assert!(
+        applied["not_applied"][0]
+            .as_str()
+            .unwrap()
+            .contains("歷屆試題的句子要和原文一樣"),
+        "{applied}"
+    );
+
+    // Another field of the same request is written; the exam's stays.
+    let both = [of("Name two"), of("Talk about")];
+    let check = &applied["check"];
+    let url = format!(
+        "/api/worksheets/{id}/checks/{}/apply",
+        check["id"].as_i64().unwrap()
+    );
+    let body = request(check, &["obstacle", "enormous"], &both);
+    let (s, applied) = app.post(&url, Some(&t), body).await;
+    assert_eq!(s, StatusCode::OK, "{applied}");
+    let state = &applied["worksheet"];
+    assert_eq!(
+        prompt_of(state, "b2", "i4"),
+        format!("{quoted}（114 統測）")
+    );
+    assert_eq!(
+        block(state, "b2")["instructions"],
+        "Talk about a huge change."
+    );
+    assert_eq!(applied["not_applied"].as_array().unwrap().len(), 1);
+}

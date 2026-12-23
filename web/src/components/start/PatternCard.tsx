@@ -6,7 +6,9 @@ import { cleanPattern, parseExamples, patternError } from "../../lib/pattern";
 import { PATTERN_LIST, PATTERN_Q, SUGGEST_BUSY, SUGGEST_FAILED, SUGGEST_WORDS, WORDS_DONE } from "../../lib/start";
 import { ErrorText } from "../common";
 import { ApproachChoice, PatternInputs } from "../worksheet/PatternFields";
+import { ExamSearchButton, RealExamples } from "./RealExamples";
 import { StartCard } from "./StartCard";
+import type { ExamProps } from "./WordsCard";
 import { useKeyedAsk } from "./useKeyedAsk";
 
 /** 「請 Manna 從文章挑」 for patterns. `key` names the article. */
@@ -47,6 +49,7 @@ export function PatternCard({
   loading,
   onSuggest,
   onDone,
+  exams,
   quiet,
 }: {
   step: string;
@@ -63,6 +66,7 @@ export function PatternCard({
   loading: boolean;
   onSuggest: () => void;
   onDone: () => void;
+  exams: ExamProps;
   quiet: ReactNode;
 }) {
   const id = useId();
@@ -97,6 +101,13 @@ export function PatternCard({
           <button type="button" className="secondary-button" disabled={busy || loading} onClick={onSuggest}>
             {SUGGEST_WORDS}
           </button>
+          <ExamSearchButton
+            disabled={busy || exams.loading}
+            onClick={() => {
+              if (badPattern) setRefused(true);
+              else exams.onSearch();
+            }}
+          />
         </div>
         {loading && (
           <p className="quiet-note" role="status">
@@ -138,6 +149,7 @@ export function PatternCard({
             ))}
           </fieldset>
         )}
+        <RealExamples subject={{ pattern: cleanPattern(pattern) }} disabled={busy} {...exams} />
         <ApproachChoice value={approach} disabled={busy} onChange={setApproach} />
         <div className="start-go">
           <button type="submit" className="primary-button" disabled={busy}>

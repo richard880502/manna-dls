@@ -2,13 +2,14 @@
 //! rating tables, the word table and the sentence task list exactly the teacher's words,
 //! whatever the model delivered; an activity only leaves out what it has nothing for.
 
+use super::real_examples::sources_note;
 use crate::vocabulary::{self, Lexicon};
 use crate::word_family;
 use crate::worksheet::checks::vocab_sheet::{CleanExtras, CleanWord, WordFacts};
 use crate::worksheet::organizer::{OrgCell, OrgSection};
 use crate::worksheet::{
-    AnswerFormat, Block, BlockKind, Item, ItemTable, Level, Organizer, OrganizerKind, Origin,
-    Scaffold, ScaffoldType, Vocab, WordExtra, WordStep,
+    source_mark, AnswerFormat, Block, BlockKind, Item, ItemTable, Level, Organizer, OrganizerKind,
+    Origin, RealExample, Scaffold, ScaffoldType, Vocab, WordExtra, WordStep,
 };
 
 /// One word of the sheet: what the code knows and what passed the checks.
@@ -26,6 +27,8 @@ pub struct VocabSheet<'a> {
     /// The worksheet's id: the order of choices and word boxes is the same every time.
     pub seed: i64,
     pub lex: Option<&'a Lexicon>,
+    /// The exam sentences and questions the teacher picked for the words.
+    pub picks: &'a [RealExample],
 }
 
 const RATE_COLUMNS: [&str; 3] = ["I can use it", "I have seen it", "It is new to me"];
@@ -49,7 +52,12 @@ pub fn steps(extras: &[WordExtra]) -> Vec<WordStep> {
                 WordExtra::ConceptMap => WordStep::ConceptMap,
             }),
     );
-    out.extend([WordStep::Write, WordStep::Share, WordStep::RateAgain]);
+    out.extend([
+        WordStep::Exams,
+        WordStep::Write,
+        WordStep::Share,
+        WordStep::RateAgain,
+    ]);
     out
 }
 
@@ -62,6 +70,7 @@ fn block_id(step: WordStep) -> &'static str {
         WordStep::Synonyms => "vs-synonyms",
         WordStep::Sorting => "vs-sorting",
         WordStep::ConceptMap => "vs-concept",
+        WordStep::Exams => "vs-exams",
         WordStep::Write => "vs-write",
         WordStep::Share => "vs-share",
         WordStep::RateAgain => "vs-rate-again",
@@ -78,6 +87,7 @@ pub fn step_name(step: WordStep) -> &'static str {
         WordStep::Synonyms => "Similar and Opposite Words",
         WordStep::Sorting => "Sort the Words",
         WordStep::ConceptMap => "Make a Concept Map",
+        WordStep::Exams => "See the Words in Real Exams",
         WordStep::Write => "Write Your Own Sentences",
         WordStep::Share => "Share with a Partner",
         WordStep::RateAgain => "Check Yourself Again",
@@ -103,7 +113,7 @@ fn shuffled(seed: i64, key: &str, mut list: Vec<String>) -> Vec<String> {
     list
 }
 
-fn item(id: &str, n: usize, format: AnswerFormat, prompt: String) -> Item {
+pub(super) fn item(id: &str, n: usize, format: AnswerFormat, prompt: String) -> Item {
     Item {
         id: format!("{id}-i{n}"),
         answer_format: Some(format),
@@ -114,7 +124,7 @@ fn item(id: &str, n: usize, format: AnswerFormat, prompt: String) -> Item {
     }
 }
 
-fn block(step: WordStep, instructions: &str, items: Vec<Item>) -> Block {
+pub(super) fn block(step: WordStep, instructions: &str, items: Vec<Item>) -> Block {
     Block {
         id: block_id(step).to_string(),
         kind: BlockKind::Activity,
@@ -175,6 +185,10 @@ impl VocabSheet<'_> {
                     context: clean
                         .sentence
                         .or_else(|| w.facts.sentence.clone())
+                        .map(|s| match &w.facts.real {
+                            Some(real) => format!("{s}{}", source_mark(&real.label)),
+                            None => s,
+                        })
                         .unwrap_or_default(),
                     paragraph_id: w.facts.paragraph_id.clone(),
                     pos: if clean.pos.is_empty() {
@@ -216,62 +230,95 @@ impl VocabSheet<'_> {
     }
 
     /// One three-choice question per word that has choices and a sentence. The right choice is
-    /// not always in the same place, and no word's answer stands among another's choices.
+    /// not always in the same place, and no word's answer stands among another's choices. A
+    /// word with a picked exam sentence always has its question: without choices, an open one.
     fn guess(&self) -> Block {
         let id = block_id(WordStep::Guess);
         let mut answers: Vec<String> = Vec::new();
         let mut questions = Vec::new();
         // The words whose sentence Manna wrote, for the teacher.
         let mut written = Vec::new();
-        for (facts, clean) in self.clean() {
-            let (Some(sentence), Some((choices, right))) = (&clean.sentence, &clean.choices) else {
+        for w in self.words {
+            let facts = &w.facts;
+            let clean = w.clean.as_ref();
+            let real = facts.real.as_ref();
+            let Some(sentence) = clean
+                .and_then(|c| c.sentence.as_ref())
+                .or_else(|| real.map(|r| &r.text))
+            else {
                 continue;
             };
-            let lower = right.to_lowercase();
-            if answers.contains(&lower) {
+            let choices = clean
+                .and_then(|c| c.choices.as_ref())
+                .filter(|(_, right)| !answers.contains(&right.to_lowercase()));
+            if choices.is_none() && real.is_none() {
                 continue;
             }
-            answers.push(lower);
-            if clean.ai_sentence {
+            let ordered = choices.map(|(choices, right)| {
+                answers.push(right.to_lowercase());
+                let order = shuffled(self.seed, &facts.word, choices.clone());
+                (order, right.clone())
+            });
+            if clean.is_some_and(|c| c.ai_sentence) {
                 written.push(missing_notice(&facts.word));
             }
-            let order = shuffled(self.seed, &facts.word, choices.clone());
-            questions.push((facts, clean, sentence, order, right.clone()));
+            questions.push((facts, clean, sentence, ordered));
         }
         // All in the same place: turn the last one by one.
-        let place = |q: &(_, _, _, Vec<String>, String)| q.3.iter().position(|c| *c == q.4);
-        if questions.len() > 1 && questions.iter().all(|q| place(q) == place(&questions[0])) {
-            if let Some(last) = questions.last_mut() {
-                last.3.rotate_left(1);
+        let places: Vec<_> = questions
+            .iter()
+            .filter_map(|q| q.3.as_ref())
+            .map(|(order, right)| order.iter().position(|c| c == right))
+            .collect();
+        if places.len() > 1 && places.iter().all(|p| *p == places[0]) {
+            if let Some((order, _)) = questions.iter_mut().rev().find_map(|q| q.3.as_mut()) {
+                order.rotate_left(1);
             }
         }
+        let mut sources = Vec::new();
+        let mut chooses = false;
         let items: Vec<Item> = questions
             .into_iter()
             .enumerate()
-            .map(|(i, (facts, clean, sentence, options, right))| {
+            .map(|(i, (facts, clean, sentence, ordered))| {
+                if let Some(real) = &facts.real {
+                    sources.push(real);
+                }
+                let mark = facts.real.as_ref().map(|r| source_mark(&r.label));
                 let mut it = item(
                     id,
                     i + 1,
-                    AnswerFormat::Choice,
+                    AnswerFormat::Short,
                     format!(
-                        "\"{sentence}\" What does \"{}\" mean here? Which words helped you? ______________",
+                        "\"{sentence}\"{} What does \"{}\" mean here? Which words helped you? ______________",
+                        mark.unwrap_or_default(),
                         facts.word
                     ),
                 );
-                it.options = options;
-                it.answer = right;
-                it.evidence = clean.clue.clone().unwrap_or_default();
+                if let Some((options, right)) = ordered {
+                    chooses = true;
+                    it.answer_format = Some(AnswerFormat::Choice);
+                    it.options = options;
+                    it.answer = right;
+                    it.evidence = clean.and_then(|c| c.clue.clone()).unwrap_or_default();
+                }
                 it
             })
             .collect();
         let instructions = if items.is_empty() {
             "Read the word list on the last page. Find out what each word means."
-        } else {
+        } else if chooses {
             "Read each sentence. Choose what the word means here, and write the words that helped \
+             you. After you finish this part, check your guesses with the word list on the last page."
+        } else {
+            "Read each sentence. Write what the word means here, and write the words that helped \
              you. After you finish this part, check your guesses with the word list on the last page."
         };
         let mut b = block(WordStep::Guess, instructions, items);
         b.vocabulary = self.word_table();
+        if !sources.is_empty() {
+            written.push(sources_note(&sources));
+        }
         b.teacher_notes = written.join("\n");
         b.paragraph_ids = self
             .words
@@ -553,6 +600,7 @@ impl VocabSheet<'_> {
             WordStep::Synonyms => self.synonyms(),
             WordStep::Sorting => self.sorting(),
             WordStep::ConceptMap => self.concept_map(),
+            WordStep::Exams => self.exams(),
             WordStep::Write => Some(self.write()),
             WordStep::Share => Some(self.share()),
         }
@@ -675,6 +723,7 @@ mod tests {
             extras: &extras,
             seed: 7,
             lex: None,
+            picks: &[],
         };
         let blocks = sheet.blocks(&[], "o1");
         let of = |step| {
@@ -717,6 +766,7 @@ mod tests {
                 extras: &extras,
                 seed,
                 lex: None,
+                picks: &[],
             };
             let block = sheet.block(WordStep::Guess).unwrap();
             let places: Vec<usize> = block

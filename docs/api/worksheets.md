@@ -441,6 +441,7 @@ interface WsVocabApplied {
   version_no: number | null;        // 新版本；只有「不處理」時學習單不變，是 null
   glossed: string[]; left: string[];
   replaced: Array<{ base: string; sentences: number; left: number }>;  // sentences：改寫了幾句；left：本來可以換、但沒改（取消或沒有改寫）的句子
+  not_applied?: string[];  // 會改寫到歷屆試題原文、所以沒改的句子和原因；沒有時省略
   check: WsVocabCheck;              // 套用後重新分析（同一個版本、同一個目標級別）
   worksheet: WorksheetState;
 }
@@ -1050,6 +1051,7 @@ interface WsJob { step: /* …既有… */ | "words"; }
 | `family` | 詞族框與字形題；只有詞典確認有詞族的字，都沒有就沒有這一區 |
 | `chunks` | 逐字抄自課文的搭配詞，用整個片語造句；沒有就沒有這一區 |
 | `synonyms`／`sorting`／`concept_map` | 老師加選的活動 |
+| `exams` | 老師勾選、沒有當成例句的歷屆試題（見「歷屆試題例句」）；沒有就沒有這一區 |
 | `write` | 每個字一題造句（示範句只在教師版） |
 | `share` | 和同學口頭分享（沒有書寫行，有分享句型） |
 | `rate_again` | 再自評一次，加一題「最想再練哪個字」 |
@@ -1173,6 +1175,80 @@ interface WsJob { step: /* …既有… */ | "pattern"; }
 ```
 
 課文沒有這個句型時 `message` 是「這篇文章裡沒有這個句型，會改用你貼的課本例句。」，沒有貼例句時「這篇文章裡沒有這個句型，你也沒有貼課本例句，例句會由 AI 編寫。」。prompt `pattern_rule`，用量紀錄 `pattern_rule_asked`。
+
+---
+
+# 歷屆試題例句
+
+單字學習單和句型學習單可以放老師勾選的、真的出現在學測／統測英文試卷裡的句子（#643）。搜尋、原文和出處全部由程式處理，不呼叫模型。
+
+## 型別
+
+```ts
+interface RealExample {
+  material_id: number;
+  text: string;                     // 考卷原文
+  kind: "sentence" | "question";    // question：整題含選項
+  blank: boolean;                   // 句子裡有要填的空格
+  label: string;                    // 印出來的出處，例如「114 統測」
+  no: string;                       // 「第 12 題」「第 31–34 題」或 ""
+  word: string | null;              // 為哪個字挑的；句型是 null
+  source: "exam";
+}
+interface WorksheetSettings { /* … */ real_examples?: RealExample[]; }   // 沒有時沒有這個欄位
+// WordStep 多了 "exams"；句型的 ExampleSource 多了 "exam"，PatternExample 多了 label?: string
+```
+
+用戶端只送 `{ material_id, text, word? }`：`POST /api/prep-sessions` 與 `PATCH` 的 `options.real_examples`、`POST`／`PUT /api/worksheets` 的 `settings.real_examples`（整份取代；沒有這個欄位＝不改）。伺服器重新讀那份平台教材、找到一字不差的那一句，自己填出處；用戶端說的出處一律不採用。找不到 → 400「有歷屆試題的句子找不到原文了，請重新找一次。」。已經存好的（`material_id`＋`text`＋`word` 相同）直接沿用，考卷刪掉也不擋儲存。句型最多 6 句、單字合計最多 20 句（400「最多選 N 句歷屆試題。」）；重複的、字已經不在清單裡的直接丟掉；換了句型又沒有送 `real_examples`，舊句型的句子也丟掉。
+
+## `POST /api/exam-sentences`
+
+請求：`{ "words": [...] }`（1–12 個）或 `{ "pattern": "found that" }`（≤ 120 字元），只能一種（400「請先填要教的字或句型。」）。
+
+```ts
+{
+  papers: number;            // 搜尋了幾份試卷
+  message: string | null;    // 沒有試卷、或句型沒有固定字（「S + V + O」）時
+  groups: {
+    word: string | null;     // 句型搜尋只有一組，word = null
+    more: number;            // 沒列出來的
+    hits: { material_id, text, parts: { text, hit }[], kind, blank, label, no }[];
+  }[];
+}
+```
+
+- **試卷**：平台教材、用途是教材、分類「學測英文」或「統測英文」、文字可讀。標題、檔名或標籤有 答案、解析、詳解、指引、特色、說明、詞彙、答題卷、答案卷、評分、級分、統計、參考試卷、研討、意見、反映 的不算；其餘要有 試題／試卷，或內容看起來是考卷。年度（80–199）依序看標題、檔名、標籤、內文開頭的「114 學年度」，沒有年度就不用。
+- **同一份考卷**：標題、檔名或標籤有「外語群」的統測另標「統測外語群」（和共同科目是兩份考卷，同一句兩邊都列）。同一個標示有不是 OCR 讀的那一份時，OCR 讀的那份不搜（OCR 會漏題號、移動空格）。
+- **題組**：「第 21–24 題為題組」或「▲ …第21 － 24題…」（只認 ▲、△；寫單選題、多選題、每題的行不算）。偶數頁、奇數頁各自重複的頁首頁尾和「第 N 頁 … 共 N 頁」不算內文。
+- **空格**：Word 檔的底線空格見 `docs/api/knowledge.md`「文字擷取與段落」。PDF 短文裡沒有底線、只印題號的空格，按題號順序認出來寫成 `__21__`；篇章結構（選項一半以上是句子）的空格代表整句，直接拿掉。
+- **原文**：讀卷時把 PDF 的合字（「ﬁ」「ﬃ」等，U+FB00–U+FB06）換回字母、去掉軟連字號和零寬字元；回傳、儲存和比對都用這份文字。
+- **克漏字**：只有 (A)–(D) 的題目，配上同一題組短文裡有那個空格的句子（「People would 3 the umbrella every day. (A) carry … (D) sell」），就能單獨使用、拆成選擇題；沒有題號時，只有選項組數等於空格數才按順序配。配不出來的照原樣。已經在題目裡的短文挖空句不再另列。
+- **選項庫、篇章結構**（沒有題幹，選項到 (L)）：選項本身是完整句子時，命中的是那一句（不含代號）；否則單字命中整組。
+- **單字**：任何詞形，或同一詞族（waste → wasteful）；片語要連在一起。只有選項裡有 → 整題。題幹有空格 → 整題。
+- **句型**：固定字要照順序，被 S、V、adj.、… 分開的幾段之間至少 1 個字（… 、子句、主詞最多 25，其他最多 8），同一段的字要相鄰（「found that」不會找到「found out that」）。兩段之間只有 adj./adv. 時，中間要有形容詞或副詞。
+- **排序與上限**：字本身先於詞族、句型打的字先於它的變化形（搜「found that」時「find that」排後面）；完整句子、整題、挖空句；年度新的在前。每個字最多 8 筆、句型最多 20 筆。同一句只出現一次（PDF 和 Word 版的同一份考卷算同一句）。
+- 用量紀錄 `exam_sentences_searched` 只記數量。
+
+### 試題索引
+
+考卷的句子和題目切好存起來，搜尋不必每次重讀重切。索引只挑出**可能**符合的項目，符不符合仍由同一套比對程式決定，所以結果和整份掃描一字不差。和教材的語意索引（`docs/SEARCH.md`「語意搜尋」）是兩回事：不用嵌入服務。
+
+| 項目 | 內容 |
+|---|---|
+| 存什麼 | `exam_papers`：每份看過的平台教材一列（出處標示、年度、是否 OCR、用到的字、指紋；不是考卷的 `label` 是 NULL）。`exam_entries`：短文的每一句、每一題，各帶自己的字（GIN 索引） |
+| 何時更新 | 指紋（標題、檔名、標籤、分類、文字來源與狀態、範圍、段落、版本）變了的教材才重做；刪掉或改了分類的跟著移除。背景索引每次先跑這一步（嵌入關閉時也跑），每次搜尋和存檔確認前再比一次指紋 |
+| 改了切法要做什麼 | 讀卷、切題、切句的程式（`papers.rs`、`units.rs`、`sentences.rs`、考卷重建 `materials::exam`）改了，就加 `papers.rs` 的 `INDEX_VERSION` |
+
+程式：`worksheet/exam_sentences/index.rs`（存與查，不知道什麼是考卷）。
+
+## 印在學習單上
+
+句子或題幹後面緊接「（114 統測）」，學生版和教師版都有；題號只寫在該區的 `teacher_notes`，用句子開頭的四個字指認（學習單自己的題號是整份連著編的）：「出處："The air is cool…" 114 統測 第 9–10 題；…」。考題沒有附答案。
+
+- **單字學習單**：課文沒有的字，第一句含有該字本身、沒有空格的句子就是它的例句（猜意思題與字詞表，不再有「例句由 AI 編寫」）；其他勾選的放在新步驟 `exams`「See the Words in Real Exams」（在造句之前）。能乾淨拆成 (A)–(D) 的整題做成選擇題。
+- **句型學習單**：例句順序是課本、勾選的試題句子（全部都放）、課文、AI；勾選的整題放在練習最後。
+- **Manna 不能改寫**：和 Manna 對話、逐區修改時，「（出處）」出現次數多過一字不差的原句就不套用（`worksheet::checks::real_quotes`）：「歷屆試題的句子要和原文一樣，不能改寫。可以刪掉這一句，或寫成沒有出處的新句子。」。單字和句型學習單上，勾選裡沒有的「（NNN 學測）」「（NNN 統測）」也不能新增。詞彙級別檢查的套用也一樣：那一處不改，回應的 `not_applied` 說明，其他照常套用。差異化學習單三版都不改這些題目。老師自己打字不受限。
+- `POST /api/pattern-rule` 多一個選填的 `real_examples`（勾了幾句）：課文沒有這個句型而有勾時，`message` 是「這篇文章裡沒有這個句型，會用你選的歷屆試題句子。」。
 
 ---
 

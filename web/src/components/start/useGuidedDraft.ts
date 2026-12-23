@@ -8,6 +8,7 @@ import { sampleName, type Sample } from "../template/SampleChooser";
 import type { FixedPresetId } from "../../lib/bloom";
 import { READING_MODES, type HomeTool, type ReadingMode, type SheetKind } from "../../lib/create";
 import { parseWords, wordsValue } from "../../lib/vocab";
+import { livePicks, pickedCount, type ExamSearch, type ExamSubject, type PickedExample } from "../../lib/realExamples";
 import {
   APPROACH_LABEL,
   approachLabel,
@@ -114,6 +115,9 @@ export function useGuidedDraft({
     initial?.patternSuggestions ?? null,
   );
   const [patternRule, setPatternRule] = useState<PatternRuleDraft | null>(initial?.patternRule ?? null);
+  /** 歷屆試題例句: every tick (see `livePicks`) and the last search's answer. */
+  const [realPicks, setRealPicks] = useState<PickedExample[]>(initial?.realPicks ?? []);
+  const [examSearch, setExamSearch] = useState<ExamSearch | null>(initial?.examSearch ?? null);
   /** 這次的設定 (#328): 班級 (null: 不指定), a Bloom preset (null: 自動) and 題型 (empty: 自動). */
   const [classPick, setClassPick] = useState<number | null>(initial?.classId ?? null);
   const [bloom, setBloom] = useState<FixedPresetId | null>(initial?.bloom ?? null);
@@ -156,8 +160,10 @@ export function useGuidedDraft({
       patternDone,
       patternSuggestions,
       patternRule,
+      realPicks,
+      examSearch,
     }),
-    [text, choice, sample, tool, keptAsText, selection, longOk, unitPick, mode, count, modeDone, later, classPick, bloom, formats, pictures, sheetKind, words, wordsDone, wordExtras, suggestions, pattern, examples, approach, patternDone, patternSuggestions, patternRule],
+    [text, choice, sample, tool, keptAsText, selection, longOk, unitPick, mode, count, modeDone, later, classPick, bloom, formats, pictures, sheetKind, words, wordsDone, wordExtras, suggestions, pattern, examples, approach, patternDone, patternSuggestions, patternRule, realPicks, examSearch],
   );
   // Kept per history entry: Back finds the page as it was, even after it was left for a session.
   useEffect(() => {
@@ -185,6 +191,16 @@ export function useGuidedDraft({
   const parsedWords = parseWords(words);
   const sentencePattern = designing && sheetKind === "pattern";
   const parsedExamples = parseExamples(examples);
+  /** What 「找歷屆試題」 is about now, and the ticks that count for it. */
+  const examSubject: ExamSubject | null = vocabulary
+    ? { words: parsedWords.words }
+    : sentencePattern
+      ? { pattern: cleanPattern(pattern) }
+      : null;
+  const examPicks = examSubject ? livePicks(realPicks, examSubject) : [];
+  /** An answered row, with how many sentences were ticked. */
+  const withPicks = (value: string) =>
+    examPicks.length > 0 ? `${value}（${pickedCount(examPicks.length)}）` : value;
   /** What the rule is asked about now. */
   const ruleQuestion = ruleKey(choice ? materialFields(choice) : null, selection, pattern, parsedExamples.examples);
   const ruleNow = patternRule?.key === ruleQuestion ? patternRule : null;
@@ -265,9 +281,9 @@ export function useGuidedDraft({
         return value ? { key: step, label: ROW_KIND, value } : null;
       }
       case "words":
-        return { key: step, label: ROW_WORDS, value: wordsValue(parsedWords.words) };
+        return { key: step, label: ROW_WORDS, value: withPicks(wordsValue(parsedWords.words)) };
       case "pattern":
-        return { key: step, label: ROW_PATTERN, value: cleanPattern(pattern) };
+        return { key: step, label: ROW_PATTERN, value: withPicks(cleanPattern(pattern)) };
       case "rule":
         return { key: step, label: ROW_RULE, value: RULE_CONFIRMED };
       case "approach":
@@ -334,6 +350,12 @@ export function useGuidedDraft({
     parsedExamples,
     ruleQuestion,
     ruleNow,
+    realPicks,
+    setRealPicks,
+    examSearch,
+    setExamSearch,
+    examSubject,
+    examPicks,
     later,
     setLater,
     editing,

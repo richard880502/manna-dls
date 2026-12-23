@@ -7,6 +7,8 @@ import { WordsCard, useWordSuggestions } from "./WordsCard";
 import { PatternCard, usePatternSuggestions } from "./PatternCard";
 import { RuleCard, usePatternRule } from "./RuleCard";
 import { PATTERN_NAME, cleanPattern } from "../../lib/pattern";
+import { ruleNote, toSend } from "../../lib/realExamples";
+import { useExamSentences } from "./useExamSentences";
 import { asksValue, cleanAsks } from "../../lib/pictureAsks";
 import { ErrorText } from "../common";
 import { StepwiseForm } from "../home/StepwiseDialog";
@@ -206,6 +208,12 @@ export function GuidedStart({
     parsedExamples,
     ruleQuestion,
     ruleNow,
+    realPicks,
+    setRealPicks,
+    examSearch,
+    setExamSearch,
+    examSubject,
+    examPicks,
     setLater,
     setEditing,
     draftNow,
@@ -241,6 +249,7 @@ export function GuidedStart({
   /** The pattern card and the rule as they were when 改 opened them, so 不改了 can put them back. */
   const patternBefore = useRef({ pattern, examples, approach });
   const ruleBefore = useRef(patternRule);
+  const picksBefore = useRef(realPicks);
   const classes = useActiveClasses();
   const [dialog, setDialog] = useState<StartDialog | null>(null);
   /** 上次用這個 on the mode card: what this browser chose last time, read once. */
@@ -275,6 +284,7 @@ export function GuidedStart({
   const suggest = useWordSuggestions(articleKey, setSuggestions);
   const suggestPattern = usePatternSuggestions(articleKey, setPatternSuggestions);
   const askRule = usePatternRule(ruleQuestion, setPatternRule);
+  const searchExams = useExamSentences(examSubject, setExamSearch);
   const countValue = count.trim() === "" ? null : Number(count);
   /** A class kept from before that is gone (archived, deleted) is not sent, as the row then says. */
   const classId = classPick !== null && (classes === null || classes.some((c) => c.id === classPick)) ? classPick : null;
@@ -435,6 +445,7 @@ export function GuidedStart({
         ...(classId !== null ? { class_id: classId } : {}),
         pattern: cleanPattern(pattern),
         examples: parsedExamples.examples,
+        ...(examPicks.length > 0 ? { real_examples: examPicks.length } : {}),
       },
       replace,
     );
@@ -489,6 +500,7 @@ export function GuidedStart({
         ...(selection && material && "material_id" in material ? { paragraph_ids: selection } : {}),
         ...(vocabulary ? { words: parseWords(words).words } : {}),
         ...(vocabulary && wordExtras.length > 0 ? { word_extras: wordExtras } : {}),
+        ...(examPicks.length > 0 ? { real_examples: toSend(examPicks) } : {}),
         ...(rule
           ? {
               pattern: {
@@ -750,6 +762,21 @@ export function GuidedStart({
     );
   }
 
+  /** What the words card and the pattern card show of 「找歷屆試題」. */
+  const exams = {
+    search: examSearch,
+    loading: searchExams.loading,
+    picks: realPicks,
+    onPicks: setRealPicks,
+    onSearch: () => {
+      if (examSubject) {
+        void searchExams.ask(
+          "words" in examSubject ? { words: [...examSubject.words] } : { pattern: examSubject.pattern },
+        );
+      }
+    },
+  };
+
   function wordsCard() {
     return (
       <WordsCard
@@ -763,6 +790,7 @@ export function GuidedStart({
         onSuggest={() => {
           if (material) void suggest.ask(materialRequest(material));
         }}
+        exams={exams}
         onDone={() => {
           setWordsDone(true);
           setEditing(null);
@@ -775,6 +803,7 @@ export function GuidedStart({
                 className="text-link is-plain"
                 onClick={() => {
                   setWords(wordsBefore.current);
+                  setRealPicks(picksBefore.current);
                   setEditing(null);
                 }}
               >
@@ -819,6 +848,7 @@ export function GuidedStart({
         onSuggest={() => {
           if (material) void suggestPattern.ask(materialRequest(material));
         }}
+        exams={exams}
         onDone={() => {
           setPatternDone(true);
           setEditing(null);
@@ -829,6 +859,7 @@ export function GuidedStart({
             setPattern(patternBefore.current.pattern);
             setExamples(patternBefore.current.examples);
             setApproach(patternBefore.current.approach);
+            setRealPicks(picksBefore.current);
           })
         }
       />
@@ -842,6 +873,7 @@ export function GuidedStart({
         headingRef={headingRef}
         busy={busy}
         rule={ruleNow}
+        note={ruleNote(ruleNow?.message ?? null, examPicks.length, parsedExamples.examples.length)}
         loading={askRule.loading}
         onEdit={(rule) => setPatternRule((r) => (r ? { ...r, ...rule, edited: true } : r))}
         onUse={() => {
@@ -1037,6 +1069,7 @@ export function GuidedStart({
           if (key === "tool") onLeave(draftNow());
           else {
             if (key === "words") wordsBefore.current = words;
+            picksBefore.current = realPicks;
             if (key === "pattern" || key === "approach") patternBefore.current = { pattern, examples, approach };
             if (key === "rule") ruleBefore.current = patternRule;
             setEditing(key === "approach" ? "pattern" : key);

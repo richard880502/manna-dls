@@ -330,7 +330,7 @@
   min-width: 0;
 }
 
-.pattern-fields :is(input:not([type="radio"]), textarea) {
+.pattern-fields :is(input:not([type="radio"], [type="checkbox"]), textarea) {
   width: 100%;
 }
 
@@ -354,4 +354,22 @@
   /* Room for the bullets: outside, they would sit on the card's left line. */
   padding-left: 1.2em;
   overflow-wrap: anywhere;
+}
+
+/* 歷屆試題例句 (#643): the found sentences as `.start-word` rows; the found words are bold, not highlighted. */
+.real-examples {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  min-width: 0;
+}
+
+.real-examples p {
+  margin: 0;
+}
+
+.real-examples mark {
+  padding: 0;
+  background: none;
+  font-weight: var(--weight-strong);
 }

@@ -1,6 +1,7 @@
 mod document;
 mod kinds;
 mod labels_settings;
+mod real_examples;
 mod rules;
 #[cfg(test)]
 mod tests;
@@ -38,6 +39,10 @@ pub use labels_settings::{
     PatternApproach, PatternAsk, MAX_PATTERN_EXAMPLES, MSG_EXAMPLE_LONG, MSG_NEED_PATTERN,
     MSG_NEED_RULE, MSG_PATTERN_LONG, MSG_RULE_LONG, MSG_TOO_MANY_EXAMPLES, PATTERN_CHARS,
     PATTERN_EXAMPLE_CHARS, PATTERN_RULE_CHARS,
+};
+pub use real_examples::{
+    normalise_examples, source_mark, split_options, still_hold, ExampleKind, RealExample,
+    RealSource, MAX_PATTERN_PICKS, MAX_WORD_PICKS, MSG_NO_KEY,
 };
 pub use rules::{
     auto_filename, auto_title, exit_count, item_budget, pattern_filename, pattern_title, resolve,

@@ -634,6 +634,8 @@ pub enum WordStep {
     Synonyms,
     Sorting,
     ConceptMap,
+    /// 歷屆試題: the picks the teacher made beyond the words' own sentences.
+    Exams,
     Write,
     Share,
     RateAgain,
@@ -642,7 +644,10 @@ pub enum WordStep {
 impl WordStep {
     /// The steps every version of a 差異化學習單 prints the same.
     pub fn same_in_all_versions(self) -> bool {
-        matches!(self, Self::Rate | Self::Share | Self::RateAgain)
+        matches!(
+            self,
+            Self::Rate | Self::Exams | Self::Share | Self::RateAgain
+        )
     }
 }
 
@@ -678,6 +683,8 @@ impl PatternStep {
 pub enum ExampleSource {
     Textbook,
     Article,
+    /// A past exam paper the teacher picked from (歷屆試題).
+    Exam,
     #[default]
     Ai,
 }
@@ -689,6 +696,9 @@ pub struct PatternExample {
     pub source: ExampleSource,
     /// The article's paragraph, for [`ExampleSource::Article`].
     pub paragraph_id: Option<String>,
+    /// 「114 統測」, for [`ExampleSource::Exam`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
 }
 
 /// What a 句型學習單 was made with besides the teacher's own settings: needed to build a

@@ -13,9 +13,11 @@ import {
   WORDS_Q,
   wordLevel,
 } from "../../lib/start";
+import type { ExamSearch, PickedExample } from "../../lib/realExamples";
 import { addWord, hasWord, parseWords, removeWord } from "../../lib/vocab";
 import { ErrorText } from "../common";
 import { WordsBox } from "../worksheet/WordFields";
+import { ExamSearchButton, RealExamples } from "./RealExamples";
 import { StartCard } from "./StartCard";
 import { useKeyedAsk } from "./useKeyedAsk";
 
@@ -42,6 +44,15 @@ export function useWordSuggestions(key: string, keep: (next: WordSuggestions | n
   return { loading, ask };
 }
 
+/** 「找歷屆試題」 on a card: what the guided start keeps of it. */
+export interface ExamProps {
+  search: ExamSearch | null;
+  loading: boolean;
+  picks: readonly PickedExample[];
+  onPicks: (next: PickedExample[]) => void;
+  onSearch: () => void;
+}
+
 /** 「這次要教哪些字？」: the box, and what Manna suggests from the article to tick into it. */
 export function WordsCard({
   step,
@@ -53,6 +64,7 @@ export function WordsCard({
   loading,
   onSuggest,
   onDone,
+  exams,
   quiet,
 }: {
   step: string;
@@ -65,6 +77,7 @@ export function WordsCard({
   loading: boolean;
   onSuggest: () => void;
   onDone: () => void;
+  exams: ExamProps;
   quiet: ReactNode;
 }) {
   /** 好了 was pressed on what cannot be sent; the message goes when the box changes. */
@@ -84,6 +97,13 @@ export function WordsCard({
         <button type="button" className="secondary-button" disabled={busy || loading} onClick={onSuggest}>
           {SUGGEST_WORDS}
         </button>
+        <ExamSearchButton
+          disabled={busy || exams.loading}
+          onClick={() => {
+            if (parsed.error || parsed.words.length === 0) setRefused(true);
+            else exams.onSearch();
+          }}
+        />
       </div>
       {loading && (
         <p className="quiet-note" role="status">
@@ -133,6 +153,7 @@ export function WordsCard({
           </div>
         </>
       )}
+      <RealExamples subject={{ words: parsed.words }} disabled={busy} {...exams} />
       <div className="start-go">
         <button
           type="button"

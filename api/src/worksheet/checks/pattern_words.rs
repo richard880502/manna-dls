@@ -3,6 +3,8 @@
 //! fills (S, V, adj., clause). A pattern named only by grammar terms (「past perfect」) has none.
 
 use super::sheet_text::{same_word, tokens};
+use crate::vocabulary::{inflection_candidates, irregular_verb_bases};
+use crate::word_family::NOT_INFLECTED;
 
 /// Words of a pattern that stand for something else or name a piece of grammar.
 const TERMS: [&str; 66] = [
@@ -165,23 +167,40 @@ fn without_optional(text: &str) -> String {
         .collect()
 }
 
-/// The fixed words of `pattern` in order.
-pub fn fixed_words(pattern: &str) -> Vec<Slot> {
+/// What stands in a pattern, in order.
+enum Piece {
+    Fixed(Slot),
+    /// A place a sentence fills, by the word the pattern names it with.
+    Place(Vec<String>),
+    /// 「…」
+    Ellipsis,
+}
+
+fn parse(pattern: &str) -> Vec<Piece> {
     let mut text = without_optional(pattern)
         .replace('’', "'")
         .replace("p.p.", "pp")
         .replace("P.P.", "pp")
-        .replace("...", "+")
-        .replace(['…', ',', ';', ':', '=', '"', '“', '”', '?', '!'], "+");
+        .replace("...", "+…+")
+        .replace('…', "+…+")
+        .replace([',', ';', ':', '=', '"', '“', '”', '?', '!'], "+");
     // 「so / such」 is one slot.
     while text.contains(" /") || text.contains("/ ") {
         text = text.replace(" /", "/").replace("/ ", "/");
     }
-    text.split('+').flat_map(fixed_in).collect()
+    let mut out = Vec::new();
+    for piece in text.split('+') {
+        if piece.trim() == "…" {
+            out.push(Piece::Ellipsis);
+        } else {
+            out.extend(pieces_in(piece));
+        }
+    }
+    out
 }
 
-/// The fixed words of one piece of a pattern, between two 「+」 or gaps.
-fn fixed_in(piece: &str) -> Vec<Slot> {
+/// The fixed words and places of one piece of a pattern, between two 「+」 or gaps.
+fn pieces_in(piece: &str) -> Vec<Piece> {
     let slots: Vec<Vec<(Part, String)>> = piece
         .split_whitespace()
         .map(|chunk| {
@@ -205,33 +224,105 @@ fn fixed_in(piece: &str) -> Vec<Slot> {
     slots
         .iter()
         .enumerate()
-        .filter_map(|(i, slot)| {
+        .filter(|(_, slot)| !slot.is_empty())
+        .map(|(i, slot)| {
             let term = only_terms || has(i + 1, Part::Term) || i > 0 && has(i - 1, Part::Term);
             let words: Slot = slot
                 .iter()
                 .filter(|(p, _)| *p == Part::Word || *p == Part::SometimesTerm && !term)
                 .map(|(_, w)| w.clone())
                 .collect();
-            (!words.is_empty()).then_some(words)
+            if words.is_empty() {
+                Piece::Place(slot.iter().map(|(_, w)| w.clone()).collect())
+            } else {
+                Piece::Fixed(words)
+            }
         })
         .collect()
 }
 
-/// The words of a sentence, contractions taken apart (「it's」 → 「it」「's」).
-fn words_of(sentence: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    for (_, _, t) in tokens(sentence) {
-        if let Some(stem) = t.strip_suffix("n't") {
-            out.push(
-                match stem {
-                    "ca" => "can",
-                    "wo" => "will",
-                    "sha" => "shall",
-                    other => other,
+/// The fixed words of `pattern` in order.
+pub fn fixed_words(pattern: &str) -> Vec<Slot> {
+    parse(pattern)
+        .into_iter()
+        .filter_map(|p| match p {
+            Piece::Fixed(slot) => Some(slot),
+            _ => None,
+        })
+        .collect()
+}
+
+/// What may stand between two runs of fixed words.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Gap {
+    /// 1–8 words.
+    Short,
+    /// 1–25 words: 「…」, a clause or a subject.
+    Long,
+    /// 1–8 words with an adjective or adverb among them.
+    Describing,
+}
+
+/// Fixed words that stand next to each other in a sentence, and what may stand before them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Run {
+    pub slots: Vec<Slot>,
+    pub gap: Gap,
+}
+
+const DESCRIBING: [&str; 4] = ["adj", "adv", "adjective", "adverb"];
+
+/// The gap that places (and 「…」) between two fixed words make.
+fn gap_of(places: &[String], ellipsis: bool) -> Gap {
+    let long = |w: &String| w == "clause" || w.trim_end_matches(char::is_numeric) == "s";
+    if ellipsis || places.iter().any(long) {
+        Gap::Long
+    } else if !places.is_empty() && places.iter().all(|w| DESCRIBING.contains(&w.as_str())) {
+        Gap::Describing
+    } else {
+        Gap::Short
+    }
+}
+
+/// The fixed words of `pattern` cut into [`Run`]s wherever it has a place or a gap.
+pub fn runs(pattern: &str) -> Vec<Run> {
+    let mut out: Vec<Run> = Vec::new();
+    let (mut places, mut ellipsis) = (Vec::new(), false);
+    for piece in parse(pattern) {
+        match piece {
+            Piece::Place(words) => places.extend(words),
+            Piece::Ellipsis => ellipsis = true,
+            Piece::Fixed(slot) => {
+                let apart = ellipsis || !places.is_empty();
+                match out.last_mut() {
+                    Some(run) if !apart => run.slots.push(slot),
+                    _ => out.push(Run {
+                        slots: vec![slot],
+                        gap: gap_of(&places, ellipsis),
+                    }),
                 }
-                .to_string(),
-            );
-            out.push("not".to_string());
+                places.clear();
+                ellipsis = false;
+            }
+        }
+    }
+    out
+}
+
+/// The words of a sentence with their place (bytes), contractions taken apart (「it's」 → 「it」
+/// 「's」, both at the whole word's place).
+pub(crate) fn word_spans(sentence: &str) -> Vec<(usize, usize, String)> {
+    let mut out = Vec::new();
+    for (from, to, t) in tokens(sentence) {
+        let mut push = |word: &str| out.push((from, to, word.to_string()));
+        if let Some(stem) = t.strip_suffix("n't") {
+            push(match stem {
+                "ca" => "can",
+                "wo" => "will",
+                "sha" => "shall",
+                other => other,
+            });
+            push("not");
             continue;
         }
         match ["'s", "'re", "'m", "'ve", "'d", "'ll"]
@@ -239,13 +330,46 @@ fn words_of(sentence: &str) -> Vec<String> {
             .find_map(|end| t.strip_suffix(end).map(|stem| (stem, *end)))
         {
             Some((stem, end)) => {
-                out.push(stem.to_string());
-                out.push(end.to_string());
+                push(stem);
+                push(end);
             }
-            None => out.push(t),
+            None => push(&t),
         }
     }
     out
+}
+
+/// Words that are never inflected: 「toes」 is not 「to」.
+const FUNCTION_WORDS: [&str; 30] = [
+    "it", "that", "to", "so", "as", "the", "not", "only", "but", "also", "than", "of", "for", "in",
+    "on", "at", "by", "no", "or", "and", "if", "such", "too", "both", "either", "neither", "nor",
+    "with", "there", "here",
+];
+
+/// Whether `token` is the fixed word `word` in a search: the word, one of its own forms, but
+/// not a word it only looks like (「founded」 is not 「found」, the past of 「find」).
+pub(crate) fn is_fixed_word(token: &str, word: &str) -> bool {
+    if matches!(word, "a" | "an" | "have" | "had" | "would" | "will") || BE.contains(&word) {
+        return is_word(token, word);
+    }
+    if token == word {
+        return true;
+    }
+    if FUNCTION_WORDS.contains(&word) {
+        return false;
+    }
+    let of = |base: &str| {
+        !NOT_INFLECTED.contains(&token)
+            && inflection_candidates(token, false)
+                .iter()
+                .any(|c| c == base)
+    };
+    let bases = irregular_verb_bases(word);
+    if bases.is_empty() {
+        of(word)
+    } else {
+        bases.iter().any(|base| token == *base || of(base))
+    }
 }
 
 fn is_word(token: &str, word: &str) -> bool {
@@ -263,7 +387,7 @@ fn is_word(token: &str, word: &str) -> bool {
 /// Whether `sentence` has the fixed words in their order. Without fixed words there is nothing
 /// to look for: true.
 pub fn in_order(sentence: &str, fixed: &[Slot]) -> bool {
-    let mut tokens = words_of(sentence).into_iter();
+    let mut tokens = word_spans(sentence).into_iter().map(|(_, _, t)| t);
     fixed
         .iter()
         .all(|slot| tokens.any(|t| slot.iter().any(|w| is_word(&t, w))))
@@ -303,6 +427,37 @@ mod tests {
         assert_eq!(fixed("used to + base form"), ["used", "to"]);
         assert_eq!(fixed("present perfect with since"), ["with", "since"]);
         assert!(fixed("past simple").is_empty());
+    }
+
+    #[test]
+    fn runs_are_cut_at_places_and_gaps() {
+        let shown = |p: &str| -> Vec<(Gap, String)> {
+            let words = |r: &Run| r.slots.iter().map(|s| s.join("/")).collect::<Vec<_>>();
+            runs(p)
+                .iter()
+                .map(|r| (r.gap, words(r).join(" ")))
+                .collect()
+        };
+        assert_eq!(
+            shown("found that"),
+            [(Gap::Short, "found that".to_string())]
+        );
+        assert_eq!(
+            shown("so + adj. + that + S + V"),
+            [(Gap::Short, "so".into()), (Gap::Describing, "that".into())]
+        );
+        assert_eq!(shown("not only … but also …")[1].0, Gap::Long);
+        assert_eq!(shown("prefer A to B")[1], (Gap::Short, "to".to_string()));
+        assert_eq!(shown("It takes + O + to V")[1].0, Gap::Short);
+        assert!(runs("S + V + O").is_empty());
+    }
+
+    #[test]
+    fn a_fixed_word_keeps_its_own_forms() {
+        assert!(is_fixed_word("finds", "found"));
+        assert!(!is_fixed_word("founded", "found"));
+        assert!(is_fixed_word("looking", "look"));
+        assert!(!is_fixed_word("toes", "to"));
     }
 
     #[test]

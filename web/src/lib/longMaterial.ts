@@ -5,7 +5,8 @@ import type { MaterialChoice, PrepSession, Sample, PatternSuggestion, WordSugges
 import { readAsks } from "./pictureAsks";
 import { TIERED_NAME, TOOL_CHIP, type HomeTool, type ReadingMode, type SheetKind, type Tool } from "./create";
 import { VOCAB_NAME, orderedExtras } from "./vocab";
-import { PATTERN_NAME, fullAsk, ruleKey } from "./pattern";
+import { cleanPattern, PATTERN_NAME, fullAsk, ruleKey } from "./pattern";
+import { picksFromSession, readPicks, type ExamSearch, type PickedExample } from "./realExamples";
 import type { FixedPresetId } from "./bloom";
 import type { ChatTool } from "./start";
 
@@ -180,6 +181,9 @@ export interface HomeDraft {
   patternSuggestions?: PatternSuggestions | null;
   /** The rule as Manna wrote it and the teacher changed it. */
   patternRule?: PatternRuleDraft | null;
+  /** 歷屆試題例句: the ticked sentences and what the last search answered (both sheet kinds). */
+  realPicks?: PickedExample[];
+  examSearch?: ExamSearch | null;
 }
 
 export interface WordSuggestions {
@@ -260,6 +264,8 @@ function asDraft(value: unknown): HomeDraft | null {
     patternSuggestions:
       v.patternSuggestions && Array.isArray(v.patternSuggestions.patterns) ? v.patternSuggestions : null,
     patternRule: v.patternRule && typeof v.patternRule.form === "string" ? v.patternRule : null,
+    realPicks: readPicks(v.realPicks),
+    examSearch: v.examSearch && Array.isArray(v.examSearch.groups) ? v.examSearch : null,
   };
 }
 
@@ -323,6 +329,7 @@ export function draftFromSession(s: PrepSession): HomeDraft {
         ? { sheetKind: "reading" as const, mode: "during" as const, modeDone: true }
         : kind === "vocabulary"
           ? {
+              realPicks: picksFromSession(s),
               sheetKind: "vocabulary" as const,
               words: (s.options?.words ?? []).join("\n"),
               wordsDone: (s.options?.words ?? []).length > 0,
@@ -343,6 +350,7 @@ function patternFromSession(s: PrepSession): Partial<HomeDraft> {
   const selection = selected && selected.length > 0 ? selected : null;
   return {
     sheetKind: "pattern",
+    realPicks: picksFromSession(s, cleanPattern(ask.pattern)),
     pattern: ask.pattern,
     examples: ask.examples.join("\n"),
     approach: ask.approach,

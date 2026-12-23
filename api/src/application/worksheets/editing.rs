@@ -10,10 +10,11 @@ use crate::materials::PastedMaterial;
 use crate::serde_support::double_option;
 use crate::validation::max_chars_400;
 use crate::worksheet::ai as ws_ai;
+use crate::worksheet::exam_sentences;
 use crate::worksheet::template::{prefill_settings, store as tpl_store};
 use crate::worksheet::{
-    auto_filename, auto_title, safe_filename, suggest_direct, Brief, Content, Material,
-    SettingsPatch, GEN_OBJECTIVES, MAX_TITLE_CHARS,
+    auto_filename, auto_title, safe_filename, still_hold, suggest_direct, Brief, Content, Material,
+    Settings, SettingsPatch, GEN_OBJECTIVES, MAX_TITLE_CHARS,
 };
 use crate::worksheet::{images, store, thumbnail, vocab};
 use crate::AppState;
@@ -79,6 +80,20 @@ pub async fn save(state: &AppState, teacher_id: i64, id: i64, req: SaveWorksheet
         None => ws.template_id.is_some(),
     };
     check_template_output(has_template, &settings)?;
+    let pattern_of = |s: &Settings| s.pattern.as_ref().map(|p| p.pattern.clone());
+    let pattern = pattern_of(&settings);
+    let same_pattern = pattern == pattern_of(&ws.settings);
+    // A new pattern leaves the old one's picks behind.
+    if !same_pattern
+        && req
+            .settings
+            .as_ref()
+            .is_some_and(|p| p.real_examples.is_none())
+    {
+        settings.real_examples = still_hold(&settings.real_examples, false);
+    }
+    let known = still_hold(&ws.settings.real_examples, same_pattern);
+    exam_sentences::resolve(db, &mut settings.real_examples, &known, pattern.as_deref()).await?;
     let request = match &req.request {
         Some(r) => Some(checked_request(r.as_deref().unwrap_or_default())?),
         None => None,

@@ -1,6 +1,7 @@
 //! 單字學習單 (#642): what the two calls write for each word, and the rules the code holds it
 //! to. A word never leaves the sheet: what fails here is only left out of its activity.
 
+use crate::worksheet::RealExample;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -69,6 +70,8 @@ pub struct WordFacts {
     /// The article's sentence with the word, and its paragraph; `None`: the article lacks it.
     pub sentence: Option<String>,
     pub paragraph_id: Option<String>,
+    /// The exam sentence the teacher picked that is `sentence`, when the article lacks the word.
+    pub real: Option<RealExample>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]

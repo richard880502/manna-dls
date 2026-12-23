@@ -21,6 +21,7 @@ pub mod extract;
 pub mod ocr;
 pub mod pages;
 pub mod pictures;
+pub mod reread;
 pub mod store;
 pub mod thumbnail;
 

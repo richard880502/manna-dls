@@ -24,7 +24,7 @@ use crate::worksheet::checks::pattern_sheet::{
 use crate::worksheet::checks::pattern_words::fixed_words;
 use crate::worksheet::{
     Block, Chosen, Content, Level, Objective, Origin, Output, PatternApproach, PatternAsk,
-    PatternMemo, PatternStep, Settings, MSG_NEED_PATTERN,
+    PatternMemo, PatternStep, RealExample, Settings, MSG_NEED_PATTERN,
 };
 use crate::AppState;
 
@@ -62,6 +62,19 @@ pub(super) fn sheet_ask(input: &RunInput) -> Option<&PatternAsk> {
         .or(input.worksheet.settings.pattern.as_ref())
 }
 
+/// The exam picks of the sheet: those it was made with, like its pattern.
+fn sheet_picks(input: &RunInput) -> Vec<RealExample> {
+    let chosen = input.content.chosen.as_ref();
+    chosen
+        .filter(|c| c.settings.pattern.is_some())
+        .map_or(&input.worksheet.settings, |c| &c.settings)
+        .real_examples
+        .iter()
+        .filter(|e| e.word.is_none())
+        .cloned()
+        .collect()
+}
+
 /// The one objective of the sheet, written by code from the confirmed rule.
 fn objective(ask: &PatternAsk) -> Objective {
     let function = ask.function.trim_end_matches(['.', ' ']);
@@ -85,7 +98,7 @@ fn objective(ask: &PatternAsk) -> Objective {
     }
 }
 
-fn facts(run: &Run, ask: &PatternAsk) -> PatternFacts {
+fn facts(run: &Run, ask: &PatternAsk, picked: Vec<RealExample>) -> PatternFacts {
     let article = run
         .input
         .worksheet
@@ -105,6 +118,7 @@ fn facts(run: &Run, ask: &PatternAsk) -> PatternFacts {
         ask: ask.clone(),
         fixed: fixed_words(&ask.pattern),
         article,
+        picked,
         level_cap: level_cap(&run.request),
     }
 }
@@ -213,7 +227,16 @@ async fn generate(run: &Run, job_id: i64) -> AppResult<()> {
         .pattern
         .clone()
         .ok_or_else(|| AppError::bad_request(MSG_NEED_PATTERN))?;
-    let facts = facts(run, &ask);
+    let picks: Vec<RealExample> = run
+        .input
+        .worksheet
+        .settings
+        .real_examples
+        .iter()
+        .filter(|e| e.word.is_none())
+        .cloned()
+        .collect();
+    let facts = facts(run, &ask, picks.clone());
     let called = call(run, job_id, &facts).await?;
     let context = run.context(&[("句型", ask.pattern.clone())]);
     let mut notices = Vec::new();
@@ -241,6 +264,7 @@ async fn generate(run: &Run, job_id: i64) -> AppResult<()> {
         memo: &memo,
         clean: &clean,
         paragraphs: &run.input.worksheet.material.paragraphs,
+        picks: &picks,
     };
     let blocks = sheet.blocks(OBJECTIVE_ID);
     notices.extend(sheet.notices());
@@ -248,6 +272,7 @@ async fn generate(run: &Run, job_id: i64) -> AppResult<()> {
         settings: Settings {
             output: Output::Pattern,
             pattern: Some(ask.clone()),
+            real_examples: picks.clone(),
             levels: vec![Level::Standard],
             ..Settings::default()
         },
@@ -322,6 +347,7 @@ async fn regenerate(run: &Run, job_id: i64, old: &Block) -> AppResult<()> {
         .and_then(|c| c.pattern_memo.clone())
         .unwrap_or_default();
     let old_memo = memo.clone();
+    let picks = sheet_picks(&run.input);
     let by_code = matches!(
         step,
         PatternStep::Read | PatternStep::Rule | PatternStep::Share
@@ -330,7 +356,7 @@ async fn regenerate(run: &Run, job_id: i64, old: &Block) -> AppResult<()> {
     let mut interaction_id = None;
     let mut failure: Option<(&'static str, Option<i64>, String)> = None;
     if !by_code {
-        match call(run, job_id, &facts(run, &ask)).await? {
+        match call(run, job_id, &facts(run, &ask, picks.clone())).await? {
             Ok((got, id)) => {
                 clean = got;
                 interaction_id = Some(id);
@@ -362,6 +388,7 @@ async fn regenerate(run: &Run, job_id: i64, old: &Block) -> AppResult<()> {
         memo: &memo,
         clean: &clean,
         paragraphs: &run.input.worksheet.material.paragraphs,
+        picks: &picks,
     };
     let block = (failure.is_none() && !nothing)
         .then(|| sheet.block(step))

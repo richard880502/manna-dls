@@ -55,9 +55,31 @@ export type WsWordStep =
   | "synonyms"
   | "sorting"
   | "concept_map"
+  | "exams"
   | "write"
   | "share"
   | "rate_again";
+
+/** 歷屆試題例句: what the client says of a pick; the server finds the sentence again and fills in the rest. */
+export interface ExamplePick {
+  material_id: number;
+  text: string;
+  /** 單字學習單: the word it was found for. */
+  word?: string;
+}
+
+/** A stored pick. */
+export interface RealExample extends ExamplePick {
+  /** `question`: the whole question with its options. */
+  kind: "sentence" | "question";
+  /** The sentence has a gap the students fill. */
+  blank: boolean;
+  /** What is printed, e.g. 「114 統測」. */
+  label: string;
+  /** 「第 12 題」; "" when unknown. */
+  no: string;
+  source: "exam";
+}
 
 /** 每個層次的題數（0–12，合計 3–30）；有值時取代 `bloom` 與 `question_count` */
 export type BloomCounts = Partial<Record<Bloom, number>>;
@@ -101,6 +123,8 @@ export interface WorksheetSettings {
   word_extras?: WsWordExtra[];
   /** 句型學習單 */
   pattern?: WsPatternAsk;
+  /** 單字／句型學習單: the picked 歷屆試題例句. Saved: a full replacement; absent: unchanged. */
+  real_examples?: RealExample[];
 }
 
 /** 教材接縫：產生器只認這個形狀。 */

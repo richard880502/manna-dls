@@ -1,11 +1,13 @@
 //! 句型學習單 (#642): the fixed steps put together in code from the teacher's rule and what
 //! passed the checks. With 自己找規則 the rule is the last block, printed as a page of its own.
 
+use super::real_examples::{ask_question, sources_note};
 use crate::worksheet::checks::pattern_sheet::{CleanPattern, Practice, Question, FEWEST_EXAMPLES};
 use crate::worksheet::material::MaterialParagraph;
 use crate::worksheet::{
-    AnswerFormat, Block, BlockKind, ExampleSource, Item, ItemTable, Level, Origin, PatternApproach,
-    PatternAsk, PatternExample, PatternMemo, PatternStep, Scaffold, ScaffoldType,
+    source_mark, AnswerFormat, Block, BlockKind, ExampleKind, ExampleSource, Item, ItemTable,
+    Level, Origin, PatternApproach, PatternAsk, PatternExample, PatternMemo, PatternStep,
+    RealExample, Scaffold, ScaffoldType,
 };
 
 /// Printed after a sentence Manna wrote, on both versions.
@@ -26,6 +28,8 @@ pub struct PatternSheet<'a> {
     pub clean: &'a CleanPattern,
     /// The article, for the sentences' paragraph numbers.
     pub paragraphs: &'a [MaterialParagraph],
+    /// The exam sentences and questions the teacher picked.
+    pub picks: &'a [RealExample],
 }
 
 /// The steps of a sheet, in order. 自己找規則 ends with the rule.
@@ -90,10 +94,10 @@ fn support(step: PatternStep, n: usize, heading: &str, lines: Vec<String>) -> Sc
 }
 
 fn marked(e: &PatternExample, text: String) -> String {
-    if e.source == ExampleSource::Ai {
-        format!("{text}{AI_MARK}")
-    } else {
-        text
+    match (&e.source, &e.label) {
+        (ExampleSource::Ai, _) => format!("{text}{AI_MARK}"),
+        (ExampleSource::Exam, Some(label)) => format!("{text}{}", source_mark(label)),
+        _ => text,
     }
 }
 
@@ -148,6 +152,16 @@ impl PatternSheet<'_> {
         }
     }
 
+    /// The teacher's note on where the exam sentences among `shown` are from.
+    fn sources<'e>(&self, shown: impl IntoIterator<Item = &'e PatternExample>) -> String {
+        let picked: Vec<&RealExample> = shown
+            .into_iter()
+            .filter(|e| e.source == ExampleSource::Exam)
+            .filter_map(|e| self.picks.iter().find(|p| p.text == e.text))
+            .collect();
+        sources_note(&picked)
+    }
+
     fn numbered_examples(&self) -> Vec<String> {
         self.memo
             .examples
@@ -175,6 +189,11 @@ impl PatternSheet<'_> {
                     of(ExampleSource::Textbook).collect(),
                     "Read the sentences from your textbook. What does each one say?",
                 )
+            } else if of(ExampleSource::Exam).next().is_some() {
+                (
+                    of(ExampleSource::Exam).collect(),
+                    "Read these sentences from past exams. What does each one say?",
+                )
             } else {
                 (
                     of(ExampleSource::Ai).collect(),
@@ -185,6 +204,7 @@ impl PatternSheet<'_> {
             return self.empty(PatternStep::Read);
         }
         let mut paragraph_ids: Vec<String> = Vec::new();
+        let note = self.sources(shown.iter().copied().take(READ_MOST));
         let items = shown
             .into_iter()
             .take(READ_MOST)
@@ -209,6 +229,7 @@ impl PatternSheet<'_> {
             .collect();
         let mut b = self.block_of(PatternStep::Read, instructions, items);
         b.paragraph_ids = paragraph_ids;
+        b.teacher_notes = note;
         b
     }
 
@@ -226,9 +247,13 @@ impl PatternSheet<'_> {
         }
         let mut b = self.block_of(step, instructions, Vec::new());
         b.scaffolds = vec![support(step, 1, "Examples", lines)];
+        let mut notes = Vec::new();
         if !self.memo.contrast_point.is_empty() {
-            b.teacher_notes = format!("Different: {}", self.memo.contrast_point);
+            notes.push(format!("Different: {}", self.memo.contrast_point));
         }
+        notes.push(self.sources(&self.memo.examples));
+        notes.retain(|n| !n.is_empty());
+        b.teacher_notes = notes.join("\n");
         b
     }
 
@@ -281,6 +306,7 @@ impl PatternSheet<'_> {
                 }
             }
             PatternApproach::RuleFirst => {
+                b.teacher_notes = self.sources(&self.memo.examples);
                 if !self.memo.examples.is_empty() {
                     b.scaffolds
                         .push(support(step, 2, "Examples", self.numbered_examples()));
@@ -302,13 +328,26 @@ impl PatternSheet<'_> {
     fn practice(&self) -> Block {
         let step = PatternStep::Practice;
         let discover = self.ask.approach == PatternApproach::Discover;
-        let items: Vec<Item> = self
+        let mut items: Vec<Item> = self
             .clean
             .practice
             .iter()
             .enumerate()
             .map(|(i, p)| practice_item(i + 1, p))
             .collect();
+        // The picked questions come last.
+        let mut asked = Vec::new();
+        for pick in self
+            .picks
+            .iter()
+            .filter(|p| p.kind == ExampleKind::Question)
+        {
+            let n = items.len() + 1;
+            let mut it = item(step, n, AnswerFormat::Short, String::new());
+            ask_question(&mut it, pick);
+            items.push(it);
+            asked.push(pick);
+        }
         if items.is_empty() && !discover {
             return self.empty(step);
         }
@@ -320,6 +359,7 @@ impl PatternSheet<'_> {
         };
         let mut b = self.block_of(step, instructions, items);
         b.message = empty.then(|| MSG_EMPTY.to_string());
+        b.teacher_notes = sources_note(&asked);
         b
     }
 

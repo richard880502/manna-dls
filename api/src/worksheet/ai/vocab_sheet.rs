@@ -25,8 +25,8 @@ use crate::worksheet::checks::vocab_sheet::{
 };
 use crate::worksheet::key_vocab::listed_pos_of;
 use crate::worksheet::{
-    Block, Chosen, Content, Level, Objective, Origin, Output, Settings, WordExtra, WordStep,
-    MSG_NEED_WORDS,
+    Block, Chosen, Content, ExampleKind, Level, Objective, Origin, Output, Settings, WordExtra,
+    WordStep, MSG_NEED_WORDS,
 };
 use crate::AppState;
 
@@ -114,12 +114,30 @@ fn facts(run: &Run) -> Vec<WordFacts> {
                     .map(|s| (s, p.id.clone()))
             });
             let lower = word.to_lowercase();
+            // Without it in the article, a picked exam sentence with the word itself.
+            let real = found
+                .is_none()
+                .then(|| {
+                    run.input.worksheet.settings.real_examples.iter().find(|e| {
+                        e.word
+                            .as_ref()
+                            .is_some_and(|w| w.eq_ignore_ascii_case(word))
+                            && e.kind == ExampleKind::Sentence
+                            && !e.blank
+                            && find_form(&e.text, word).is_some()
+                    })
+                })
+                .flatten()
+                .cloned();
             WordFacts {
                 word: word.clone(),
                 level: lex.and_then(|l| vocabulary::word_level(l, &lower).level),
                 listed_pos: lex.map(|l| listed_pos_of(l, &lower)).unwrap_or_default(),
                 paragraph_id: found.as_ref().map(|f| f.1.clone()),
-                sentence: found.map(|f| f.0),
+                sentence: found
+                    .map(|f| f.0)
+                    .or_else(|| real.as_ref().map(|r| r.text.clone())),
+                real,
             }
         })
         .collect()
@@ -136,7 +154,10 @@ fn word_list(facts: &[WordFacts]) -> String {
             let sentence = f
                 .sentence
                 .as_ref()
-                .map(|s| format!("文章裡的句子：{s}"))
+                .map(|s| match f.real {
+                    Some(_) => format!("歷屆試題裡的句子：{s}"),
+                    None => format!("文章裡的句子：{s}"),
+                })
                 .unwrap_or_else(|| "文章裡沒有這個字，請寫 context_sentence。".to_string());
             format!("- {}{level}\n  {sentence}", f.word)
         })
@@ -382,6 +403,7 @@ async fn generate(run: &Run, job_id: i64) -> AppResult<()> {
         extras: &extras,
         seed: run.input.worksheet.id,
         lex: run.lexicon.as_deref(),
+        picks: &settings.real_examples,
     };
     let blocks = sheet.blocks(&extra_list, OBJECTIVE_ID);
     notices.extend(sheet.notices());
@@ -421,6 +443,12 @@ async fn save(run: &Run, blocks: Vec<Block>, notices: Vec<String>) -> AppResult<
             output: Output::Vocabulary,
             words: settings.words.clone(),
             word_extras: settings.word_extras.clone(),
+            real_examples: settings
+                .real_examples
+                .iter()
+                .filter(|e| e.word.is_some())
+                .cloned()
+                .collect(),
             levels: vec![Level::Standard],
             ..Settings::default()
         },
@@ -453,6 +481,12 @@ pub(super) async fn begin_block(
 ) {
     let worksheet_id = input.worksheet.id;
     let job_id = ids[&JobStep::Words];
+    // The picks go with the words the sheet was made with.
+    if let Some(c) = &input.content.chosen {
+        if !c.settings.words.is_empty() {
+            input.worksheet.settings.real_examples = c.settings.real_examples.clone();
+        }
+    }
     input.worksheet.settings.words = sheet_words(&input).to_vec();
     let extra = matches!(
         block.word_step,
@@ -495,7 +529,7 @@ async fn regenerate(run: &Run, job_id: i64, old: &Block) -> AppResult<()> {
     let mut failure: Option<(&'static str, Option<i64>, String)> = None;
     let mut notices = Vec::new();
     let data = match step {
-        WordStep::Rate | WordStep::Share | WordStep::RateAgain => bare(),
+        WordStep::Rate | WordStep::Exams | WordStep::Share | WordStep::RateAgain => bare(),
         WordStep::Synonyms | WordStep::Sorting | WordStep::ConceptMap => {
             let extra = match step {
                 WordStep::Synonyms => WordExtra::Synonyms,
@@ -541,6 +575,7 @@ async fn regenerate(run: &Run, job_id: i64, old: &Block) -> AppResult<()> {
         extras: &extras,
         seed: run.input.worksheet.id,
         lex: run.lexicon.as_deref(),
+        picks: &run.input.worksheet.settings.real_examples,
     };
     let key = match step {
         WordStep::Synonyms | WordStep::Sorting | WordStep::ConceptMap => PROGRESS_EXTRAS,

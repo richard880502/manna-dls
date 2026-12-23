@@ -255,6 +255,10 @@
   - 產生
   - `POST /api/pattern-suggestions`
   - `POST /api/pattern-rule`
+- 歷屆試題例句
+  - 型別
+  - `POST /api/exam-sentences`
+  - 印在學習單上
 - 圖像組織（Graphic organizers）
   - 八種類型與版面
   - 資料
