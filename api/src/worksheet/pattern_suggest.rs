@@ -13,9 +13,8 @@ use super::checks::sheet_text::{english, same_sentence, tidy};
 use super::material::Material;
 use super::{PATTERN_CHARS, PATTERN_RULE_CHARS};
 use crate::ai::schema::{obj, s_max, strings_max};
-use crate::checks::Eval;
 use crate::error::AppResult;
-use crate::generation;
+use crate::generation::{self, Checked};
 use crate::teaching_context::{resolved_profile, track_label};
 use crate::text::{clip_chars, collapse_ws, contains_cjk, or_none};
 use crate::AppState;
@@ -36,7 +35,7 @@ const MSG_DISABLED: &str = "這個環境沒有開啟 AI 協助，請自己填。
 pub const MSG_USE_TEXTBOOK: &str = "這篇文章裡沒有這個句型，會改用你貼的課本例句。";
 pub const MSG_AI_EXAMPLES: &str = "這篇文章裡沒有這個句型，你也沒有貼課本例句，例句會由 AI 編寫。";
 
-/// What both questions are about.
+/// What a question about an article is about, the word suggestions' too.
 pub struct Asked<'a> {
     pub teacher_id: i64,
     pub track: &'a str,
@@ -116,7 +115,7 @@ fn copied(proposed: &[String], article: &[String], most: usize) -> Vec<String> {
     out
 }
 
-fn evaluate_patterns(raw: &RawPatterns, article: &[String]) -> Eval<Vec<SuggestedPattern>> {
+fn evaluate_patterns(raw: &RawPatterns, article: &[String]) -> Checked<Vec<SuggestedPattern>> {
     let mut out: Vec<SuggestedPattern> = Vec::new();
     let mut problems = Vec::new();
     for p in &raw.patterns {
@@ -149,22 +148,20 @@ fn evaluate_patterns(raw: &RawPatterns, article: &[String]) -> Eval<Vec<Suggeste
             });
         }
     }
-    Eval {
+    Checked {
         // An empty list is an answer too: nothing in this text is worth teaching.
         output: (!out.is_empty() || raw.patterns.is_empty()).then_some(out),
-        results: Vec::new(),
         problems,
-        repairs: Vec::new(),
     }
 }
 
 /// One call. `Err`: (status, message, call).
-async fn call<R, T>(
+pub(super) async fn call<R, T>(
     state: &AppState,
     asked: &Asked<'_>,
     spec: Spec,
     failed: &str,
-    eval: impl Fn(&R) -> Eval<T> + Send + Sync,
+    eval: impl Fn(&R) -> Checked<T> + Send + Sync,
 ) -> AppResult<Result<(T, i64), (&'static str, String, Option<i64>)>>
 where
     R: serde::de::DeserializeOwned + Send,
@@ -188,7 +185,8 @@ where
         vars,
         required: vec![("class_profile", "班級特性")],
         redact: vec![
-            ("passage_numbered", "句型學習單的教材"),
+            ("passage_numbered", spec.passage_label),
+            ("candidates", "由教材衍生的內容"),
             ("textbook_examples", "由教材衍生的內容"),
         ],
         fake_context: spec.fake_context,
@@ -221,15 +219,19 @@ where
     }))
 }
 
-/// What differs between the two questions.
-struct Spec {
-    key: &'static str,
-    scaffold: &'static str,
-    schema: Value,
-    vars: HashMap<&'static str, String>,
-    fake_context: Value,
-    max_tokens: u32,
+/// What differs between the questions.
+pub(super) struct Spec {
+    pub(super) key: &'static str,
+    pub(super) scaffold: &'static str,
+    pub(super) schema: Value,
+    pub(super) vars: HashMap<&'static str, String>,
+    /// What the logged copy calls the article.
+    pub(super) passage_label: &'static str,
+    pub(super) fake_context: Value,
+    pub(super) max_tokens: u32,
 }
+
+const PASSAGE_LABEL: &str = "句型學習單的教材";
 
 /// The suggestions and the call that made them.
 pub async fn suggest(
@@ -251,6 +253,7 @@ pub async fn suggest(
             json!({ "type": "array", "items": entry, "maxItems": MOST_PATTERNS }),
         )]),
         vars: HashMap::from([("teacher_request", request.to_string())]),
+        passage_label: PASSAGE_LABEL,
         fake_context: json!({ "task": SUGGEST_KEY, "sentences": article }),
         max_tokens: 1500,
     };
@@ -305,6 +308,7 @@ pub async fn rule(
             ("pattern", pattern.to_string()),
             ("textbook_examples", or_none(&textbook.join("\n"))),
         ]),
+        passage_label: PASSAGE_LABEL,
         fake_context: json!({
             "task": RULE_KEY, "pattern": pattern, "fixed": fixed, "sentences": article,
         }),
@@ -332,11 +336,9 @@ pub async fn rule(
                 None
             }
         };
-        Eval {
+        Checked {
             output: rule,
-            results: Vec::new(),
             problems,
-            repairs: Vec::new(),
         }
     };
     let result = call(state, asked, spec, MSG_RULE_FAILED, eval).await?;

@@ -14,6 +14,7 @@ use crate::materials::PastedMaterial;
 use crate::prep::own_request;
 use crate::teaching_context::owned_class;
 use crate::worksheet::material;
+use crate::worksheet::pattern_suggest::Asked;
 use crate::worksheet::word_suggest::{self, Suggestions};
 use crate::AppState;
 
@@ -51,15 +52,13 @@ pub async fn suggest(
         MSG_NEEDS_MATERIAL,
     )
     .await?;
-    let (result, interaction_id) = word_suggest::suggest(
-        &state,
-        teacher.id(),
-        teacher.track(),
-        &material,
-        req.class_id,
-        request,
-    )
-    .await?;
+    let asked = Asked {
+        teacher_id: teacher.id(),
+        track: teacher.track(),
+        material: &material,
+        class_id: req.class_id,
+    };
+    let (result, interaction_id) = word_suggest::suggest(&state, &asked, request).await?;
     log_usage(
         db,
         teacher.id(),
