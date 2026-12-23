@@ -224,11 +224,12 @@ struct LevelRequest<'a> {
 /// questions, to be asked the same way (a closed format as an open question about the same
 /// thing).
 fn level_request(request: &str, base: Option<&BasedOn>, b: Bloom) -> String {
+    let request = crate::cefr::for_prompt(request);
     let Some((base, block)) = base.and_then(|base| Some((base, base.block(b)?))) else {
-        return or_none(request);
+        return or_none(&request);
     };
     if block.questions.is_empty() {
-        return or_none(request);
+        return or_none(&request);
     }
     let mut lines = vec![format!(
         "這一個層次延續第 {} 版的「{}」那一區：題目照下面的原題寫，問法、順序和題數都照原本的；選擇題、是非題、配對題、填空題改寫成問同一件事的開放題。不要另外出新的題目。",
@@ -253,7 +254,6 @@ fn level_request(request: &str, base: Option<&BasedOn>, b: Bloom) -> String {
             clip_chars(q.prompt.trim(), 300)
         ));
     }
-    let request = request.trim();
     if request.is_empty() {
         lines.join("\n")
     } else {

@@ -247,7 +247,8 @@ impl Run {
             parts.push(format!("{LABEL_COMBINED}：{objectives}"));
         }
         if !self.request.is_empty() {
-            parts.push(format!("{REQUEST_HEADING}：{}", self.request));
+            let request = crate::cefr::for_prompt(&self.request);
+            parts.push(format!("{REQUEST_HEADING}：{request}"));
         }
         parts.join("\n\n")
     }

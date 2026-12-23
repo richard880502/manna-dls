@@ -10,6 +10,7 @@ pub(crate) mod audit;
 pub mod auth;
 pub(crate) mod avatars;
 pub(crate) mod blind;
+pub(crate) mod cefr;
 pub(crate) mod checks;
 pub(crate) mod class_store;
 pub mod community;

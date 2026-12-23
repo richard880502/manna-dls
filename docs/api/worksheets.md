@@ -788,6 +788,7 @@ interface WsSheetBlock { /* …既有欄位… */
 - 新的 prompt（`worksheet_bloom_level`）有自己的變數 `{{teacher_request}}`、`{{teacher_objective}}`（沒有時是「（沒有）」）。
 - 既有的 prompt（`worksheet_tasks`、`worksheet_warmup`、`worksheet_scaffolds`、`worksheet_exit_ticket`、`worksheet_template_section`）不必改：它們接在教材註記（`teacher_notes_for_ai`）同一段後面，各自一行「學習目標（教師寫的）：…」「教師的要求：…」。
 - 兩者都列在工作的 `context`（「Manna 已帶入的資訊」），只顯示前 80 字。
+- 要求裡有首頁寫的「英語程度 CEFR A1～C2」（#631，`cefr::stated_level`；只提到某個等級不算）時，出題、修改、做課堂活動與檢核的 prompt 在要求後面多接一段這個程度怎麼寫的說明（`cefr::for_prompt`）；存下的 `request`、`context` 列出的內容與學習目標草擬不變。
 - 例外：判斷層次的 `worksheet_bloom_check` 不帶這兩者，讓判斷不受教師期待影響。
 
 ## 產生：閱讀理解題（`output = "comprehension"`）
