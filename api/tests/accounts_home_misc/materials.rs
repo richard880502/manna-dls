@@ -2084,3 +2084,91 @@ async fn nul_characters_in_upload_form_fields_are_dropped() {
     assert_eq!(v["title"], "Reading notes");
     assert_eq!(v["source_note"], "課本第三課");
 }
+
+/// #643: the platform's Word files an older reader read are read again once.
+#[tokio::test]
+async fn platform_word_files_are_read_again_once() {
+    let dir = common::storage::TempDir::new();
+    let app = test_app!(dir.configure(None, None));
+    let kb = app.account("KB-REREAD", "general", "kb_manager").await.0;
+    let t = app.teacher("T-REREAD", "general").await;
+    let file = gap_docx();
+    let (s, card) = app
+        .post_multipart(
+            "/api/admin/library",
+            Some(&kb),
+            &[
+                Part::Text("category", "統測英文"),
+                Part::File("file", "paper.docx", &file),
+            ],
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{card}");
+    let platform = card["id"].as_i64().unwrap();
+    let own = upload_ok(&app, &t, "own.docx", &file).await["id"]
+        .as_i64()
+        .unwrap();
+    let row = |id: i64| {
+        let db = app.db.clone();
+        async move {
+            let row: (String, Value, i32, i16) = sqlx::query_as(
+                "SELECT text, paragraphs, revision, reader_version FROM materials WHERE id = $1",
+            )
+            .bind(id)
+            .fetch_one(&db)
+            .await
+            .unwrap();
+            row
+        }
+    };
+    let new = row(platform).await;
+    assert_eq!(new.3, 1, "an upload is read by today's reader");
+    assert_eq!(new.0, "Use ______ to draw.\n\n______");
+
+    // As if both had been read before gaps were kept.
+    sqlx::query(
+        "UPDATE materials SET reader_version = 0, text = 'Use to draw.', paragraph_seq = 7,
+                paragraphs = '[{\"id\":\"p7\",\"no\":1,\"text\":\"Use to draw.\"}]'
+          WHERE id = ANY($1)",
+    )
+    .bind(vec![platform, own])
+    .execute(&app.db)
+    .await
+    .unwrap();
+    let read = manna_api::materials::reread::platform_word_files(&app.state)
+        .await
+        .unwrap();
+    assert_eq!(read, 1);
+    let after = row(platform).await;
+    assert_eq!(after.0, new.0);
+    assert_eq!(after.1[0]["id"], "p7");
+    assert_eq!(after.1[1]["id"], "p8");
+    assert_eq!((after.2, after.3), (new.2 + 1, 1));
+    assert_eq!(row(own).await.0, "Use to draw.");
+    let again = manna_api::materials::reread::platform_word_files(&app.state)
+        .await
+        .unwrap();
+    assert_eq!(again, 0);
+}
+
+/// A Word file whose gaps are underlined spaces.
+fn gap_docx() -> Vec<u8> {
+    let gap = "<w:r><w:rPr><w:u w:val=\"single\"/></w:rPr><w:t>\u{3000}\u{3000}</w:t></w:r>";
+    let run = |t: &str| format!("<w:r><w:t xml:space=\"preserve\">{t}</w:t></w:r>");
+    let document = format!(
+        "<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">\
+         <w:body><w:p>{}{gap}{}</w:p><w:p>{gap}</w:p></w:body></w:document>",
+        run("Use"),
+        run("to draw.")
+    );
+    let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    let options = zip::write::SimpleFileOptions::default();
+    for (name, body) in [
+        ("[Content_Types].xml", "<Types/>"),
+        ("word/document.xml", document.as_str()),
+    ] {
+        zip.start_file(name, options).unwrap();
+        std::io::Write::write_all(&mut zip, body.as_bytes()).unwrap();
+    }
+    zip.finish().unwrap().into_inner()
+}

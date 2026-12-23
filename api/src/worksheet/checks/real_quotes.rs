@@ -11,7 +11,7 @@ use crate::worksheet::{source_mark, Block, Content, Output, RealExample};
 
 /// Anything that reads as an exam's source, however the brackets are typed.
 static EXAM_MARK: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"[（(]\s*\d{2,3}\s*(?:學測|統測)\s*[）)]").unwrap());
+    LazyLock::new(|| Regex::new(r"[（(]\s*\d{2,3}\s*(?:學測|統測(?:外語群)?)\s*[）)]").unwrap());
 
 pub const MSG_MISQUOTE: &str =
     "歷屆試題的句子要和原文一樣，不能改寫。可以刪掉這一句，或寫成沒有出處的新句子。";

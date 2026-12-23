@@ -1,4 +1,5 @@
 use super::*;
+use crate::materials::docx;
 
 // ---------------------------------------------------------------- creating
 
@@ -628,9 +629,9 @@ async fn insert_upload_row(state: &AppState, new: &NewUpload<'_>) -> sqlx::Resul
            (teacher_id, kind, origin, title, source_note, filename, ext, content_type,
             size_bytes, sha256, storage_key, text_status, text, text_truncated, paragraphs,
             paragraph_seq, page_count, looks_like_worksheet, scope, purpose, category, tags,
-            word_count)
+            word_count, reader_version)
          VALUES ($1, $2, 'upload', $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16,
-                 $17, $18, $19, $20, $21, $22)
+                 $17, $18, $19, $20, $21, $22, $23)
          RETURNING {COLS}"
     ))
     .bind(teacher_id)
@@ -655,6 +656,7 @@ async fn insert_upload_row(state: &AppState, new: &NewUpload<'_>) -> sqlx::Resul
     .bind(&placement.category)
     .bind(&placement.tags)
     .bind(words(new.text))
+    .bind(docx::READER_VERSION)
     .fetch_one(&mut *tx)
     .await?;
     log_usage(

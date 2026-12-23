@@ -93,6 +93,32 @@ impl<'a> Query<'a> {
         (!runs.is_empty()).then_some(Query::Pattern { runs, lex })
     }
 
+    /// The words of `vocabulary` an entry must have to be matched at all: one of each set.
+    pub fn wanted(&self, vocabulary: &[&str]) -> Vec<Vec<String>> {
+        let some = |accepts: &dyn Fn(&str) -> bool| -> Vec<String> {
+            vocabulary
+                .iter()
+                .filter(|v| accepts(v))
+                .map(|v| v.to_string())
+                .collect()
+        };
+        match self {
+            Query::Word { word, .. } => {
+                let parts: Vec<&str> = word.split_whitespace().collect();
+                let alone = parts.len() == 1;
+                parts
+                    .iter()
+                    .map(|p| some(&|v| same_word(v, p) || alone && word_family::related(word, v)))
+                    .collect()
+            }
+            Query::Pattern { runs, .. } => runs
+                .iter()
+                .flat_map(|r| &r.slots)
+                .map(|slot| some(&|v| slot.iter().any(|w| is_fixed_word(v, w))))
+                .collect(),
+        }
+    }
+
     fn find(&self, text: &str) -> Option<Match> {
         match self {
             Query::Word { word, family } => find_word(text, word, family),
@@ -227,7 +253,7 @@ pub struct Found {
 fn number(unit: &Unit) -> String {
     match unit {
         Unit::Question { no: Some(n), .. } => format!("第 {n} 題"),
-        Unit::Passage {
+        Unit::Sentence {
             range: Some((a, b)),
             ..
         } => format!("第 {a}–{b} 題"),
@@ -256,13 +282,13 @@ fn found_in_unit(unit: &Unit, query: &Query) -> Vec<Found> {
             .collect()
     };
     match unit {
-        Unit::Passage { text, range } => in_sentences(sentences(text, *range)),
-        Unit::Question { text, cloze, .. } => {
+        Unit::Sentence { text, blank, .. } => in_sentences(vec![(text.clone(), *blank)]),
+        Unit::Question { text, .. } => {
             let flat = collapse_ws(text);
             let stem = stem_of(text);
             let whole = |m: Match| found(flat.clone(), ExampleKind::Question, false, m);
             // A stem to fill is no sentence of its own: the whole question is the example.
-            if *cloze || has_gap(stem) {
+            if has_gap(stem) {
                 let hit = match query {
                     Query::Word { .. } => query.find(&flat),
                     Query::Pattern { .. } => query.find(&collapse_ws(stem)),
@@ -281,7 +307,7 @@ fn found_in_unit(unit: &Unit, query: &Query) -> Vec<Found> {
                         .collect(),
                 )
             } else {
-                in_sentences(sentences(stem, None))
+                in_sentences(sentences(stem))
             };
             if out.is_empty() && matches!(query, Query::Word { .. }) {
                 out.extend(query.find(&flat).map(whole));
@@ -347,15 +373,14 @@ struct Kept {
     no: Option<String>,
 }
 
-/// Each sentence once: of its copies, the one with a question number, then not read by OCR,
-/// then the first.
+/// Each sentence once: of its copies, the one with a question number, then the first.
 fn once(papers: &[Paper], mut found: Vec<Found>) -> Vec<Found> {
-    found.sort_by_key(|f| (f.no.is_empty(), papers[f.paper].ocr, f.paper, f.unit));
+    found.sort_by_key(|f| (f.no.is_empty(), f.paper, f.unit));
     let mut seen = HashSet::new();
     // Per exam and year.
     let mut kept: HashMap<&str, Vec<Kept>> = HashMap::new();
     found.retain(|f| {
-        if !seen.insert(key(&f.text)) {
+        if !seen.insert((papers[f.paper].label.as_str(), key(&f.text))) {
             return false;
         }
         let words = words_in(&f.text);

@@ -72,20 +72,29 @@ static GROUP_MARK: LazyLock<Regex> = LazyLock::new(|| {
     )
     .unwrap()
 });
+/// 「▲ 閱讀下文，回答第29 － 30題」, 「▲ …共有4個空格，為第21 － 24題…」: 統測 marks a 題組 with a
+/// triangle and never says 為題組.
+static TRIANGLE_MARK: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^[▲△].*?第\s*(\d{1,3})\s*題?\s*(?:至|到|~|～|-|－|–|—|─|−)\s*第?\s*(\d{1,3})\s*題")
+        .unwrap()
+});
+/// A triangle that only describes the questions: 「▲ 第1至20題為單選題，每題2分」.
+const NOT_A_GROUP: [&str; 3] = ["單選題", "多選題", "每題"];
 /// `31.`, `31．`, `31、` (not `3.5`).
 static QUESTION: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^(\d{1,3})\s*[.．、](?:\s|$|[^\d])").unwrap());
 /// `(1)`, `（2）`.
 static SUB_QUESTION: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^[(（]\s*\d{1,2}\s*[)）]").unwrap());
-/// An option marker anywhere in a line: `(A)` … `(E)`.
-static OPTION: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[(（]\s*([A-E])\s*[)）]").unwrap());
+/// An option marker anywhere in a line: `(A)` … `(L)` (an option bank goes past (E)).
+static OPTION: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[(（]\s*([A-L])\s*[)）]").unwrap());
 static OPTION_START: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^[(（]\s*[A-E]\s*[)）]").unwrap());
-/// 「第壹部分、選擇題」, 「一、詞彙題」, 「貳、非選擇題」.
+    LazyLock::new(|| Regex::new(r"^[(（]\s*[A-L]\s*[)）]").unwrap());
+/// 「第壹部分、選擇題」, 「一、詞彙題」, 「貳、非選擇題」, 「Ⅲ. 綜合測驗」 (a Chinese character must
+/// follow the Roman numeral: 「I. M. Pei」 is no heading).
 static SECTION: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"^(?:第\s*[壹貳參肆伍陸柒捌玖拾一二三四五六七八九十]{1,3}\s*部\s*分|[壹貳參肆伍陸柒捌玖拾一二三四五六七八九十]{1,3}\s*[、.．])",
+        r"^(?:第\s*[壹貳參肆伍陸柒捌玖拾一二三四五六七八九十]{1,3}\s*部\s*分|[壹貳參肆伍陸柒捌玖拾一二三四五六七八九十]{1,3}\s*[、.．]|(?:[Ⅰ-Ⅹ]|I{1,3}|IV|VI{0,3}|IX|X)\s*[.．、]\s*\p{Han})",
     )
     .unwrap()
 });
@@ -105,6 +114,26 @@ static FURNITURE: LazyLock<Regex> = LazyLock::new(|| {
     )
     .unwrap()
 });
+
+/// A header or footer whatever else it says: both 「第 N 頁」 and 「共 N 頁」.
+static PAGE_OF: [LazyLock<Regex>; 2] = [
+    LazyLock::new(|| Regex::new(r"第\s*\d{1,3}\s*頁").unwrap()),
+    LazyLock::new(|| Regex::new(r"共\s*\d{1,3}\s*頁").unwrap()),
+];
+/// The longest line taken for such a header.
+const MAX_PAGE_LINE: usize = 40;
+/// 學測's reminder to sign, on every other page.
+static SIGN_HERE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^(?:[-－—–]\s*\d{1,3}\s*[-－—–]\s*)?請記得在答題卷簽名欄位以正楷簽全名$").unwrap()
+});
+
+fn is_furniture(line: &str) -> bool {
+    FURNITURE.is_match(line)
+        || SIGN_HERE.is_match(line)
+        || line.chars().count() <= MAX_PAGE_LINE
+            && PAGE_OF.iter().all(|r| r.is_match(line))
+            && !is_structural(line)
+}
 
 // ---------------------------------------------------------------- lines
 
@@ -146,7 +175,10 @@ fn close_letter_spacing(line: &str) -> String {
 }
 
 pub(crate) fn group_range(line: &str) -> Option<(u32, u32)> {
-    let c = GROUP_MARK.captures(line)?;
+    let c = GROUP_MARK.captures(line).or_else(|| {
+        let group = !NOT_A_GROUP.iter().any(|w| line.contains(w));
+        TRIANGLE_MARK.captures(line).filter(|_| group)
+    })?;
     let num = |i: usize| c.get(i).and_then(|m| m.as_str().parse::<u32>().ok());
     let first = num(1).or_else(|| num(3))?;
     let last = num(2).or_else(|| num(4))?;
@@ -221,17 +253,24 @@ fn content_lines(pages: &[PageLines]) -> Vec<(i32, String)> {
             }
         }
     }
-    // A running header or footer is on most of the pages after the cover.
-    let others = pages.len().saturating_sub(1);
+    // A running header or footer is on most of the pages after the cover, or, where odd and
+    // even pages have their own, on most of one kind.
+    let others: Vec<i32> = pages.iter().skip(1).map(|p| p.0).collect();
     let repeated = |l: &str| {
-        seen.get(&furniture_key(l))
-            .is_some_and(|on| on.len() >= 2 && on.len() * 2 > others)
+        seen.get(&furniture_key(l)).is_some_and(|on| {
+            let one_side = |side: i32| {
+                let of = |p: &&i32| p.rem_euclid(2) == side;
+                let found = others.iter().filter(of).filter(|p| on.contains(p)).count();
+                found >= 3 && found * 2 > others.iter().filter(of).count()
+            };
+            on.len() >= 2 && on.len() * 2 > others.len() || one_side(0) || one_side(1)
+        })
     };
     let mut out = Vec::new();
     for (page, lines) in &pages {
         for (i, l) in lines.iter().enumerate() {
-            let furniture = at_edge(i, lines.len())
-                && (FURNITURE.is_match(l) || (!is_structural(l) && repeated(l)));
+            let furniture =
+                at_edge(i, lines.len()) && (is_furniture(l) || (!is_structural(l) && repeated(l)));
             if !furniture {
                 out.push((*page, l.clone()));
             }
@@ -435,6 +474,10 @@ impl<'a> Rebuild<'a> {
         if OPTION_START.is_match(line) || p.last_option.is_none_or(|o| o < 'D') {
             return false;
         }
+        // A bank before its passage: only a wrapped option goes on.
+        if self.passage_open && p.lines.first().is_some_and(|l| l.starts_with("(A)")) {
+            return !line.starts_with(char::is_lowercase);
+        }
         if self.whole_lines {
             return true;
         }
@@ -509,6 +552,14 @@ impl<'a> Rebuild<'a> {
             if ends_with_colon(line) {
                 self.flush();
             }
+            return;
+        }
+        // An option bank under a passage (篇章結構) is no part of its text.
+        if self.passage_open && line.starts_with("(A)") {
+            // Printed before its passage, the bank leaves the passage still to come.
+            self.passage_open = self.cur_kind() != Some(Kind::Passage);
+            let group = self.group.as_ref().map(|g| g.key.clone());
+            self.start(Kind::Question, page, line, group, None);
             return;
         }
         if !self.passage_open && SUB_QUESTION.is_match(line) {
@@ -654,6 +705,106 @@ mod tests {
             .filter(|b| b.group.as_deref() == Some(key))
             .map(|b| b.text.as_str())
             .collect()
+    }
+
+    #[test]
+    fn triangle_group_marks_and_roman_headings_are_read() {
+        for (line, range) in [
+            (
+                "▲ 下篇短文共有4個空格，為第21 － 24題，請依短文文意，選出最適當的答案。",
+                (21, 24),
+            ),
+            ("▲ 閱讀下文，回答第29 － 30題", (29, 30)),
+            ("▲ 閱讀下文，回答第 11 – 15 題", (11, 15)),
+            ("▲ 閱讀下文，回答第1 − 5題", (1, 5)),
+            ("▲ 根據以下圖表，回答第33 ─ 35題", (33, 35)),
+            ("▲ 閱讀下文，回答第11-15題", (11, 15)),
+        ] {
+            assert_eq!(group_range(line), Some(range), "{line}");
+        }
+        for line in ["說明︰第11題至第20題為單選題", "第一部分為選擇題，共30題"]
+        {
+            assert_eq!(group_range(line), None, "{line}");
+        }
+        for line in [
+            "Ⅰ. 字彙題：第1至8題",
+            "Ⅳ. 閱讀測驗：",
+            "III. 綜合測驗",
+            "X、 寫作",
+        ] {
+            assert!(is_heading_or_note(line), "{line}");
+        }
+        for line in [
+            "I. M. Pei designed the tower.",
+            "V. Woolf wrote it.",
+            "I. 2",
+        ] {
+            assert!(!is_heading_or_note(line), "{line}");
+        }
+    }
+
+    #[test]
+    fn a_bank_stays_one_paragraph_of_its_group() {
+        let rows = [
+            "(A) lantern (B) ladder (C) lesson (D) lemon (E) letter",
+            "(F) lizard (G) lobby (H) locker (I) lodge (J) lotus",
+        ];
+        let passage = "The old keeper walked along the pier and lit every lamp he found.";
+        let questions = "1. One? (A) a (B) b (C) c (D) d\n2. Two? (A) a (B) b (C) c (D) d";
+        for bank_first in [false, true] {
+            let body = if bank_first {
+                format!("{}\n{}\n{passage}", rows[0], rows[1])
+            } else {
+                format!("{passage}\n{}\n{}", rows[0], rows[1])
+            };
+            let text = format!("{questions}\n第 3 至 4 題為題組\n{body}\n3. ______\n4. ______");
+            for whole_lines in [true, false] {
+                let blocks = rebuild(&[page(1, &text)], whole_lines).unwrap();
+                let group = in_group(&blocks, "3-4");
+                let bank = rows.join(" ");
+                let wanted = if bank_first {
+                    [bank.as_str(), passage]
+                } else {
+                    [passage, bank.as_str()]
+                };
+                assert_eq!(group[1..3], wanted, "{bank_first} {whole_lines}: {group:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn only_a_triangle_marks_a_group_and_a_question_is_no_header() {
+        for line in [
+            "● 第1至20題為單選題，每題2分",
+            "▲ 第1至20題為單選題",
+            "◆ 閱讀下文，回答第1-5題",
+        ] {
+            assert_eq!(group_range(line), None, "{line}");
+        }
+        assert!(is_furniture("第 2 頁 114年學測 共 11 頁"));
+        assert!(!is_furniture("1. 第 3 頁和共 5 頁有何不同？"));
+    }
+
+    #[test]
+    fn headers_on_every_other_page_are_dropped() {
+        let pages: Vec<PageLines> = (1..=8)
+            .map(|n| {
+                let head = match n % 2 {
+                    0 => format!(
+                        "第 {n} 頁 英文考科 共 8 頁\n- {n} - 請記得在答題卷簽名欄位以正楷簽全名"
+                    ),
+                    _ => "Harbour Mock Exam".to_string(),
+                };
+                let word = ["a", "b", "c", "d", "e", "f", "g", "h"][n as usize - 1];
+                page(
+                    n,
+                    &format!("{head}\nLine {word} of the passage goes on here."),
+                )
+            })
+            .collect();
+        let kept: Vec<String> = content_lines(&pages).into_iter().map(|(_, l)| l).collect();
+        assert_eq!(kept.len(), 8, "{kept:?}");
+        assert!(kept.iter().all(|l| l.starts_with("Line ")));
     }
 
     #[test]

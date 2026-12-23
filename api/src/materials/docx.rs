@@ -15,6 +15,9 @@ use crate::text::collapse_ws;
 
 /// Each part of the zip is read up to this many bytes (a zip can inflate without bound).
 const MAX_XML_BYTES: u64 = 64 * 1024 * 1024;
+/// Raised when Word files are read differently, so the platform's are read again
+/// ([`super::reread`]).
+pub const READER_VERSION: i16 = 1;
 /// Word list levels run from 0 to 8.
 const LEVELS: usize = 9;
 
@@ -471,11 +474,88 @@ fn format_number(n: i64, format: &str) -> String {
 #[derive(Debug, Default)]
 struct Open {
     text: String,
+    /// The underlined runs read last, not yet in `text`: together they may be a gap.
+    stretch: String,
+    /// The run being read is underlined.
+    underlined: bool,
+    /// The text so far ends with a gap.
+    after_gap: bool,
     style: Option<String>,
     num_id: Option<String>,
     ilvl: Option<u8>,
     outline: Option<u8>,
     cell: Option<[u32; 3]>,
+}
+
+/// A space in a gap: any white space, and the symbol-font space some papers draw gaps with.
+fn blank_in_gap(c: char) -> bool {
+    c.is_whitespace() || c == '\u{F020}'
+}
+
+/// The gap an underlined stretch stands for: spaces alone (two or more, or a wide one), or a
+/// question number with space beside it.
+fn gap_of(stretch: &str) -> Option<String> {
+    if stretch.chars().all(blank_in_gap) {
+        let wide = stretch.contains(['\u{3000}', '\u{F020}', '\t']);
+        return (wide || stretch.chars().count() >= 2).then(|| "______".to_string());
+    }
+    let number = stretch.trim_matches(blank_in_gap);
+    let is_number = number.len() <= 3 && number.chars().all(|c| c.is_ascii_digit());
+    (is_number && number.len() < stretch.len()).then(|| format!("__{number}__"))
+}
+
+impl Open {
+    fn push(&mut self, text: &str) {
+        if self.underlined {
+            self.stretch.push_str(text);
+            return;
+        }
+        self.close_stretch();
+        self.add(text);
+    }
+
+    /// Writes the underlined stretch: a gap as underscores, anything else as it is.
+    fn close_stretch(&mut self) {
+        if self.stretch.is_empty() {
+            return;
+        }
+        let stretch = std::mem::take(&mut self.stretch);
+        match gap_of(&stretch) {
+            Some(gap) => {
+                if self.text.ends_with(char::is_alphanumeric) {
+                    self.text.push(' ');
+                }
+                self.text.push_str(&gap);
+                self.after_gap = true;
+            }
+            None => self.add(&stretch),
+        }
+    }
+
+    fn add(&mut self, text: &str) {
+        if text.is_empty() {
+            return;
+        }
+        // A space between a gap and a word, not before a punctuation mark.
+        if std::mem::take(&mut self.after_gap) && text.starts_with(char::is_alphanumeric) {
+            self.text.push(' ');
+        }
+        self.text.push_str(text);
+    }
+}
+
+/// The arrow a Wingdings symbol draws.
+fn arrow(e: &BytesStart<'_>) -> Option<&'static str> {
+    if !attr(e, "w:font")?.starts_with("Wingdings") {
+        return None;
+    }
+    match attr(e, "w:char")?.to_ascii_uppercase().as_str() {
+        "F0DF" => Some("←"),
+        "F0E0" => Some("→"),
+        "F0E1" => Some("↑"),
+        "F0E2" => Some("↓"),
+        _ => None,
+    }
 }
 
 /// Every non-empty `w:p` (body paragraphs, table cells, text boxes), in document order. Tabs
@@ -490,6 +570,11 @@ fn read_document(xml: &[u8], styles: &Styles, numbering: &Numbering) -> Option<V
     // Inside the innermost paragraph's own properties, but not the old ones of a tracked change.
     let mut in_ppr = false;
     let mut in_change = 0usize;
+    // Inside a run's own properties, not the old ones of a tracked change.
+    let mut in_rpr = false;
+    let mut in_rpr_change = 0usize;
+    // Inside a tracked deletion, whose tabs and symbols are gone too.
+    let mut deleted = 0usize;
     let mut table_depth = 0usize;
     let mut tables = 0u32;
     let mut cell = [0u32; 3];
@@ -503,6 +588,14 @@ fn read_document(xml: &[u8], styles: &Styles, numbering: &Numbering) -> Option<V
                     ..Open::default()
                 }),
                 "w:t" => in_text = true,
+                "w:r" => {
+                    if let Some(current) = stack.last_mut() {
+                        current.underlined = false;
+                    }
+                }
+                "w:rPr" => in_rpr = !in_ppr && in_rpr_change == 0,
+                "w:rPrChange" => in_rpr_change += 1,
+                "w:del" => deleted += 1,
                 "w:pPr" => in_ppr = !stack.is_empty() && in_change == 0,
                 "w:pPrChange" => in_change += 1,
                 "w:tbl" => {
@@ -521,9 +614,23 @@ fn read_document(xml: &[u8], styles: &Styles, numbering: &Numbering) -> Option<V
                 _ => {}
             },
             Ok(Event::Empty(e)) => match e.name().as_ref() {
+                "w:tab" | "w:br" | "w:cr" | "w:sym" if deleted > 0 => {}
+                // A tab makes an underlined gap wide.
                 "w:tab" | "w:br" | "w:cr" => {
                     if let Some(current) = stack.last_mut() {
-                        current.text.push(' ');
+                        let tab = e.name().as_ref() == "w:tab";
+                        current.push(if tab { "\t" } else { " " });
+                    }
+                }
+                "w:u" if in_rpr && in_rpr_change == 0 => {
+                    if let Some(current) = stack.last_mut() {
+                        let kind = attr(&e, "w:val");
+                        current.underlined = !matches!(kind.as_deref(), Some("none" | "0"));
+                    }
+                }
+                "w:sym" => {
+                    if let (Some(current), Some(arrow)) = (stack.last_mut(), arrow(&e)) {
+                        current.push(arrow);
                     }
                 }
                 "w:p" => {
@@ -556,6 +663,9 @@ fn read_document(xml: &[u8], styles: &Styles, numbering: &Numbering) -> Option<V
                     }
                 }
                 "w:t" => in_text = false,
+                "w:rPr" if in_rpr_change == 0 => in_rpr = false,
+                "w:rPrChange" => in_rpr_change = in_rpr_change.saturating_sub(1),
+                "w:del" => deleted = deleted.saturating_sub(1),
                 "w:pPr" => in_ppr = false,
                 "w:pPrChange" => in_change = in_change.saturating_sub(1),
                 "w:tbl" => table_depth = table_depth.saturating_sub(1),
@@ -563,7 +673,7 @@ fn read_document(xml: &[u8], styles: &Styles, numbering: &Numbering) -> Option<V
             },
             Ok(Event::Text(t)) if in_text => {
                 if let Some(current) = stack.last_mut() {
-                    current.text.push_str(&t);
+                    current.push(&t);
                 }
             }
             Ok(Event::GeneralRef(r)) if in_text => {
@@ -573,7 +683,7 @@ fn read_document(xml: &[u8], styles: &Styles, numbering: &Numbering) -> Option<V
                     _ => quick_xml::escape::resolve_xml_entity(&name).map(str::to_string),
                 };
                 if let (Some(current), Some(text)) = (stack.last_mut(), resolved) {
-                    current.text.push_str(&text);
+                    current.push(&text);
                 }
             }
             Ok(Event::Eof) => break,
@@ -588,12 +698,13 @@ fn read_document(xml: &[u8], styles: &Styles, numbering: &Numbering) -> Option<V
 /// The finished paragraph, `None` when it has no text. An empty numbered paragraph still counts
 /// in its list, as Word draws a number for it.
 fn finish(
-    open: Open,
+    mut open: Open,
     styles: &Styles,
     numbering: &Numbering,
     counters: &mut Counters,
     blank: &mut bool,
 ) -> Option<Paragraph> {
+    open.close_stretch();
     let style = open.style.as_deref();
     let heading = match open.outline {
         Some(level) => (level < 9).then_some(level + 1),
@@ -609,7 +720,7 @@ fn finish(
     let label = num_id
         .filter(|id| id != "0")
         .and_then(|id| numbering.label(counters, &id, ilvl.unwrap_or(0)));
-    let text = collapse_ws(&open.text);
+    let text = collapse_ws(&open.text.replace('\u{F020}', " "));
     if text.is_empty() {
         return None;
     }
@@ -777,5 +888,61 @@ pub(crate) mod tests {
         assert_eq!(heading_name("標題 2"), Some(2));
         assert_eq!(heading_name("Title"), Some(1));
         assert_eq!(heading_name("Normal"), None);
+    }
+
+    fn run(text: &str) -> String {
+        format!("<w:r><w:t xml:space=\"preserve\">{text}</w:t></w:r>")
+    }
+
+    fn underlined(text: &str) -> String {
+        format!("<w:r><w:rPr><w:u w:val=\"single\"/></w:rPr><w:t xml:space=\"preserve\">{text}</w:t></w:r>")
+    }
+
+    #[test]
+    fn underlined_spaces_and_numbers_are_gaps() {
+        let p = |runs: &[String]| format!("<w:p>{}</w:p>", runs.concat());
+        let wide = "\u{3000}";
+        let symbol = underlined("\u{F020}");
+        let body = [
+            p(&[run("using"), underlined(&wide.repeat(5)), run("to draw")]),
+            p(&[run("We"), symbol.clone(), symbol, run(", then left")]),
+            p(&[run("idea that "), underlined(wide), underlined("21"), underlined(wide), run(" spread")]),
+            p(&[run("almost, "), underlined("  11  "), run(", touching")]),
+            p(&[run("a"), underlined(" "), run("b\u{F020}c")]),
+            p(&[underlined("see"), underlined("  "), underlined("the sea")]),
+            p(&[underlined("1996"), run(" "), underlined("7")]),
+            p(&[
+                run("one "),
+                "<w:r><w:tab/></w:r>".into(),
+                "<w:r><w:rPr><w:u w:val=\"single\"/></w:rPr><w:tab/></w:r>".into(),
+                "<w:r><w:rPr><w:u w:val=\"none\"/><w:rPrChange><w:rPr><w:u w:val=\"single\"/></w:rPr></w:rPrChange></w:rPr><w:t xml:space=\"preserve\">  </w:t></w:r>".into(),
+                run("end"),
+            ]),
+            p(&[
+                run("stone "),
+                "<w:r><w:sym w:font=\"Wingdings\" w:char=\"F0E0\"/></w:r>".into(),
+                run(" iron"),
+                "<w:del><w:r><w:rPr><w:u w:val=\"single\"/></w:rPr><w:tab/><w:sym w:font=\"Wingdings\" w:char=\"F0E0\"/></w:r></w:del>".into(),
+                "<w:r><w:sym w:font=\"Symbol\" w:char=\"F0E0\"/></w:r>".into(),
+            ]),
+        ];
+        let xml = format!(
+            "<w:document><w:body>{}</w:body></w:document>",
+            body.concat()
+        );
+        assert_eq!(
+            texts(&xml),
+            [
+                "using ______ to draw",
+                "We ______, then left",
+                "idea that __21__ spread",
+                "almost, __11__, touching",
+                "a b c",
+                "see the sea",
+                "1996 7",
+                "one ______ end",
+                "stone → iron",
+            ]
+        );
     }
 }

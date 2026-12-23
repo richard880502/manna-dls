@@ -413,6 +413,12 @@ const BASELINE: &[(&str, &str, Option<&str>, &str)] = &[
         "Shares the vector index with teacher materials",
     ),
     (
+        "kb_embeddings",
+        "worksheet",
+        None,
+        "The one background index run also indexes the exam papers' sentences",
+    ),
+    (
         "materials",
         "material_embeddings",
         None,

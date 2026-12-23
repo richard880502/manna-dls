@@ -14,6 +14,8 @@
 //!   restart) leaves what it stored; the next run continues with what is still missing.
 //! * **The platform materials** ([`crate::material_embeddings`]) are indexed by the same
 //!   background task right after the knowledge base, under the same one-run-at-a-time guard.
+//!   The exam papers' sentences ([`crate::worksheet::exam_sentences`]) are indexed by it first,
+//!   with or without embeddings.
 //! * **Never in the way**: the job runs in a background task after an import has committed, at
 //!   startup, or when a manager asks. Its failures are recorded in `embedding_jobs` and logged;
 //!   retrieval keeps working by keyword for items without a current vector.
@@ -28,6 +30,7 @@ use sqlx::PgPool;
 
 use crate::embedding::{vector_literal, EmbedError, Embedder};
 use crate::material_embeddings;
+use crate::worksheet::exam_sentences;
 use crate::AppState;
 
 /// Part of the content hash: bump it when [`embed_text`] changes so every item is re-embedded.
@@ -273,16 +276,18 @@ async fn run_once(
 
 /// Starts an indexing run in the background. Returns `false` when embeddings are off or a run
 /// is already in progress (any request but a manual one then makes that run scan once more
-/// when it finishes, so nothing committed meanwhile is missed). One run covers the knowledge
-/// base and then the materials; `trigger` is `import` (knowledge import), `edit` (a material
-/// was added or changed), `startup` or `manual`.
+/// when it finishes, so nothing committed meanwhile is missed). One run covers the exam papers'
+/// sentences ([`exam_sentences::sync`], also without embeddings) and then, with embeddings on,
+/// the knowledge base and the materials; `trigger` is `import` (knowledge import), `edit` (a
+/// material was added or changed), `startup` or `manual`.
 pub fn spawn_sync(
     state: &AppState,
     trigger: &'static str,
     started_by: Option<i64>,
     force: bool,
 ) -> bool {
-    if !state.embedder.enabled() {
+    let embeds = state.embedder.enabled();
+    if !embeds && trigger == "manual" {
         return false;
     }
     if state.embed_jobs.running.swap(true, Ordering::SeqCst) {
@@ -295,19 +300,11 @@ pub fn spawn_sync(
     tokio::spawn(async move {
         let (mut trigger, mut started_by, mut force) = (trigger, started_by, force);
         loop {
-            if let Err(e) = run_once(&state.db, &state.embedder, trigger, started_by, force).await {
-                tracing::warn!(error = %e, "knowledge embedding job failed");
+            if let Err(e) = exam_sentences::sync(&state.db).await {
+                tracing::warn!(error = %e, "indexing the exam papers failed");
             }
-            if let Err(e) = material_embeddings::run_once(
-                &state.db,
-                &state.embedder,
-                trigger,
-                started_by,
-                force,
-            )
-            .await
-            {
-                tracing::warn!(error = %e, "material embedding job failed");
+            if embeds {
+                embed(&state, trigger, started_by, force).await;
             }
             state.embed_jobs.running.store(false, Ordering::SeqCst);
             let again = state.embed_jobs.rerun.swap(false, Ordering::SeqCst)
@@ -318,7 +315,19 @@ pub fn spawn_sync(
             (trigger, started_by, force) = ("edit", None, false);
         }
     });
-    true
+    embeds
+}
+
+/// The two semantic indexes: the knowledge base's, then the materials'.
+async fn embed(state: &AppState, trigger: &str, started_by: Option<i64>, force: bool) {
+    if let Err(e) = run_once(&state.db, &state.embedder, trigger, started_by, force).await {
+        tracing::warn!(error = %e, "knowledge embedding job failed");
+    }
+    if let Err(e) =
+        material_embeddings::run_once(&state.db, &state.embedder, trigger, started_by, force).await
+    {
+        tracing::warn!(error = %e, "material embedding job failed");
+    }
 }
 
 /// Interval between background index runs.
@@ -386,7 +395,7 @@ pub async fn status(state: &AppState) -> sqlx::Result<Value> {
         "embedded": if enabled { embedded } else { 0 },
         // Vectors of another model or size, ignored by retrieval until re-embedded.
         "other_model": if enabled { other } else { embedded + other },
-        "running": state.embed_jobs.is_running(),
+        "running": state.embedder.enabled() && state.embed_jobs.is_running(),
         "job": job,
         // The platform materials' index (docs/SEARCH.md「語意搜尋」).
         "materials": material_embeddings::status(state).await?,

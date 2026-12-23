@@ -110,6 +110,19 @@ async fn run() -> anyhow::Result<()> {
         ),
         Err(e) => tracing::error!(error = %e, "could not start OCR for knowledge-base files"),
     }
+    // Platform Word files an older reader read are read again, without holding up the start.
+    let reread = state.clone();
+    tokio::spawn(async move {
+        match materials::reread::platform_word_files(&reread).await {
+            Ok(0) => {}
+            Ok(n) => {
+                tracing::info!(read = n, "platform Word files read again");
+                // The indexes follow the new text.
+                kb_embeddings::spawn_sync(&reread, "edit", None, false);
+            }
+            Err(e) => tracing::error!(error = %e, "could not read platform Word files again"),
+        }
+    });
     // The memory index's model forwarder has its own port that the proxy never routes to.
     let internal = if state.config.memory.enabled() {
         let internal_addr = SocketAddr::from(([0, 0, 0, 0], state.config.internal_port));

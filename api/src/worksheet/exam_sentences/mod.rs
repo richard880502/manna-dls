@@ -1,16 +1,21 @@
 //! 歷屆試題例句 (#643): sentences that really stood in 學測／統測 English papers among the
 //! platform materials. Search, text and source are code only; no model is asked.
 
+mod index;
 mod matching;
 mod papers;
 mod sentences;
 mod units;
+
+use std::collections::BTreeSet;
+use std::sync::Arc;
 
 use serde::Serialize;
 use sqlx::PgPool;
 
 use matching::{Found, Part, Query};
 use papers::Paper;
+pub use papers::{sync, sync_as, Row};
 
 use crate::error::{AppError, AppResult};
 use crate::vocabulary::{self, Lexicon};
@@ -85,29 +90,35 @@ fn group(papers: &[Paper], query: &Query, word: Option<String>, most: usize) -> 
     }
 }
 
-fn run(papers: &[Paper], asked: &Asked, lex: Option<&Lexicon>) -> Results {
-    let mut out = Results {
-        papers: papers.len(),
-        message: None,
-        groups: Vec::new(),
-    };
-    if papers.is_empty() {
-        out.message = Some(MSG_NO_PAPERS.to_string());
-        return out;
-    }
+/// What was asked for as queries, each with the word it is listed under and the most hits
+/// listed; none for a pattern without fixed words.
+fn queries<'a>(asked: &Asked, lex: Option<&'a Lexicon>) -> Vec<(Option<String>, Query<'a>, usize)> {
     match asked {
-        Asked::Words(words) => {
-            out.groups = words
-                .iter()
-                .map(|w| group(papers, &Query::word(w), Some(w.clone()), WORD_HITS))
-                .collect();
-        }
-        Asked::Pattern(pattern) => match Query::pattern(pattern, lex) {
-            Some(query) => out.groups = vec![group(papers, &query, None, PATTERN_HITS)],
-            None => out.message = Some(MSG_NO_FIXED_WORDS.to_string()),
-        },
+        Asked::Words(words) => words
+            .iter()
+            .map(|w| (Some(w.clone()), Query::word(w), WORD_HITS))
+            .collect(),
+        Asked::Pattern(pattern) => Query::pattern(pattern, lex)
+            .map(|q| (None, q, PATTERN_HITS))
+            .into_iter()
+            .collect(),
     }
-    out
+}
+
+/// `groups`, or why there are none.
+fn results(papers: usize, asked: &Asked, groups: Vec<Group>) -> Results {
+    let message = if papers == 0 {
+        Some(MSG_NO_PAPERS)
+    } else if groups.is_empty() && matches!(asked, Asked::Pattern(_)) {
+        Some(MSG_NO_FIXED_WORDS)
+    } else {
+        None
+    };
+    Results {
+        papers,
+        message: message.map(str::to_string),
+        groups: if papers == 0 { Vec::new() } else { groups },
+    }
 }
 
 async fn off_thread<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> AppResult<T> {
@@ -116,14 +127,49 @@ async fn off_thread<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static
         .map_err(|e| AppError::Internal(anyhow::anyhow!("exam search: {e}")))
 }
 
-/// Searches every paper.
-pub async fn search(
-    db: &PgPool,
-    lex: Option<std::sync::Arc<Lexicon>>,
-    asked: Asked,
-) -> AppResult<Results> {
-    let rows = papers::rows(db, None).await?;
-    off_thread(move || run(&papers::read(rows), &asked, lex.as_deref())).await
+/// The same search over materials as they are, without the index: what [`search`] must give.
+pub fn scan(rows: Vec<Row>, lex: Option<&Lexicon>, asked: &Asked) -> Results {
+    let papers = papers::read(rows);
+    let groups = queries(asked, lex)
+        .into_iter()
+        .map(|(word, query, most)| group(&papers, &query, word, most))
+        .collect();
+    results(papers.len(), asked, groups)
+}
+
+/// Searches every paper through the index: of each word or pattern, only the entries that could
+/// match it are loaded and compared.
+pub async fn search(db: &PgPool, lex: Option<Arc<Lexicon>>, asked: Asked) -> AppResult<Results> {
+    sync(db).await?;
+    let (shelf, words): (Vec<Paper>, Vec<Vec<String>>) =
+        papers::shelf(db, None).await?.into_iter().unzip();
+    let papers = papers::without_ocr_copies(shelf);
+    let ids: Vec<i64> = papers.iter().map(|p| p.material_id).collect();
+    let (lex_too, asked_too) = (lex.clone(), asked.clone());
+    let wanted = off_thread(move || {
+        let vocabulary: BTreeSet<&str> = words.iter().flatten().map(String::as_str).collect();
+        let vocabulary: Vec<&str> = vocabulary.into_iter().collect();
+        queries(&asked_too, lex_too.as_deref())
+            .iter()
+            .map(|(_, query, _)| query.wanted(&vocabulary))
+            .collect::<Vec<_>>()
+    })
+    .await?;
+    let mut entries = Vec::new();
+    for sets in wanted {
+        entries.push(index::candidates(db, &ids, sets).await?);
+    }
+    off_thread(move || {
+        let groups = queries(&asked, lex.as_deref())
+            .into_iter()
+            .zip(entries)
+            .map(|((word, query, most), entries)| {
+                group(&papers::filled(&papers, entries), &query, word, most)
+            })
+            .collect();
+        results(papers.len(), &asked, groups)
+    })
+    .await
 }
 
 /// The pick with its source, when `paper` really has this text for its word or the pattern.
@@ -171,8 +217,15 @@ pub async fn resolve(
     if unknown.is_empty() {
         return Ok(());
     }
+    sync(db).await?;
     let ids: Vec<i64> = unknown.iter().map(|&i| picks[i].material_id).collect();
-    let rows = papers::rows(db, Some(&ids)).await?;
+    // Every copy: one read by OCR may have been picked before the other copy came.
+    let papers: Vec<Paper> = papers::shelf(db, Some(&ids))
+        .await?
+        .into_iter()
+        .map(|(paper, _)| paper)
+        .collect();
+    let entries = index::entries(db, &ids).await?;
     let lex = if unknown.iter().any(|&i| picks[i].word.is_none()) {
         vocabulary::load_lexicon(db).await?
     } else {
@@ -181,7 +234,7 @@ pub async fn resolve(
     let asked: Vec<RealExample> = unknown.iter().map(|&i| picks[i].clone()).collect();
     let pattern = pattern.map(str::to_string);
     let found = off_thread(move || {
-        let papers = papers::read(rows);
+        let papers = papers::filled(&papers, entries);
         asked
             .iter()
             .map(|pick| {
