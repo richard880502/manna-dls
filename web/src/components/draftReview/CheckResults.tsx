@@ -11,14 +11,22 @@ export const DECISIONS = {
   not_applicable: "不適用",
 } satisfies Record<DraftDecision["choice"], string>;
 
-// Item 19's gap depends on where support is needed, so the common sentence does not fit it.
-// Keyed by item id, not label: checks saved earlier keep the old label.
-const GAP_SENTENCE: Record<string, string> = {
-  "19": "學習單在需要提供母語支持的地方，仍缺少中文說明或提示。",
+const MOTHER_TONGUE_GAP = "學習單在需要提供母語支持的地方，仍缺少中文說明或提示。";
+
+// These gap labels are not things that can be "missing", so the common sentence does not fit them.
+// Keyed by the label the server stores; checks saved earlier keep the old one.
+export const GAP_SENTENCE: Record<string, string> = {
+  "各版本都有高層次問題": "學習單有些版本仍缺少分析、評鑑或創造這類高層次問題。",
+  "流程對應內容目標": "學習單的教學流程仍缺少對應內容目標的環節。",
+  "流程對應語言目標": "學習單的教學流程仍缺少對應語言目標的環節。",
+  "評量對應內容目標": "學習單結尾的評量仍缺少對應內容目標的題目或任務。",
+  "評量對應語言目標": "學習單結尾的評量仍缺少對應語言目標的題目或任務。",
+  "中文說明或提示": MOTHER_TONGUE_GAP,
+  "需要處的母語說明或提示": MOTHER_TONGUE_GAP,
 };
 
-function gapSentence(itemId: string, gap: string): string {
-  return GAP_SENTENCE[itemId] ?? `書面依據仍缺少「${gap}」。`;
+function gapSentence(gap: string): string {
+  return GAP_SENTENCE[gap] ?? `書面依據仍缺少「${gap}」。`;
 }
 
 /** The letter a draft block is called: A, B, … Z, then A2, B2, … */
@@ -242,7 +250,7 @@ export function CheckResults({
                     })}
                   </ul>
                 ) : <p>初稿全文未見這項的書面依據。</p>}
-                {judgment.gap && <p>{gapSentence(item.id, judgment.gap)}</p>}
+                {judgment.gap && <p>{gapSentence(judgment.gap)}</p>}
                 {judgment.fix_at && (
                   <FixPlace fix={judgment.fix_at} at={where(judgment.fix_at.block)} disabled={disabled} onFix={onFix} />
                 )}
