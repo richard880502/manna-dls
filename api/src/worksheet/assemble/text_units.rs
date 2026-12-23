@@ -3,7 +3,7 @@
 use serde::Serialize;
 
 use super::{Sheet, SheetBlock, SheetWord, KIND_SIMPLIFIED};
-use crate::worksheet::{pick_meaning, BankWord, BlockKind, WordBank, KIND_WORD_LIST};
+use crate::worksheet::{pick_meaning, BankWord, WordBank, KIND_WORD_LIST};
 
 /// A word bank as it prints: every word with its part of speech (「plain (adj.)」, no 「(…)」
 /// when it is not known yet). Without a ticked word it is one line, words separated by commas;
@@ -77,11 +77,7 @@ pub(super) fn drop_repeated_word_list(blocks: &mut [SheetBlock], end_words: &[Sh
 
 /// The name of a block in the teacher's words, e.g. 「A 暖身」.
 pub fn block_name(b: &SheetBlock) -> String {
-    let kind = match b.kind {
-        BlockKind::Warmup => "暖身",
-        BlockKind::Activity => "活動",
-        BlockKind::ExitTicket => "Exit ticket",
-    };
+    let kind = b.kind.label();
     if b.label.is_empty() {
         kind.to_string()
     } else {

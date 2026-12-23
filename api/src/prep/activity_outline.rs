@@ -7,7 +7,7 @@ use std::collections::HashMap;
 
 use crate::text::clip_chars;
 use crate::worksheet::AnswerFormat;
-use crate::worksheet::{Block, BlockKind, Content, ScaffoldType};
+use crate::worksheet::{Block, Content, ScaffoldType};
 
 /// Summarize scaffolds without including any reference answers.
 pub(crate) fn scaffolds_line(b: &Block) -> Option<String> {
@@ -31,14 +31,6 @@ pub(crate) fn scaffolds_line(b: &Block) -> Option<String> {
         })
         .collect();
     (!scaffolds.is_empty()).then(|| format!("  鷹架：{}", scaffolds.join("；")))
-}
-
-fn kind_name(b: &Block) -> &'static str {
-    match b.kind {
-        BlockKind::Warmup => "暖身",
-        BlockKind::Activity => "活動",
-        BlockKind::ExitTicket => "Exit ticket",
-    }
 }
 
 /// The worksheet `title` with `content`, its blocks named by `labels` (block id → printed letter).
@@ -84,7 +76,7 @@ pub fn outline(title: &str, content: &Content, labels: &HashMap<String, String>)
         };
         out.push(format!(
             "{head}{}｜標題：{}",
-            kind_name(b),
+            b.kind.label(),
             clip_chars(b.title.trim(), 80)
         ));
         if !b.instructions.trim().is_empty() {
@@ -137,7 +129,7 @@ pub fn outline(title: &str, content: &Content, labels: &HashMap<String, String>)
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::worksheet::{Item, Objective};
+    use crate::worksheet::{BlockKind, Item, Objective};
 
     fn block(id: &str, kind: BlockKind, title: &str, items: Vec<Item>) -> Block {
         Block {

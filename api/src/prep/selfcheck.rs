@@ -42,9 +42,7 @@ use crate::text::clean_text;
 use crate::text::clip_chars;
 use crate::worksheet::assemble::{letter, option_label};
 use crate::worksheet::store as ws_store;
-use crate::worksheet::{
-    exit_kind_label, info_function_label, Block, BlockKind, Content, Level, Settings,
-};
+use crate::worksheet::{exit_kind_label, info_function_label, Block, Content, Level, Settings};
 use crate::AppState;
 
 pub const KEY: &str = "siop_selfcheck";
@@ -607,11 +605,7 @@ fn levels_text(levels: &[Level]) -> String {
 }
 
 fn block_text(no: usize, b: &Block, several: bool, hint_label: &str, out: &mut Vec<String>) {
-    let kind = match b.kind {
-        BlockKind::Warmup => "暖身",
-        BlockKind::Activity => "活動",
-        BlockKind::ExitTicket => "Exit ticket",
-    };
+    let kind = b.kind.label();
     let mut head = format!("區塊 {}（{kind}）", letter(no));
     if let Some(bloom) = b.bloom {
         head.push_str(&format!("｜Bloom：{}", bloom.label()));

@@ -32,14 +32,6 @@ pub struct NotApplied {
     pub reason: String,
 }
 
-fn kind_name(b: &Block) -> &'static str {
-    match b.kind {
-        crate::worksheet::BlockKind::Warmup => "暖身",
-        crate::worksheet::BlockKind::Activity => "活動",
-        crate::worksheet::BlockKind::ExitTicket => "Exit ticket",
-    }
-}
-
 /// The worksheet in a few lines per block (no answers: `read_block` gives the whole block).
 pub fn compact(
     content: &Content,
@@ -54,7 +46,7 @@ pub fn compact(
             "【{}】block_id: {}｜{}｜標題：{}",
             label.map_or("沒有字母".to_string(), |l| format!("{l} 區")),
             b.id,
-            kind_name(b),
+            b.kind.label(),
             clip_chars(b.title.trim(), 80)
         ));
         if let Some(m) = b

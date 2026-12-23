@@ -330,6 +330,18 @@ pub enum BlockKind {
     ExitTicket,
 }
 
+impl BlockKind {
+    /// The block's name in Chinese. The block-revision prompt says 活動區塊 on purpose and keeps
+    /// its own wording.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Warmup => "暖身",
+            Self::Activity => "活動",
+            Self::ExitTicket => "Exit ticket",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum ScaffoldType {
