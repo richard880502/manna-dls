@@ -99,28 +99,8 @@ export function MaterialsTab({ onBusy }: { onBusy?: (busy: boolean) => void }) {
   });
   const { busy } = queue;
   useEffect(() => onBusy?.(busy), [onBusy, busy]);
-  const { patch } = list;
-  const { patchResults } = queue;
-
-  /** Materials the server reported again: the upload rows and the list take their OCR progress. */
-  const apply = useCallback(
-    (items: AdminLibraryMaterial[]) => {
-      const byId = new Map(items.map((m) => [m.id, m]));
-      patch((x) => {
-        const n = byId.get(x.id);
-        return n && ocrChanged(n, x) ? { ...x, ...n } : x;
-      });
-      patchResults((r) => {
-        const n = byId.get(r.id);
-        return n && ocrChanged(n, r) ? { ...r, ...n } : r;
-      });
-    },
-    [patch, patchResults],
-  );
   // While Manna reads a scanned upload, the list is asked for again every few seconds.
-  const reading =
-    (list.items ?? []).some((m) => ocrOpen(m.ocr)) || queue.rows.some((r) => ocrOpen(r.result?.ocr));
-  useListPoll(reading, adminLibraryApi.listMaterials, apply);
+  useListPoll(list, queue, adminLibraryApi.listMaterials, (m) => ocrOpen(m.ocr), ocrChanged);
 
   return (
     <>
