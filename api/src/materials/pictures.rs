@@ -11,10 +11,9 @@ use std::borrow::Cow;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use image::ImageFormat;
 use serde::{Deserialize, Serialize};
 
-use super::docx;
+use super::docx::{self, Crop};
 use super::ocr::{
     client::{Ask, PageImage, NO_PICTURES},
     job, pages_to_read, render,
@@ -65,27 +64,38 @@ enum Views {
     Images(Vec<PageImage>),
 }
 
-/// The first `max` pictures of a Word file that the model can look at: PNG, JPEG, WebP or GIF
-/// that decode and are not tiny. CPU-bound.
+/// The first `max` pictures of a Word file that decode and are not tiny, as the document shows
+/// them. CPU-bound.
 fn word_pictures(data: &[u8], max: usize) -> Vec<PageImage> {
     docx::pictures(data)
-        .iter()
-        .filter_map(|bytes| {
-            let ext = match image::guess_format(bytes).ok()? {
-                ImageFormat::Png => "png",
-                ImageFormat::Jpeg => "jpg",
-                ImageFormat::WebP => "webp",
-                ImageFormat::Gif => "gif",
-                _ => return None,
-            };
-            let (image, _) = render::decode(bytes).ok()?;
-            if image.width().min(image.height()) < MIN_SIDE_PX {
-                return None;
-            }
-            render::prepare_image(bytes, ext).ok()
-        })
+        .filter_map(|p| view(&p.bytes, p.ext, p.crop, MIN_SIDE_PX))
         .take(max)
         .collect()
+}
+
+/// What the model is sent of an image file or a picture of a Word file: what `crop` leaves of
+/// it, upright and not over size. `None` when it does not decode or its shorter side is under
+/// `min_side`. CPU-bound.
+fn view(data: &[u8], ext: &str, crop: Crop, min_side: u32) -> Option<PageImage> {
+    let (mut image, orientation) = render::decode(data).ok()?;
+    let cropped = crop != Crop::default();
+    if cropped {
+        // Word crops the pixels as stored.
+        let (width, height) = (image.width(), image.height());
+        let cut = |share: f32, side: u32| (share * side as f32).round() as u32;
+        let [left, top, right, bottom] = crop;
+        let (x, y) = (cut(left, width), cut(top, height));
+        image = image.crop_imm(
+            x,
+            y,
+            width.saturating_sub(x + cut(right, width)),
+            height.saturating_sub(y + cut(bottom, height)),
+        );
+    }
+    if image.width().min(image.height()) < min_side {
+        return None;
+    }
+    render::prepare_decoded(image, orientation, ext, (!cropped).then_some(data)).ok()
 }
 
 /// Starts the background loop, unless OCR, embeddings or the file storage are off.
@@ -174,7 +184,7 @@ async fn describe(state: &AppState, id: i64, failures: &mut usize) -> AppResult<
     } else {
         let images = tokio::task::spawn_blocking(move || match ext.as_str() {
             "docx" => word_pictures(&data, max),
-            ext => render::prepare_image(&data, ext).into_iter().collect(),
+            ext => view(&data, ext, Crop::default(), 0).into_iter().collect(),
         })
         .await
         .map_err(|e| anyhow::anyhow!("image task failed: {e}"))?;
@@ -275,4 +285,25 @@ fn waiting() -> String {
          AND m.pictures_tries <= {MAX_TRIES} AND {}",
         material_embeddings::covered()
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_what_decodes_is_sent_and_only_what_is_not_cropped_off() {
+        let mut png = std::io::Cursor::new(Vec::new());
+        image::DynamicImage::ImageRgb8(image::RgbImage::new(400, 200))
+            .write_to(&mut png, image::ImageFormat::Png)
+            .unwrap();
+        let png = png.into_inner();
+        let whole = view(&png, "png", Crop::default(), 0).unwrap();
+        assert_eq!(whole.bytes, png);
+        let part = view(&png, "png", [0.5, 0.25, 0.0, 0.0], MIN_SIDE_PX).unwrap();
+        let part = image::load_from_memory(&part.bytes).unwrap();
+        assert_eq!((part.width(), part.height()), (200, 150));
+        assert!(view(&png, "png", [0.8, 0.0, 0.0, 0.0], MIN_SIDE_PX).is_none());
+        assert!(view(&png[..png.len() / 2], "png", Crop::default(), 0).is_none());
+    }
 }
