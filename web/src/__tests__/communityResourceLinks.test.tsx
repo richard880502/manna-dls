@@ -3,13 +3,14 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ResourceCard, ResourceDetail, ResourceMine, WorksheetResource } from "../api/types";
+import type { ResourceCard, ResourceDetail, WorksheetResource } from "../api/types";
 import { worksheetConfig } from "../components/worksheet/useWorksheet";
 import { autosaveConfig } from "../lib/useAutosave";
 import { mockWorksheetApi as mockApi } from "../test/fixtures/prep";
 import { unit, unitWith, teacher } from "../test/mockApi";
 import { worksheetContent, worksheetState, wsBlock, wsItem } from "../test/fixtures/worksheet";
 import { baseRoutes, renderApp, respond, signIn } from "../test/mockApi";
+import { myResource } from "../test/fixtures/community";
 
 const COPYRIGHT = "著作權提醒：圖片請只放你自己拍的、畫的或做的；別人的影片、文章、圖片或講義請貼連結，不要截圖或上傳。";
 
@@ -29,21 +30,6 @@ const resource = (overrides: Partial<ResourceCard> = {}): ResourceCard => ({
   ...overrides,
 });
 
-const mineResource = (overrides: Partial<ResourceMine> = {}): ResourceMine => ({
-  id: 61,
-  title: "我的小技巧",
-  body: "分組討論前先寫便利貼。",
-  links: [],
-  images: [],
-  name: "anonymous",
-  shared: true,
-  shared_at: "2026-12-02T08:00:00Z",
-  hidden: false,
-  saves: 1,
-  updated_at: "2026-12-02T08:00:00Z",
-  ...overrides,
-});
-
 const page = <T,>(items: T[]) => ({ items, total: items.length, limit: 24, offset: 0 });
 const sheetSummary = (id: number, title: string) => ({ ...worksheetState({ id, title }), content: undefined });
 
@@ -56,7 +42,7 @@ const on = (extra: Record<string, unknown> = {}) => ({
   "GET /api/community/mine": page([]),
   "GET /api/community/resources": page([resource()]),
   "GET /api/community/resources/saves": page([]),
-  "GET /api/community/resources/mine": page([mineResource()]),
+  "GET /api/community/resources/mine": page([myResource()]),
   ...extra,
 });
 
@@ -125,7 +111,7 @@ describe("資源的關聯", () => {
   });
 
   it("an edit sends the link only when it changed, and null when it is removed", async () => {
-    const withLink = mineResource({
+    const withLink = myResource({
       link: { kind: "lesson", id: 9, title: "第三課 動物園", unit_title: "動物單元", shown_to_others: true },
     });
     const api = mockApi(

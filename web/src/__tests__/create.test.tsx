@@ -4,7 +4,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
-import type { Material, PrepSession, WsTemplateSummary } from "../api/types";
+import type { PrepSession, WsTemplateSummary } from "../api/types";
 import {
   BLOOM_LEVELS,
   BLOOM_PRESETS,
@@ -16,7 +16,7 @@ import { EXEMPLAR_TEXT } from "../lib/create";
 import { CONTENT_OBJECTIVE_PLACEHOLDER } from "../lib/objectives";
 import { prepSession } from "../test/fixtures/prep";
 import {
-  NO_OCR, baseRoutes,
+  baseRoutes,
   cardOf,
   emptyLibrary,
   materialBrowse,
@@ -24,6 +24,7 @@ import {
   renderApp,
   schoolClass,
   signIn,
+  material as materialFixture,
 } from "../test/mockApi";
 
 const SESSIONS = "/api/prep-sessions";
@@ -38,37 +39,7 @@ const counts = (...n: number[]): BloomCounts => {
 
 const pct = (id: string) => BLOOM_PRESETS.find((p) => p.id === id)!.pct;
 
-const material: Material = {
-  looks_like_worksheet: false,
-  scope: "personal",
-  purpose: "material",
-  category: "",
-  tags: [],
-  ocr: NO_OCR,
-  text_source: "file",
-  id: 5,
-  kind: "document",
-  origin: "upload",
-  title: "The Umbrella Stand",
-  source_note: "",
-  url: null,
-  filename: "umbrella.docx",
-  content_type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-  size_bytes: 2048,
-  sha256: "ab".repeat(32),
-  has_file: true,
-  text_status: "ready",
-  text_truncated: false,
-  page_count: 1,
-  paragraph_count: 4,
-  word_count: 300,
-  revision: 1,
-  created_at: "2026-11-14T08:00:00Z",
-  updated_at: "2026-11-14T08:00:00Z",
-  lessons: [],
-  worksheet_count: 0,
-  annotation_count: 0,
-};
+const material = materialFixture();
 
 const template: WsTemplateSummary = {
   scope: "personal",

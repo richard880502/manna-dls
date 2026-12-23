@@ -12,27 +12,14 @@ import { baseRoutes, homeData, mockApi, piTeacher, renderApp, signIn, teacher, t
 import { hello, greetingText } from "../components/shell/Greeting";
 import { lookbackMeta } from "../components/home/ActivityStrip";
 import { emptyHomeDraft, saveHomeDraft } from "../lib/longMaterial";
+import { communityCard } from "../test/fixtures/community";
 
 const HOME = "今天想準備什麼？";
 
 const sheet = wsSheet("student", { title: "分享的學習單", level: "standard", version_code: null, blocks: [] });
 
-const card = (overrides: Partial<CommunityCard> = {}): CommunityCard => ({
-  id: 11,
-  title: "雨傘架的故事",
-  owner_name: "T-2026-007",
-  shared_at: "2026-11-30T08:00:00Z",
-  saves: 2,
-  remixes: 5,
-  is_mine: false,
-  saved: false,
-  allow_remix: true,
-  output: "worksheet",
-  levels: ["standard"],
-  has_note: false,
-  cover: sheet,
-  ...overrides,
-});
+const card = (overrides: Partial<CommunityCard> = {}): CommunityCard =>
+  communityCard({ shared_at: "2026-11-30T08:00:00Z", remixes: 5, cover: sheet, ...overrides });
 
 const mine = (overrides: Partial<CommunityMine> = {}): CommunityMine => ({
   id: 31,

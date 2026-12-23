@@ -11,54 +11,23 @@ import type {
   CommunityPreview,
   ResourceCard,
   ResourceDetail,
-  ResourceMine,
 } from "../api/types";
 import { videoEmbed } from "../components/community/post";
 import { defaultShareName } from "../components/community/ShareNameField";
 import { wsSheet } from "../test/fixtures/worksheet";
 import { baseRoutes, mockApi, piTeacher, renderApp, respond, signIn, teacher } from "../test/mockApi";
+import { communityCard, communityMine, myResource } from "../test/fixtures/community";
 
 /** No reports: what the PI list carries for a post nobody reported. */
 const NONE = { reports_open: 0, report_reasons: { broken_link: 0, inappropriate: 0, copyright: 0 }, last_reported_at: null };
 
 const sheet = wsSheet("student", { title: "The Umbrella Stand", level: "standard", version_code: null, blocks: [] });
 
-const card = (overrides: Partial<CommunityCard> = {}): CommunityCard => ({
-  id: 11,
-  title: "雨傘架的故事",
-  owner_name: "T-2026-007",
-  shared_at: "2026-11-20T08:00:00Z",
-  saves: 2,
-  remixes: 1,
-  is_mine: false,
-  saved: false,
-  allow_remix: true,
-  output: "worksheet",
-  levels: ["standard"],
-  has_note: false,
-  cover: sheet,
-  ...overrides,
-});
+const card = (overrides: Partial<CommunityCard> = {}): CommunityCard =>
+  communityCard({ cover: sheet, ...overrides });
 
-const mine = (overrides: Partial<CommunityMine> = {}): CommunityMine => ({
-  id: 31,
-  title: "我的學習單",
-  updated_at: "2026-11-21T08:00:00Z",
-  shared: false,
-  shared_at: null,
-  name: null,
-  allow_remix: true,
-  saves: 0,
-  remixes: 0,
-  output: "worksheet",
-  levels: ["standard"],
-  cover: sheet,
-  hidden: false,
-  note: "",
-  links: [],
-  images: [],
-  ...overrides,
-});
+const mine = (overrides: Partial<CommunityMine> = {}): CommunityMine =>
+  communityMine({ cover: sheet, ...overrides });
 
 const resource = (overrides: Partial<ResourceCard> = {}): ResourceCard => ({
   id: 51,
@@ -71,21 +40,6 @@ const resource = (overrides: Partial<ResourceCard> = {}): ResourceCard => ({
   excerpt: "上課前放三分鐘，學生很專心。",
   links: [{ url: "https://www.youtube.com/watch?v=abcdefghijk", label: "三分鐘動畫", kind: "video" }],
   images: [],
-  ...overrides,
-});
-
-const myResource = (overrides: Partial<ResourceMine> = {}): ResourceMine => ({
-  id: 61,
-  title: "我的小技巧",
-  body: "分組討論前先寫便利貼。",
-  links: [],
-  images: [],
-  name: "anonymous",
-  shared: true,
-  shared_at: "2026-12-02T08:00:00Z",
-  hidden: false,
-  saves: 1,
-  updated_at: "2026-12-02T08:00:00Z",
   ...overrides,
 });
 

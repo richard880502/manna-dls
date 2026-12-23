@@ -23,7 +23,7 @@ import { autosaveConfig } from "../lib/useAutosave";
 import { emptySettings } from "../lib/worksheet";
 import { worksheetContent, worksheetState, wsBlock } from "../test/fixtures/worksheet";
 import {
-  NO_OCR, baseRoutes,
+  baseRoutes,
   queryOf,
   renderApp,
   respond,
@@ -31,6 +31,7 @@ import {
   templateBrowse,
   templateCard,
   type MockCall,
+  material as materialFixture,
 } from "../test/mockApi";
 import { mockWorksheetApi as mockApi } from "../test/fixtures/prep";
 import { getMeta } from "../test/metaList";
@@ -41,38 +42,15 @@ const EXTRACTING = "Manna 正在讀這份學習單的設計…（約 20 秒）";
 
 // ---------------------------------------------------------------- fixtures
 
-const material = (overrides: Partial<Material> = {}): Material => ({
-  looks_like_worksheet: false,
-  scope: "personal",
-  purpose: "material",
-  category: "",
-  tags: [],
-  ocr: NO_OCR,
-  text_source: "file",
-  id: 5,
-  kind: "document",
-  origin: "upload",
-  title: "L2 學習單",
-  source_note: "",
-  url: null,
-  filename: "l2.docx",
-  content_type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-  size_bytes: 2048,
-  sha256: "ab".repeat(32),
-  has_file: true,
-  text_status: "ready",
-  text_truncated: false,
-  page_count: 2,
-  paragraph_count: 12,
-  word_count: 400,
-  revision: 1,
-  created_at: "2026-11-14T08:00:00Z",
-  updated_at: "2026-11-14T08:00:00Z",
-  lessons: [],
-  worksheet_count: 0,
-  annotation_count: 0,
-  ...overrides,
-});
+const material = (overrides: Partial<Material> = {}): Material =>
+  materialFixture({
+    title: "L2 學習單",
+    filename: "l2.docx",
+    page_count: 2,
+    paragraph_count: 12,
+    word_count: 400,
+    ...overrides,
+  });
 
 const materialDetail = (overrides: Partial<MaterialDetail> = {}): MaterialDetail => ({
   ...material(),

@@ -8,6 +8,7 @@ import type { CommunityCard, WsSheet } from "../api/types";
 import { Avatar } from "../components/avatar/Avatar";
 import { wsSheet } from "../test/fixtures/worksheet";
 import { baseRoutes, mockApi, renderApp, signIn, teacher, type MockCall } from "../test/mockApi";
+import { communityCard } from "../test/fixtures/community";
 
 const sheet = (): WsSheet => wsSheet("student", {
   title: "雨傘架的故事",
@@ -16,24 +17,8 @@ const sheet = (): WsSheet => wsSheet("student", {
   blocks: [],
 });
 
-const card = (overrides: Partial<CommunityCard> = {}): CommunityCard => ({
-  id: 11,
-  title: "雨傘架的故事",
-  owner_name: "T-2026-007",
-  owner_key: "k1",
-  owner_avatar: { preset: "leaf" },
-  shared_at: "2026-11-20T08:00:00Z",
-  saves: 2,
-  remixes: 1,
-  is_mine: false,
-  saved: false,
-  allow_remix: true,
-  output: "worksheet",
-  levels: ["standard"],
-  has_note: false,
-  cover: sheet(),
-  ...overrides,
-});
+const card = (overrides: Partial<CommunityCard> = {}): CommunityCard =>
+  communityCard({ owner_key: "k1", owner_avatar: { preset: "leaf" }, cover: sheet(), ...overrides });
 
 const page = (items: CommunityCard[]) => ({ items, total: items.length, limit: 24, offset: 0 });
 

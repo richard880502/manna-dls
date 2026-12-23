@@ -16,6 +16,7 @@ import { chooseRemix, openBarPopover } from "../test/menus";
 import { worksheetContent, worksheetState, wsSheet } from "../test/fixtures/worksheet";
 import { mockWorksheetApi as mockApi } from "../test/fixtures/prep";
 import { piTeacher, baseRoutes, renderApp, respond, signIn, type MockCall, teacher } from "../test/mockApi";
+import { communityCard, communityMine } from "../test/fixtures/community";
 
 const nav = () => within(screen.getByRole("navigation", { name: "主要導覽" }));
 
@@ -42,44 +43,13 @@ const sheet = (title = "The Umbrella Stand"): WsSheet => wsSheet("student", {
   ],
 });
 
-const card = (overrides: Partial<CommunityCard> = {}): CommunityCard => ({
-  id: 11,
-  title: "雨傘架的故事",
-  owner_name: "T-2026-007",
-  shared_at: "2026-11-20T08:00:00Z",
-  saves: 2,
-  remixes: 1,
-  is_mine: false,
-  saved: false,
-  allow_remix: true,
-  output: "worksheet",
-  levels: ["standard"],
-  has_note: false,
-  cover: sheet(),
-  ...overrides,
-});
+const card = (overrides: Partial<CommunityCard> = {}): CommunityCard =>
+  communityCard({ cover: sheet(), ...overrides });
 
 const page = (items: CommunityCard[]) => ({ items, total: items.length, limit: 24, offset: 0 });
 
-const mine = (overrides: Partial<CommunityMine> = {}): CommunityMine => ({
-  id: 31,
-  title: "我的學習單",
-  updated_at: "2026-11-21T08:00:00Z",
-  shared: false,
-  shared_at: null,
-  name: null,
-  allow_remix: true,
-  saves: 0,
-  remixes: 0,
-  output: "worksheet",
-  levels: ["standard"],
-  cover: sheet("我的學習單"),
-  hidden: false,
-  note: "",
-  links: [],
-  images: [],
-  ...overrides,
-});
+const mine = (overrides: Partial<CommunityMine> = {}): CommunityMine =>
+  communityMine({ cover: sheet("我的學習單"), ...overrides });
 
 const preview = (c: CommunityCard): CommunityPreview => {
   const { cover: _cover, saved_at: _saved, has_note: _note, ...meta } = c;

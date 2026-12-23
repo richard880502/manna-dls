@@ -9,126 +9,17 @@ import type {
   WorksheetContent,
   WorksheetImages,
   WorksheetState,
-  WsBlock,
-  WsSlotImage,
 } from "../api/types";
 import { worksheetConfig } from "../components/worksheet/useWorksheet";
 import { prepConfig } from "../lib/prep";
 import { autosaveConfig } from "../lib/useAutosave";
 import { prepSession as sessionFixture, prepTurn as turnFixture } from "../test/fixtures/prep";
 import { stubPictures } from "../test/fixtures/worksheetServer";
-import { worksheetContent, worksheetState, wsBlock, wsItem } from "../test/fixtures/worksheet";
+import { worksheetImages, initialImages, pictureWorksheet } from "../test/fixtures/worksheet";
 import { mockWorksheetApi as mockApi } from "../test/fixtures/prep";
 import { baseRoutes, renderApp, respond, signIn, type MockCall } from "../test/mockApi";
 
 const WS = "/api/worksheets/5";
-
-const block = (id: string, extra: Partial<WsBlock>): WsBlock => wsBlock(id, {
-  items: [
-    wsItem(`${id}-i1`, `Question of ${id}`, {
-      answer_format: "簡答題",
-      levels: ["standard"],
-    }),
-  ],
-  ...extra,
-});
-
-function content(): WorksheetContent {
-  return worksheetContent([
-    block("b1", {
-      title: "Paragraph 1: Find",
-      instructions: "Read paragraph 1.",
-      image_slots: [
-        {
-          id: "b1-p1",
-          kind: "scene",
-          purpose_zh: "幫助學生想像下雨的店門口",
-          prompt_en: "A girl with an umbrella outside a small shop.",
-          alt_en: "A girl with an umbrella outside a shop",
-          caption: "Look at the umbrella stand.",
-        },
-      ],
-    }),
-    block("b2", {
-      title: "Paragraph 2: Where",
-      image_slots: [
-        {
-          id: "b2-p1",
-          kind: "photo_needed",
-          purpose_zh: "讓學生看出故事發生的城市",
-          prompt_en: "A map of the town.",
-          alt_en: "A map of the town",
-          caption: "",
-        },
-        {
-          id: "b2-p2",
-          kind: "object",
-          purpose_zh: "一把傘",
-          prompt_en: "An umbrella.",
-          alt_en: "An umbrella",
-          caption: "",
-        },
-      ],
-    }),
-  ], {
-    show_objectives: false,
-    levels: ["standard"],
-  });
-}
-
-const slotImage = (slot_id: string, block_id: string, extra: Partial<WsSlotImage>): WsSlotImage => ({
-  slot_id,
-  block_id,
-  status: "done",
-  source: "generated",
-  image_id: null,
-  width: 48,
-  height: 32,
-  message: null,
-  updated_at: "2026-11-17T08:00:00Z",
-  ...extra,
-});
-
-const images = (slots: WsSlotImage[], extra: Partial<WorksheetImages> = {}): WorksheetImages => ({
-  enabled: true,
-  regenerations_left: 3,
-  slots,
-  ...extra,
-});
-
-const initialImages = () =>
-  images([
-    slotImage("b1-p1", "b1", { image_id: 31 }),
-    slotImage("b2-p1", "b2", {
-      status: "skipped",
-      source: "none",
-      message: "這裡需要真實、準確的照片（地圖、國旗、真實人物或地標、歷史照片），Manna 不會自己畫；請上傳一張。",
-    }),
-    slotImage("b2-p2", "b2", { status: "failed", message: "產圖服務暫時無法使用（HTTP 503）；可以稍後按「重畫」，或上傳自己的圖。" }),
-  ]);
-
-function wsState(overrides: Partial<WorksheetState> = {}): WorksheetState {
-  return worksheetState({
-    id: 5,
-    title: "The Umbrella Stand",
-    filename: "The Umbrella Stand_學習單",
-    generated: true,
-    levels: ["standard"],
-    version_no: 2,
-    created_at: "2026-11-17T08:00:00Z",
-    updated_at: "2026-11-17T08:00:00Z",
-    material: {
-      title: "The Umbrella Stand",
-      paragraphs: [{ id: "p1", text: "Mrs. Lin put an umbrella stand outside her shop." }],
-      source: { kind: "pasted", lesson_id: null, material_version_no: null, note: "" },
-    },
-    versions_count: 2,
-    saved_at: "2026-11-17T08:00:00Z",
-    content: content(),
-    images: initialImages(),
-    ...overrides,
-  });
-}
 
 const region = (name: string) => within(screen.getByRole("region", { name: `區塊 ${name}` }));
 
@@ -144,7 +35,7 @@ afterEach(() => {
 
 describe("the editor", () => {
   it("shows the picture after the instructions, and boxes with what they are for", async () => {
-    const api = mockApi({ ...baseRoutes(), "GET /api/worksheets": [], [`GET ${WS}`]: wsState() });
+    const api = mockApi({ ...baseRoutes(), "GET /api/worksheets": [], [`GET ${WS}`]: pictureWorksheet() });
     stubPictures();
     renderApp("/worksheets/5");
     const first = await screen.findByRole("figure", { name: "圖片 A" });
@@ -177,11 +68,11 @@ describe("the editor", () => {
 
   it("重畫 with a note: sends it, shows Manna drawing, and polls until the picture is there", async () => {
     let polls = 0;
-    const queued = images(
+    const queued = worksheetImages(
       initialImages().slots.map((s) => (s.slot_id === "b2-p2" ? { ...s, status: "queued", message: null } : s)),
       { regenerations_left: 2 },
     );
-    const done = images(
+    const done = worksheetImages(
       initialImages().slots.map((s) =>
         s.slot_id === "b2-p2" ? { ...s, status: "done", image_id: 44, message: null } : s,
       ),
@@ -190,7 +81,7 @@ describe("the editor", () => {
     const api = mockApi({
       ...baseRoutes(),
       "GET /api/worksheets": [],
-      [`GET ${WS}`]: wsState(),
+      [`GET ${WS}`]: pictureWorksheet(),
       [`POST ${WS}/image-slots/b2-p2/regenerate`]: queued,
       [`GET ${WS}/images`]: () => (++polls < 2 ? queued : done),
     });
@@ -211,18 +102,18 @@ describe("the editor", () => {
   });
 
   it("換成我的圖 uploads the file, 拿掉 removes the picture, and a refusal is shown", async () => {
-    const uploaded = images(
+    const uploaded = worksheetImages(
       initialImages().slots.map((s) =>
         s.slot_id === "b2-p1" ? { ...s, status: "done", source: "upload", image_id: 50, message: null } : s,
       ),
     );
-    const removed = images(
+    const removed = worksheetImages(
       uploaded.slots.map((s) => (s.slot_id === "b1-p1" ? { ...s, status: "removed", source: "none", image_id: null } : s)),
     );
     const api = mockApi({
       ...baseRoutes(),
       "GET /api/worksheets": [],
-      [`GET ${WS}`]: wsState(),
+      [`GET ${WS}`]: pictureWorksheet(),
       [`POST ${WS}/image-slots/b2-p1/upload`]: uploaded,
       [`DELETE ${WS}/image-slots/b1-p1`]: removed,
       [`POST ${WS}/image-slots/b1-p1/regenerate`]: respond(409, {
@@ -268,8 +159,8 @@ describe("the editor", () => {
     const api = mockApi({
       ...baseRoutes(),
       "GET /api/worksheets": [],
-      [`GET ${WS}`]: wsState(),
-      [`PUT ${WS}`]: (call: MockCall) => ({ ...wsState(), ...(call.body as object) }),
+      [`GET ${WS}`]: pictureWorksheet(),
+      [`PUT ${WS}`]: (call: MockCall) => ({ ...pictureWorksheet(), ...(call.body as object) }),
     });
     stubPictures();
     const user = userEvent.setup();
@@ -286,7 +177,7 @@ describe("the editor", () => {
     mockApi({
       ...baseRoutes(),
       "GET /api/worksheets": [],
-      [`GET ${WS}`]: wsState({ images: images(initialImages().slots, { enabled: false }) }),
+      [`GET ${WS}`]: pictureWorksheet({ images: worksheetImages(initialImages().slots, { enabled: false }) }),
     });
     stubPictures();
     renderApp("/worksheets/5");
@@ -321,7 +212,7 @@ const prepSession = sessionFixture([prepTurn], {
 });
 
 const prepWorksheet = (pictures: WorksheetImages): WorksheetState => ({
-  ...wsState({ id: 11, images: pictures }),
+  ...pictureWorksheet({ id: 11, images: pictures }),
 });
 
 describe("the 備課對話 worksheet pane", () => {
@@ -350,7 +241,7 @@ describe("the 備課對話 worksheet pane", () => {
 
   it("asks for pictures still being made, then shows them; 重畫 works here too", async () => {
     let pictureReady = false;
-    const queued = images(initialImages().slots.map((s) => (s.slot_id === "b1-p1" ? { ...s, status: "queued", image_id: null } : s)));
+    const queued = worksheetImages(initialImages().slots.map((s) => (s.slot_id === "b1-p1" ? { ...s, status: "queued", image_id: null } : s)));
     const done = initialImages();
     const api = mockApi({
       ...baseRoutes(),
@@ -359,7 +250,7 @@ describe("the 備課對話 worksheet pane", () => {
       "GET /api/worksheets/11/comments": [],
       "GET /api/worksheets/11/proposals": [],
       "GET /api/worksheets/11/images": () => (pictureReady ? done : queued),
-      "POST /api/worksheets/11/image-slots/b2-p2/regenerate": images(
+      "POST /api/worksheets/11/image-slots/b2-p2/regenerate": worksheetImages(
         initialImages().slots.map((s) => (s.slot_id === "b2-p2" ? { ...s, status: "queued", message: null } : s)),
       ),
     });

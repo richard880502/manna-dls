@@ -3,27 +3,14 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { CommunityCard, CommunityPreview, ResourceCard } from "../api/types";
+import type { CommunityPreview, ResourceCard } from "../api/types";
 import { wsSheet } from "../test/fixtures/worksheet";
 import { baseRoutes, mockApi, renderApp, respond, signIn } from "../test/mockApi";
+import { communityCard } from "../test/fixtures/community";
 
 const sheet = wsSheet("student", { title: "The Umbrella Stand", level: "standard", version_code: null, blocks: [] });
 
-const card: CommunityCard = {
-  id: 11,
-  title: "雨傘架的故事",
-  owner_name: "T-2026-007",
-  shared_at: "2026-11-20T08:00:00Z",
-  saves: 2,
-  remixes: 1,
-  is_mine: false,
-  saved: false,
-  allow_remix: true,
-  output: "worksheet",
-  levels: ["standard"],
-  has_note: false,
-  cover: sheet,
-};
+const card = communityCard({ cover: sheet });
 
 const resource: ResourceCard = {
   id: 41,

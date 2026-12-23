@@ -13,7 +13,6 @@ import type {
   WorksheetState,
   WsBlock,
   WsItem,
-  WsJob,
   WsScaffold,
   WsVocabCheck,
 } from "../api/types";
@@ -22,10 +21,11 @@ import { newOrganizer } from "../lib/organizer";
 import { emptyContent } from "../lib/sop";
 import { autosaveConfig } from "../lib/useAutosave";
 import { emptySettings, projectSheet } from "../lib/worksheet";
-import { worksheetContent, worksheetState, wsBlock, wsItem } from "../test/fixtures/worksheet";
+import { worksheetContent, worksheetState, wsBlock, wsItem, wsJob } from "../test/fixtures/worksheet";
 import { mockWorksheetApi as mockApi } from "../test/fixtures/prep";
 import { baseRoutes, lessonDetail, renderApp, respond, signIn, type MockCall } from "../test/mockApi";
 import { clickBlockMore, openBarPopover, openBlockMore } from "../test/menus";
+import { settleWorksheet } from "../test/fixtures/worksheetServer";
 
 const WS = "/api/worksheets/5";
 const P1 = "Mrs. Lin put an umbrella stand outside her shop. A sign said, Take one if you need it.";
@@ -136,23 +136,6 @@ function wsState(overrides: Partial<WorksheetState> = {}): WorksheetState {
 const generated = (overrides: Partial<WorksheetState> = {}) =>
   wsState({ generated: true, levels: ["basic", "standard"], content: generatedContent(), version_no: 2, ...overrides });
 
-const job = (id: number, step: WsJob["step"], extra: Partial<WsJob> = {}): WsJob => ({
-  id,
-  worksheet_id: 5,
-  run_no: 1,
-  step,
-  block_id: null,
-  status: "queued",
-  outcome: null,
-  phase: "",
-  message: null,
-  interaction_id: null,
-  context: [],
-  started_at: null,
-  finished_at: null,
-  ...extra,
-});
-
 /** The server's answer to a save: what it was sent, on top of `base`. */
 const saved = (base: WorksheetState) => (call: MockCall) => {
   const body = call.body as SaveWorksheetRequest;
@@ -182,11 +165,6 @@ const GENERATION = ["加入暖身活動", "顯示學習目標", "提供引導問
 
 const optionBlock = (name: string) => within(screen.getByRole("region", { name }));
 const blockRegion = (name: string) => within(screen.getByRole("region", { name: `區塊 ${name}` }));
-
-async function settle() {
-  window.dispatchEvent(new Event("blur"));
-  await screen.findByText(/^已自動儲存 \d\d:\d\d/);
-}
 
 beforeEach(() => {
   signIn();
@@ -248,7 +226,7 @@ describe("options: the three blocks of spec §5", () => {
   });
 
   it("is multi-select and fully optional: nothing selected still generates, and selections are saved", async () => {
-    const running = wsState({ running: true, jobs: [job(1, "tasks", { status: "running", phase: "正在設計題目", started_at: new Date().toISOString() }), job(2, "warmup"), job(3, "scaffolds"), job(4, "exit_ticket")] });
+    const running = wsState({ running: true, jobs: [wsJob(1, "tasks", { status: "running", phase: "正在設計題目", started_at: new Date().toISOString() }), wsJob(2, "warmup"), wsJob(3, "scaffolds"), wsJob(4, "exit_ticket")] });
     const api = mockApi(
       routes(wsState(), {
         [`POST ${WS}/generate`]: running,
@@ -266,7 +244,7 @@ describe("options: the three blocks of spec §5", () => {
     await user.click(screen.getByRole("checkbox", { name: "寫作" }));
     await user.click(screen.getByRole("checkbox", { name: "簡答題" }));
     await user.type(screen.getByRole("textbox", { name: /預計完成時間（分鐘）/ }), "25");
-    await settle();
+    await settleWorksheet();
     const body = api.lastBody("PUT", WS) as SaveWorksheetRequest;
     expect(body.settings).toMatchObject({
       student_tasks: ["理解內容", "寫作"],
@@ -306,7 +284,7 @@ describe("options: the three blocks of spec §5", () => {
     expect(screen.getByText(/都可以改；全部不選也能產生，Manna 會依教材判斷。/)).toBeInTheDocument();
     await user.click(reading);
     await user.click(screen.getByRole("checkbox", { name: /加入暖身活動/ }));
-    await settle();
+    await settleWorksheet();
     expect((api.lastBody("PUT", WS) as SaveWorksheetRequest).settings).toEqual(emptySettings());
   });
 
@@ -319,7 +297,7 @@ describe("options: the three blocks of spec §5", () => {
     expect(block.getByText("這個環境沒有開啟 AI 產圖，會留下位置讓你上傳自己的圖。")).toBeInTheDocument();
     await user.click(block.getByRole("checkbox", { name: "閱讀任務" }));
     await user.type(block.getByRole("textbox", { name: "閱讀任務要畫什麼（可以不寫）" }), "a shop");
-    await settle();
+    await settleWorksheet();
     expect((api.lastBody("PUT", WS) as SaveWorksheetRequest).settings?.pictures).toEqual([
       { place: "tasks", what: "a shop" },
     ]);
@@ -442,7 +420,7 @@ describe("entries", () => {
     await user.click(carried.getByRole("button", { name: "拿掉任務 1" }));
     await user.click(carried.getByRole("button", { name: "拿掉學習目標 1" }));
     await user.click(screen.getByRole("checkbox", { name: /理解內容/ }));
-    await settle();
+    await settleWorksheet();
     const body = api.lastBody("PUT", WS) as SaveWorksheetRequest;
     expect(body.brief?.tasks).toEqual([]);
     expect(body.content?.objectives.map((o) => o.id)).toEqual(["teacher-l1"]);
@@ -560,7 +538,7 @@ describe("result editor", () => {
     // The reference answer can be edited; an edited AI item becomes ai_edited.
     await user.clear(answer);
     await user.type(answer, "Because a stranger helped her.");
-    await settle();
+    await settleWorksheet();
     const body = api.lastBody("PUT", WS) as SaveWorksheetRequest;
     const edited = body.content?.blocks[1]?.items[0];
     expect(edited).toMatchObject({ answer: "Because a stranger helped her.", origin: "ai_edited" });
@@ -643,7 +621,7 @@ describe("result editor", () => {
     expect((await openBlockMore(user, blockRegion("A"))).getByRole("button", { name: "上移" })).toBeDisabled();
 
     await clickBlockMore(user, blockRegion("C"), "上移");
-    await settle();
+    await settleWorksheet();
     const body = api.lastBody("PUT", WS) as SaveWorksheetRequest;
     expect(body.content?.blocks.map((b) => b.id)).toEqual(["warmup", "b2", "b1", "exit"]);
     expect(body.content?.blocks[2]?.title).toBe("Read and find");
@@ -658,7 +636,7 @@ describe("result editor", () => {
     const goal = await screen.findByRole("textbox", { name: "學習目標 1" });
     expect(goal).toHaveValue("explain why Mrs. Lin started the stand.");
     await user.type(goal, "x");
-    await settle();
+    await settleWorksheet();
     const body = api.lastBody("PUT", WS) as SaveWorksheetRequest;
     expect(body.content?.objectives[0]?.student_facing_en).toBe("I can explain why Mrs. Lin started the stand.x");
   });
@@ -684,7 +662,7 @@ describe("result editor", () => {
       const menu = await openBlockMore(user, blockRegion("C"));
       menu.getByRole("button", { name: "上移" }).focus();
       await user.keyboard("{Enter}");
-      await settle();
+      await settleWorksheet();
       expect(animate).not.toHaveBeenCalled();
     } finally {
       rect.mockRestore();
@@ -753,7 +731,7 @@ describe("result editor", () => {
 
     await clickBlockMore(user, blockRegion("Exit ticket"), "關掉 Exit ticket");
     await clickBlockMore(user, blockRegion("A"), "關掉暖身");
-    await settle();
+    await settleWorksheet();
     let body = api.lastBody("PUT", WS) as SaveWorksheetRequest;
     expect(body.content?.blocks.map((b) => b.enabled)).toEqual([false, true, true, false]);
     // The first activity block is now A; the switched-off blocks keep their content and can come back.
@@ -761,7 +739,7 @@ describe("result editor", () => {
     expect(screen.queryByDisplayValue("One question I still have:")).not.toBeInTheDocument();
 
     await user.click(within(screen.getByRole("region", { name: "區塊 Exit ticket（已關掉）" })).getByRole("button", { name: "加回 Exit ticket" }));
-    await settle();
+    await settleWorksheet();
     body = api.lastBody("PUT", WS) as SaveWorksheetRequest;
     expect(body.content?.blocks.map((b) => b.enabled)).toEqual([false, true, true, true]);
     expect(screen.getByDisplayValue("One question I still have:")).toBeInTheDocument();

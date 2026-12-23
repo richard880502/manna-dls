@@ -1,4 +1,4 @@
-import type { WorksheetContent, WorksheetState, WsAudience, WsBlock, WsItem, WsProposal, WsSheet } from "../../api/types";
+import type { WorksheetContent, WorksheetImages, WorksheetState, WsAudience, WsBlock, WsItem, WsJob, WsProposal, WsSheet, WsSlotImage } from "../../api/types";
 import { emptyBrief, emptySettings, emptyWorksheetContent } from "../../lib/worksheet";
 import type { MockCall } from "../mockApi";
 
@@ -98,6 +98,171 @@ export function worksheetState(overrides: Partial<WorksheetState> = {}): Workshe
     sop_sync: { linked: false, changes: 0 },
     ...overrides,
   };
+}
+
+/** A queued job of worksheet 5. */
+export const wsJob = (id: number, step: WsJob["step"], extra: Partial<WsJob> = {}): WsJob => ({
+  id,
+  worksheet_id: 5,
+  run_no: 1,
+  step,
+  block_id: null,
+  status: "queued",
+  outcome: null,
+  phase: "",
+  message: null,
+  interaction_id: null,
+  context: [],
+  started_at: null,
+  finished_at: null,
+  ...extra,
+});
+
+export const editorItem = (id: string, prompt: string, extra: Partial<WsItem> = {}): WsItem => wsItem(id, prompt, {
+  answer_format: "簡答題",
+  answer: `Answer to ${id}`,
+  levels: ["basic", "standard"],
+  bloom: null,
+  hint: "",
+  ...extra,
+});
+
+export const editorBlock = (id: string, title: string, items: WsItem[], extra: Partial<WsBlock> = {}): WsBlock => wsBlock(id, {
+  title,
+  items,
+  ...extra,
+});
+
+/** A generated worksheet as the editor opens it. */
+export function editorState(content: WorksheetContent, extra: Partial<WorksheetState> = {}): WorksheetState {
+  return worksheetState({
+    id: 5,
+    title: "The Umbrella Stand",
+    filename: "The Umbrella Stand_學習單",
+    generated: true,
+    levels: content.levels,
+    version_no: 2,
+    created_at: "2026-11-18T08:00:00Z",
+    updated_at: "2026-11-18T08:00:00Z",
+    material: {
+      title: "The Umbrella Stand",
+      paragraphs: [{ id: "p1", text: "Mrs. Lin put an umbrella stand outside her shop." }],
+      source: { kind: "pasted", lesson_id: null, material_version_no: null, note: "" },
+    },
+    versions_count: 1,
+    saved_at: "2026-11-18T08:00:00Z",
+    content,
+    request: "",
+    ...extra,
+  });
+}
+
+/** Two blocks with three picture slots: one drawn, one skipped, one failed. */
+export const pictureBlock = (id: string, extra: Partial<WsBlock>): WsBlock => wsBlock(id, {
+  items: [
+    wsItem(`${id}-i1`, `Question of ${id}`, {
+      answer_format: "簡答題",
+      levels: ["standard"],
+    }),
+  ],
+  ...extra,
+});
+
+function pictureContent(): WorksheetContent {
+  return worksheetContent([
+    pictureBlock("b1", {
+      title: "Paragraph 1: Find",
+      instructions: "Read paragraph 1.",
+      image_slots: [
+        {
+          id: "b1-p1",
+          kind: "scene",
+          purpose_zh: "幫助學生想像下雨的店門口",
+          prompt_en: "A girl with an umbrella outside a small shop.",
+          alt_en: "A girl with an umbrella outside a shop",
+          caption: "Look at the umbrella stand.",
+        },
+      ],
+    }),
+    pictureBlock("b2", {
+      title: "Paragraph 2: Where",
+      image_slots: [
+        {
+          id: "b2-p1",
+          kind: "photo_needed",
+          purpose_zh: "讓學生看出故事發生的城市",
+          prompt_en: "A map of the town.",
+          alt_en: "A map of the town",
+          caption: "",
+        },
+        {
+          id: "b2-p2",
+          kind: "object",
+          purpose_zh: "一把傘",
+          prompt_en: "An umbrella.",
+          alt_en: "An umbrella",
+          caption: "",
+        },
+      ],
+    }),
+  ], {
+    show_objectives: false,
+    levels: ["standard"],
+  });
+}
+
+export const slotImage = (slot_id: string, block_id: string, extra: Partial<WsSlotImage>): WsSlotImage => ({
+  slot_id,
+  block_id,
+  status: "done",
+  source: "generated",
+  image_id: null,
+  width: 48,
+  height: 32,
+  message: null,
+  updated_at: "2026-11-17T08:00:00Z",
+  ...extra,
+});
+
+export const worksheetImages = (slots: WsSlotImage[], extra: Partial<WorksheetImages> = {}): WorksheetImages => ({
+  enabled: true,
+  regenerations_left: 3,
+  slots,
+  ...extra,
+});
+
+export const initialImages = () =>
+  worksheetImages([
+    slotImage("b1-p1", "b1", { image_id: 31 }),
+    slotImage("b2-p1", "b2", {
+      status: "skipped",
+      source: "none",
+      message: "這裡需要真實、準確的照片（地圖、國旗、真實人物或地標、歷史照片），Manna 不會自己畫；請上傳一張。",
+    }),
+    slotImage("b2-p2", "b2", { status: "failed", message: "產圖服務暫時無法使用（HTTP 503）；可以稍後按「重畫」，或上傳自己的圖。" }),
+  ]);
+
+export function pictureWorksheet(overrides: Partial<WorksheetState> = {}): WorksheetState {
+  return worksheetState({
+    id: 5,
+    title: "The Umbrella Stand",
+    filename: "The Umbrella Stand_學習單",
+    generated: true,
+    levels: ["standard"],
+    version_no: 2,
+    created_at: "2026-11-17T08:00:00Z",
+    updated_at: "2026-11-17T08:00:00Z",
+    material: {
+      title: "The Umbrella Stand",
+      paragraphs: [{ id: "p1", text: "Mrs. Lin put an umbrella stand outside her shop." }],
+      source: { kind: "pasted", lesson_id: null, material_version_no: null, note: "" },
+    },
+    versions_count: 2,
+    saved_at: "2026-11-17T08:00:00Z",
+    content: pictureContent(),
+    images: initialImages(),
+    ...overrides,
+  });
 }
 
 // The same two-section worksheet backs the revision and prep-image tests.

@@ -1,9 +1,16 @@
+import { screen } from "@testing-library/react";
 import { vi } from "vitest";
 import type { SaveWorksheetRequest, WorksheetState } from "../../api/types";
 import { baseRoutes, respond, type MockCall } from "../mockApi";
 import { mockWorksheetApi as mockApi } from "./prep";
 
 const WS = "/api/worksheets/5";
+
+/** Leaves the page, which saves at once, and waits for the time of that save. */
+export async function settleWorksheet() {
+  window.dispatchEvent(new Event("blur"));
+  await screen.findByText(/^已自動儲存 \d\d:\d\d/);
+}
 
 /**
  * A server that keeps what it is sent: a save is checked against the version it was edited from
