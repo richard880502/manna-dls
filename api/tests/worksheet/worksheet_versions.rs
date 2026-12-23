@@ -9,28 +9,13 @@ use manna_api::worksheet::images::ImageConfig;
 use serde_json::{json, Value};
 
 use common::db::usage;
+use common::fixtures::block as block_json;
 use common::storage::TempDir;
 
 // ---------------------------------------------------------------- harness
 
-async fn worksheet(app: &common::TestApp, t: &str, id: i64) -> Value {
-    let (s, v) = app.get(&format!("/api/worksheets/{id}"), Some(t)).await;
-    assert_eq!(s, StatusCode::OK, "{v}");
-    v
-}
-
-fn block_json(state: &Value, id: &str) -> Value {
-    state["content"]["blocks"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|b| b["id"] == id)
-        .unwrap()
-        .clone()
-}
-
 /// The first block with a picture slot: (block id, slot id).
-fn first_slot(state: &Value) -> (String, String) {
+pub(super) fn first_slot(state: &Value) -> (String, String) {
     state["content"]["blocks"]
         .as_array()
         .unwrap()
@@ -49,7 +34,7 @@ fn first_slot(state: &Value) -> (String, String) {
         .expect("a block with a picture slot")
 }
 
-fn current_image(images: &Value, slot_id: &str) -> Value {
+pub(super) fn current_image(images: &Value, slot_id: &str) -> Value {
     images["slots"]
         .as_array()
         .unwrap()
@@ -59,8 +44,14 @@ fn current_image(images: &Value, slot_id: &str) -> Value {
         .unwrap_or(Value::Null)
 }
 
-async fn edit_title(app: &common::TestApp, t: &str, ws: i64, block: &str, title: &str) -> Value {
-    let st = worksheet(app, t, ws).await;
+pub(super) async fn edit_title(
+    app: &common::TestApp,
+    t: &str,
+    ws: i64,
+    block: &str,
+    title: &str,
+) -> Value {
+    let st = app.worksheet(t, ws).await;
     let mut content = st["content"].clone();
     for b in content["blocks"].as_array_mut().unwrap() {
         if b["id"] == block {
@@ -99,7 +90,7 @@ async fn a_worksheet_made_empty_numbers_its_first_content_one() {
     let app = test_app!(dir.configure(Some(ImageConfig::fake()), None));
     let t = app.teacher("T-VER-0", "general").await;
     let ws = app.session_with_worksheet(&t).await;
-    let state = worksheet(&app, &t, ws).await;
+    let state = app.worksheet(&t, ws).await;
     assert_eq!(state["version_no"].as_i64().unwrap(), 1);
 
     let (s, list) = app
@@ -124,7 +115,7 @@ async fn versions_are_listed_readable_and_restorable_as_a_new_version() {
     let t = app.teacher("T-VER-1", "general").await;
     let other = app.teacher("T-VER-1B", "general").await;
     let ws = app.session_with_worksheet(&t).await;
-    let state = worksheet(&app, &t, ws).await;
+    let state = app.worksheet(&t, ws).await;
     let (block, slot) = first_slot(&state);
     let original_block = block_json(&state, &block);
     let image_before = current_image(&app.wait_images(&t, ws).await, &slot);
@@ -132,7 +123,7 @@ async fn versions_are_listed_readable_and_restorable_as_a_new_version() {
 
     edit_title(&app, &t, ws, &block, "Title two").await;
     edit_title(&app, &t, ws, &block, "Title three").await;
-    let latest = worksheet(&app, &t, ws).await;
+    let latest = app.worksheet(&t, ws).await;
     let latest_no = latest["version_no"].as_i64().unwrap();
     assert_eq!(latest_no, first_no + 2);
 
@@ -284,12 +275,10 @@ async fn restoring_waits_while_manna_or_a_chat_turn_works() {
     let app = test_app!(dir.configure(Some(ImageConfig::fake()), None));
     let t = app.teacher("T-VER-2", "general").await;
     let ws = app.session_with_worksheet(&t).await;
-    let state = worksheet(&app, &t, ws).await;
+    let state = app.worksheet(&t, ws).await;
     let (block, _) = first_slot(&state);
     edit_title(&app, &t, ws, &block, "Title two").await;
-    let latest = worksheet(&app, &t, ws).await["version_no"]
-        .as_i64()
-        .unwrap();
+    let latest = app.worksheet(&t, ws).await["version_no"].as_i64().unwrap();
 
     // A prep chat turn on the worksheet is running.
     sqlx::query(

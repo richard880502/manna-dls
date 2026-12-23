@@ -21,9 +21,7 @@ async fn worksheet(app: &common::TestApp, t: &str, turn: &Value) -> Value {
     let id = turn["worksheet"]["id"]
         .as_i64()
         .expect("the turn has a worksheet");
-    let (s, v) = app.get(&format!("/api/worksheets/{id}"), Some(t)).await;
-    assert_eq!(s, StatusCode::OK, "{v}");
-    v
+    app.worksheet(t, id).await
 }
 
 fn blocks(ws: &Value) -> Vec<Value> {

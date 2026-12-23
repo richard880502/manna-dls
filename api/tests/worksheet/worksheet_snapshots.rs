@@ -7,55 +7,11 @@ use axum::http::StatusCode;
 use manna_api::worksheet::images::ImageConfig;
 use serde_json::{json, Value};
 
+use super::worksheet_versions::{edit_title, first_slot};
 use common::db::usage;
 use common::storage::TempDir;
 
 // ---------------------------------------------------------------- harness
-
-async fn worksheet(app: &common::TestApp, t: &str, id: i64) -> Value {
-    let (s, v) = app.get(&format!("/api/worksheets/{id}"), Some(t)).await;
-    assert_eq!(s, StatusCode::OK, "{v}");
-    v
-}
-
-/// The first block with a picture slot: (block id, slot id).
-fn first_slot(state: &Value) -> (String, String) {
-    state["content"]["blocks"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find_map(|b| {
-            b["image_slots"]
-                .as_array()
-                .and_then(|s| s.first())
-                .map(|s| {
-                    (
-                        b["id"].as_str().unwrap().to_string(),
-                        s["id"].as_str().unwrap().to_string(),
-                    )
-                })
-        })
-        .expect("a block with a picture slot")
-}
-
-async fn edit_title(app: &common::TestApp, t: &str, ws: i64, block: &str, title: &str) -> Value {
-    let st = worksheet(app, t, ws).await;
-    let mut content = st["content"].clone();
-    for b in content["blocks"].as_array_mut().unwrap() {
-        if b["id"] == block {
-            b["title"] = json!(title);
-        }
-    }
-    let (s, v) = app
-        .put(
-            &format!("/api/worksheets/{ws}"),
-            Some(t),
-            json!({ "content": content, "base_version_no": st["version_no"] }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
-    v
-}
 
 async fn snap(
     app: &common::TestApp,
@@ -87,7 +43,7 @@ async fn snapshots_label_the_latest_version_and_show_in_the_list() {
     let t = app.teacher("T-SNAP-1", "general").await;
     let other = app.teacher("T-SNAP-1B", "general").await;
     let ws = app.session_with_worksheet(&t).await;
-    let state = worksheet(&app, &t, ws).await;
+    let state = app.worksheet(&t, ws).await;
     let (block, _) = first_slot(&state);
     let first_no = state["version_no"].as_i64().unwrap();
 
@@ -234,9 +190,7 @@ async fn snapshots_wait_while_manna_or_a_chat_turn_works() {
     let app = test_app!(dir.configure(Some(ImageConfig::fake()), None));
     let t = app.teacher("T-SNAP-2", "general").await;
     let ws = app.session_with_worksheet(&t).await;
-    let no = worksheet(&app, &t, ws).await["version_no"]
-        .as_i64()
-        .unwrap();
+    let no = app.worksheet(&t, ws).await["version_no"].as_i64().unwrap();
 
     sqlx::query(
         "UPDATE prep_turns SET status = 'running', chat_worksheet_id = $1 WHERE worksheet_id = $1",

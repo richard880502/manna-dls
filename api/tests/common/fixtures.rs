@@ -188,6 +188,16 @@ pub fn slot<'a>(images: &'a Value, slot_id: &str) -> &'a Value {
         .unwrap_or_else(|| panic!("no slot {slot_id} in {images}"))
 }
 
+/// The block `id` of a `WorksheetState`.
+pub fn block<'a>(state: &'a Value, id: &str) -> &'a Value {
+    state["content"]["blocks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|b| b["id"] == id)
+        .unwrap_or_else(|| panic!("no block {id} in {state}"))
+}
+
 /// Every slot of the content, in order: (block id, slot).
 pub fn slots_of(state: &Value) -> Vec<(String, Value)> {
     state["content"]["blocks"]

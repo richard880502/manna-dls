@@ -10,56 +10,12 @@ use axum::http::StatusCode;
 use manna_api::worksheet::images::ImageConfig;
 use serde_json::{json, Value};
 
+use super::worksheet_versions::{current_image, edit_title, first_slot};
 use common::db::usage;
+use common::fixtures::block as block_json;
 use common::storage::TempDir;
 
 // ---------------------------------------------------------------- harness
-
-async fn worksheet(app: &common::TestApp, t: &str, id: i64) -> Value {
-    let (s, v) = app.get(&format!("/api/worksheets/{id}"), Some(t)).await;
-    assert_eq!(s, StatusCode::OK, "{v}");
-    v
-}
-
-fn block_json(state: &Value, id: &str) -> Value {
-    state["content"]["blocks"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|b| b["id"] == id)
-        .unwrap()
-        .clone()
-}
-
-/// The first block with a picture slot: (block id, slot id).
-fn first_slot(state: &Value) -> (String, String) {
-    state["content"]["blocks"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find_map(|b| {
-            b["image_slots"]
-                .as_array()
-                .and_then(|s| s.first())
-                .map(|s| {
-                    (
-                        b["id"].as_str().unwrap().to_string(),
-                        s["id"].as_str().unwrap().to_string(),
-                    )
-                })
-        })
-        .expect("a block with a picture slot")
-}
-
-fn current_image(images: &Value, slot_id: &str) -> Value {
-    images["slots"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|s| s["slot_id"] == slot_id)
-        .cloned()
-        .unwrap_or(Value::Null)
-}
 
 async fn revise_block(
     app: &common::TestApp,
@@ -140,26 +96,6 @@ async fn count(app: &common::TestApp, table: &str) -> i64 {
         .unwrap()
 }
 
-/// The editor saving the block with another title (a manual edit).
-async fn edit_title(app: &common::TestApp, t: &str, ws: i64, block: &str, title: &str) -> Value {
-    let st = worksheet(app, t, ws).await;
-    let mut content = st["content"].clone();
-    for b in content["blocks"].as_array_mut().unwrap() {
-        if b["id"] == block {
-            b["title"] = json!(title);
-        }
-    }
-    let (s, v) = app
-        .put(
-            &format!("/api/worksheets/{ws}"),
-            Some(t),
-            json!({ "content": content, "base_version_no": st["version_no"] }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
-    v
-}
-
 // ---------------------------------------------------------------- tests
 
 #[tokio::test]
@@ -169,7 +105,7 @@ async fn the_steps_of_a_block_and_adopting_a_past_version_with_its_pictures() {
     let t = app.teacher("T-BH-1", "general").await;
     let other = app.teacher("T-BH-1B", "general").await;
     let ws = app.session_with_worksheet(&t).await;
-    let state = worksheet(&app, &t, ws).await;
+    let state = app.worksheet(&t, ws).await;
     let (block, slot) = first_slot(&state);
     let block_before = block_json(&state, &block);
     let image_before = current_image(&app.wait_images(&t, ws).await, &slot);
@@ -207,7 +143,7 @@ async fn the_steps_of_a_block_and_adopting_a_past_version_with_its_pictures() {
     let after_images = app.wait_images(&t, ws).await;
     let redrawn = current_image(&after_images, &slot);
     assert_ne!(redrawn["image_id"], image_before["image_id"]);
-    let accepted_block = block_json(&worksheet(&app, &t, ws).await, &block);
+    let accepted_block = block_json(&app.worksheet(&t, ws).await, &block).clone();
     let h = history(&app, &t, ws, &block).await;
     assert_eq!(kinds(&h), ["proposal_adopted", "original"], "{h}");
     let adopted_step = h["steps"][0].clone();
@@ -255,7 +191,7 @@ async fn the_steps_of_a_block_and_adopting_a_past_version_with_its_pictures() {
     );
 
     // Adopt the original: text and the original picture are back, nothing drawn, nothing deleted.
-    let before_adopt = worksheet(&app, &t, ws).await;
+    let before_adopt = app.worksheet(&t, ws).await;
     let versions = count(&app, "worksheet_versions").await;
     let images = count(&app, "worksheet_images").await;
     let proposals = count(&app, "worksheet_block_proposals").await;
@@ -308,7 +244,10 @@ async fn the_steps_of_a_block_and_adopting_a_past_version_with_its_pictures() {
     )
     .await;
     assert_eq!(s, StatusCode::OK, "{done}");
-    assert_eq!(block_json(&done["worksheet"], &block), accepted_block);
+    assert_eq!(
+        block_json(&done["worksheet"], &block).clone(),
+        accepted_block
+    );
     let slots = done["worksheet"]["images"]["slots"].as_array().unwrap();
     assert_eq!(
         slots
@@ -393,7 +332,7 @@ async fn adopting_reads_the_pictures_after_taking_the_worksheet() {
     let app = test_app!(dir.configure(Some(ImageConfig::fake()), None));
     let t = app.teacher("T-BH-LOCK", "general").await;
     let ws = app.session_with_worksheet(&t).await;
-    let state = worksheet(&app, &t, ws).await;
+    let state = app.worksheet(&t, ws).await;
     let (block, slot) = first_slot(&state);
     let image = current_image(&app.wait_images(&t, ws).await, &slot);
     assert_eq!(image["status"], "done");
@@ -451,7 +390,7 @@ async fn a_rejected_proposal_can_be_adopted_later_and_runs_its_picture_actions()
     let app = test_app!(dir.configure(Some(ImageConfig::fake()), None));
     let t = app.teacher("T-BH-2", "general").await;
     let ws = app.session_with_worksheet(&t).await;
-    let state = worksheet(&app, &t, ws).await;
+    let state = app.worksheet(&t, ws).await;
     let (block, _slot) = first_slot(&state);
     let slots_before = state["images"]["slots"].as_array().unwrap().len();
 
@@ -500,7 +439,7 @@ async fn a_rejected_proposal_can_be_adopted_later_and_runs_its_picture_actions()
         .find(|s| s["kind"] == "proposal_rejected")
         .unwrap();
     assert_eq!(step["adopt"]["warn_older"], true);
-    let before_adopt_block = block_json(&worksheet(&app, &t, ws).await, &block);
+    let before_adopt_block = block_json(&app.worksheet(&t, ws).await, &block).clone();
 
     let (s, done) = adopt(&app, &t, ws, &block, json!({ "proposal_id": pid })).await;
     assert_eq!(s, StatusCode::OK, "{done}");
@@ -569,7 +508,7 @@ async fn a_rejected_proposal_can_be_adopted_later_and_runs_its_picture_actions()
         )
         .await;
     assert_eq!(s, StatusCode::OK, "{st}");
-    assert_eq!(block_json(&st, &block), before_adopt_block);
+    assert_eq!(block_json(&st, &block).clone(), before_adopt_block);
     assert_eq!(
         st["images"]["slots"].as_array().unwrap().len(),
         slots_before
@@ -582,7 +521,7 @@ async fn picture_buttons_are_steps_and_do_not_stop_the_editor_from_saving() {
     let app = test_app!(dir.configure(Some(ImageConfig::fake()), None));
     let t = app.teacher("T-BH-3", "general").await;
     let ws = app.session_with_worksheet(&t).await;
-    let state = worksheet(&app, &t, ws).await;
+    let state = app.worksheet(&t, ws).await;
     let (block, slot) = first_slot(&state);
     let block_before = block_json(&state, &block);
     let image_before = current_image(&app.wait_images(&t, ws).await, &slot);
@@ -604,7 +543,7 @@ async fn picture_buttons_are_steps_and_do_not_stop_the_editor_from_saving() {
         )
         .await;
     assert_eq!(s, StatusCode::OK, "{v}");
-    let now = worksheet(&app, &t, ws).await;
+    let now = app.worksheet(&t, ws).await;
     assert_eq!(now["version_no"].as_i64().unwrap(), seen + 2);
     assert_eq!(now["content"], state["content"], "the text did not change");
     let h = history(&app, &t, ws, &block).await;
@@ -664,7 +603,7 @@ async fn regeneration_and_undo_are_steps_and_adopting_waits_while_manna_works() 
     let app = test_app!(dir.configure(Some(ImageConfig::fake()), None));
     let t = app.teacher("T-BH-4", "general").await;
     let ws = app.session_with_worksheet(&t).await;
-    let state = worksheet(&app, &t, ws).await;
+    let state = app.worksheet(&t, ws).await;
     let (block, _slot) = first_slot(&state);
     let block_before = block_json(&state, &block);
     let (s, v) = app

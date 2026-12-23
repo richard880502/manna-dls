@@ -10,6 +10,7 @@ use crate::common;
 use serde_json::{json, Value};
 
 use axum::http::StatusCode;
+use common::fixtures::block;
 
 const SHA: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 
@@ -143,15 +144,6 @@ fn suggestion<'a>(s: &'a Value, base: &str) -> &'a Value {
         .unwrap()
         .iter()
         .find(|w| w["base"] == base)
-        .unwrap()
-}
-
-fn block<'a>(state: &'a Value, id: &str) -> &'a Value {
-    state["content"]["blocks"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|b| b["id"] == id)
         .unwrap()
 }
 

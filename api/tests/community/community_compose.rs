@@ -79,15 +79,9 @@ async fn make(app: &common::TestApp, t: &str, title: &str) -> i64 {
     make_with(app, t, title, &passage(""), &["standard"], json!({})).await
 }
 
-async fn state(app: &common::TestApp, t: &str, id: i64) -> Value {
-    let (s, v) = app.get(&format!("/api/worksheets/{id}"), Some(t)).await;
-    assert_eq!(s, StatusCode::OK, "{v}");
-    v
-}
-
 /// Changes the content of the latest version and saves it.
 async fn edit(app: &common::TestApp, t: &str, id: i64, f: impl FnOnce(&mut Value)) {
-    let mut content = state(app, t, id).await["content"].clone();
+    let mut content = app.worksheet(t, id).await["content"].clone();
     f(&mut content);
     let (s, v) = app
         .put(
@@ -237,9 +231,9 @@ async fn blocks_of_several_worksheets_become_one_private_worksheet() {
     share(&app, &a_owner, a, "anonymous", true).await;
     share(&app, &b_owner, b, "name", true).await;
 
-    let before_a = state(&app, &a_owner, a).await;
+    let before_a = app.worksheet(&a_owner, a).await;
     let copy = composed(&app, &me, &[(a, &["r1b2", "r1b1"]), (b, &["r1b3", "exit"])]).await;
-    let st = state(&app, &me, copy).await;
+    let st = app.worksheet(&me, copy).await;
     let content = &st["content"];
 
     // Blocks: new unique ids in the order given; the rest of each block is kept.
@@ -284,7 +278,7 @@ async fn blocks_of_several_worksheets_become_one_private_worksheet() {
         .as_array()
         .unwrap()
         .clone();
-    let src_b = state(&app, &b_owner, b).await["material"]["paragraphs"]
+    let src_b = app.worksheet(&b_owner, b).await["material"]["paragraphs"]
         .as_array()
         .unwrap()
         .clone();
@@ -322,7 +316,7 @@ async fn blocks_of_several_worksheets_become_one_private_worksheet() {
         ids_of(1).iter().map(|i| text_of(i)).collect::<Vec<_>>(),
         [src_a[0]["text"].as_str().unwrap()]
     );
-    let b3_source = state(&app, &b_owner, b).await["content"]["blocks"]
+    let b3_source = app.worksheet(&b_owner, b).await["content"]["blocks"]
         .as_array()
         .unwrap()
         .iter()
@@ -387,7 +381,7 @@ async fn blocks_of_several_worksheets_become_one_private_worksheet() {
         .await;
     assert_eq!(s, StatusCode::NOT_FOUND);
     assert_eq!(
-        state(&app, &a_owner, a).await["content"],
+        app.worksheet(&a_owner, a).await["content"],
         before_a["content"]
     );
     let row: (Option<String>, Option<i64>, i64) = sqlx::query_as(
@@ -435,7 +429,7 @@ async fn blocks_of_several_worksheets_become_one_private_worksheet() {
     assert!(!from.to_string().contains("T-CA"));
     assert_eq!(st["remixed_from"], Value::Null);
     unshare(&app, &a_owner, a).await;
-    let st = state(&app, &me, copy).await;
+    let st = app.worksheet(&me, copy).await;
     assert_eq!(st["composed_from"].as_array().unwrap().len(), 1);
     assert_eq!(st["composed_from"][0]["id"], b);
     assert!(!st["content"]["blocks"].as_array().unwrap().is_empty());
@@ -490,7 +484,7 @@ async fn composed_sheets_count_as_remixes_of_each_source() {
     .await;
     let own = composed(&app, &owner, &[(a, &["r1b1"]), (b, &["r1b2"])]).await;
     assert_eq!(
-        state(&app, &owner, own).await["content"]["blocks"][0]["teacher_notes"],
+        app.worksheet(&owner, own).await["content"]["blocks"][0]["teacher_notes"],
         PRIVATE_TEACHER_NOTE
     );
     let (_, page) = app.get("/api/community/worksheets", Some(&me)).await;
@@ -689,7 +683,7 @@ async fn a_single_version_block_prints_in_every_version_of_a_three_version_sheet
     .await;
     share(&app, &o1, three, "name", true).await;
     share(&app, &o2, one, "name", true).await;
-    let src_items = state(&app, &o2, one).await["content"]["blocks"]
+    let src_items = app.worksheet(&o2, one).await["content"]["blocks"]
         .as_array()
         .unwrap()
         .iter()
@@ -701,7 +695,7 @@ async fn a_single_version_block_prints_in_every_version_of_a_three_version_sheet
 
     // The first source (three versions) decides.
     let copy = composed(&app, &me, &[(three, &["r1b1"]), (one, &["r1b1", "exit"])]).await;
-    let st = state(&app, &me, copy).await;
+    let st = app.worksheet(&me, copy).await;
     assert_eq!(levels_of(&st["content"]), THREE);
     let blocks = st["content"]["blocks"].as_array().unwrap();
     let from_one = &blocks[1];
@@ -749,7 +743,7 @@ async fn a_three_version_block_keeps_only_the_standard_content_in_a_single_versi
     .await;
     share(&app, &o1, three, "name", true).await;
     share(&app, &o2, one, "name", true).await;
-    let dropped = state(&app, &o1, three).await["content"]["blocks"]
+    let dropped = app.worksheet(&o1, three).await["content"]["blocks"]
         .as_array()
         .unwrap()
         .iter()
@@ -761,7 +755,7 @@ async fn a_three_version_block_keeps_only_the_standard_content_in_a_single_versi
 
     // The single-version sheet comes first and decides: 一般版 only.
     let copy = composed(&app, &me, &[(one, &["r1b1"]), (three, &["r1b3", "r1b1"])]).await;
-    let st = state(&app, &me, copy).await;
+    let st = app.worksheet(&me, copy).await;
     assert_eq!(levels_of(&st["content"]), ["standard"]);
     let blocks = st["content"]["blocks"].as_array().unwrap();
     let taken = &blocks[1];
@@ -801,7 +795,7 @@ async fn a_three_version_block_keeps_only_the_standard_content_in_a_single_versi
         }
     }
     // The block still has the questions the source printed in 一般版 (one fewer than before).
-    let source_items = state(&app, &o1, three).await["content"]["blocks"]
+    let source_items = app.worksheet(&o1, three).await["content"]["blocks"]
         .as_array()
         .unwrap()
         .iter()
@@ -979,7 +973,7 @@ async fn a_source_the_pi_hides_cannot_be_taken_and_is_not_named() {
             .collect()
     };
     assert_eq!(
-        names(&state(&app, &me, copy).await),
+        names(&app.worksheet(&me, copy).await),
         vec![(a, "一位老師".to_string()), (b, "T-HID-O".to_string())]
     );
 
@@ -997,7 +991,7 @@ async fn a_source_the_pi_hides_cannot_be_taken_and_is_not_named() {
         .await;
     assert_eq!(v, json!({"available": [b], "unavailable": [a]}));
     assert_eq!(
-        names(&state(&app, &me, copy).await),
+        names(&app.worksheet(&me, copy).await),
         vec![(b, "T-HID-O".to_string())]
     );
     // Its owner's own worksheet stays hers to take blocks from: the hide is about the wall.
@@ -1007,7 +1001,7 @@ async fn a_source_the_pi_hides_cannot_be_taken_and_is_not_named() {
     hide(&app, a, false).await;
     share(&app, &owner, a, "name", true).await;
     assert_eq!(
-        names(&state(&app, &me, copy).await),
+        names(&app.worksheet(&me, copy).await),
         vec![(a, "T-HID-O".to_string()), (b, "T-HID-O".to_string())]
     );
     composed(&app, &me, &[(a, &["r1b1"])]).await;
@@ -1109,7 +1103,7 @@ async fn the_request_is_checked_before_anything_is_made() {
     .await;
     assert_eq!(s, StatusCode::CREATED, "{v}");
     let id = v["worksheet_id"].as_i64().unwrap();
-    let st = state(&app, &me, id).await;
+    let st = app.worksheet(&me, id).await;
     assert_eq!(st["title"], "我的組合");
     assert_eq!(
         titles(&st["content"]),
@@ -1142,7 +1136,7 @@ async fn pictures_of_the_taken_blocks_come_along_under_the_new_ids() {
     let other = make(&app, &owner, "Plain").await;
     share(&app, &owner, a, "name", true).await;
     share(&app, &owner, other, "name", true).await;
-    let src = state(&app, &owner, a).await;
+    let src = app.worksheet(&owner, a).await;
     let slotted: Vec<(String, String)> = src["content"]["blocks"]
         .as_array()
         .unwrap()
@@ -1184,7 +1178,7 @@ async fn pictures_of_the_taken_blocks_come_along_under_the_new_ids() {
         ],
     )
     .await;
-    let st = state(&app, &me, copy).await;
+    let st = app.worksheet(&me, copy).await;
     let content = &st["content"];
     assert_eq!(block_ids(content), ["b1", "b2", "b3", "b4"]);
     assert_eq!(content["blocks"][1]["image_slots"][0]["id"], "b2-p1");
@@ -1295,7 +1289,7 @@ async fn nothing_that_belongs_to_the_owners_comes_along() {
     .await;
     share(&app, &owner, a, "anonymous", true).await;
     let copy = composed(&app, &me, &[(a, &["r1b1", "r1b2"])]).await;
-    let st = state(&app, &me, copy).await;
+    let st = app.worksheet(&me, copy).await;
     for b in st["content"]["blocks"].as_array().unwrap() {
         assert!(b.get("vocabulary_removed").is_none(), "{b}");
         assert!(b.get("scaffolds_removed").is_none(), "{b}");
@@ -1410,7 +1404,7 @@ async fn her_own_unshared_worksheet_can_be_taken_from_with_her_notes() {
     );
 
     let copy = composed(&app, &owner, &[(mine, &["r1b1", "r1b2"])]).await;
-    let st = state(&app, &owner, copy).await;
+    let st = app.worksheet(&owner, copy).await;
     assert_eq!(
         st["content"]["blocks"][0]["teacher_notes"],
         PRIVATE_TEACHER_NOTE
@@ -1530,7 +1524,7 @@ async fn every_block_says_where_it_came_from_while_the_source_is_still_there() {
         &[(a, &["r1b1"]), (b, &["r1b1", "r1b2"]), (m, &["exit"])],
     )
     .await;
-    let st = state(&app, &me, copy).await;
+    let st = app.worksheet(&me, copy).await;
     // The named source links to its owner's card (#313); 「一位老師」 links nowhere.
     let card: String = sqlx::query_scalar(
         "SELECT cc.key FROM community_cards cc JOIN teachers t ON t.id = cc.teacher_id
@@ -1569,25 +1563,25 @@ async fn every_block_says_where_it_came_from_while_the_source_is_still_there() {
             .map(|r| r["block_id"].as_str().unwrap().to_string())
             .collect()
     };
-    assert_eq!(ids(&state(&app, &me, copy).await), ["b1", "b2", "b4"]);
+    assert_eq!(ids(&app.worksheet(&me, copy).await), ["b1", "b2", "b4"]);
 
     // Withdrawn, hidden by the PI or switched off: the other teacher's line goes, her own stays.
     unshare(&app, &coded, a).await;
-    assert_eq!(ids(&state(&app, &me, copy).await), ["b2", "b4"]);
+    assert_eq!(ids(&app.worksheet(&me, copy).await), ["b2", "b4"]);
     hide(&app, b, true).await;
-    assert_eq!(ids(&state(&app, &me, copy).await), ["b4"]);
+    assert_eq!(ids(&app.worksheet(&me, copy).await), ["b4"]);
     hide(&app, b, false).await;
     switch(&app, false).await;
-    assert_eq!(ids(&state(&app, &me, copy).await), ["b4"]);
+    assert_eq!(ids(&app.worksheet(&me, copy).await), ["b4"]);
     switch(&app, true).await;
-    assert_eq!(ids(&state(&app, &me, copy).await), ["b2", "b4"]);
+    assert_eq!(ids(&app.worksheet(&me, copy).await), ["b2", "b4"]);
     // Her own source, deleted: gone.
     let (s, _) = app.delete(&format!("/api/worksheets/{m}"), Some(&me)).await;
     assert_eq!(s, StatusCode::OK);
-    assert_eq!(ids(&state(&app, &me, copy).await), ["b2"]);
+    assert_eq!(ids(&app.worksheet(&me, copy).await), ["b2"]);
     // A worksheet that is not composed has none.
     assert_eq!(
-        state(&app, &me, a_copy_free(&app, &me).await).await["block_sources"],
+        app.worksheet(&me, a_copy_free(&app, &me).await).await["block_sources"],
         json!([])
     );
 }
@@ -1679,7 +1673,7 @@ async fn adapt_mode_takes_the_chosen_text_and_marks_every_block_pending() {
         "adapt mode notifies too"
     );
     let copy = v["worksheet_id"].as_i64().unwrap();
-    let st = state(&app, &me, copy).await;
+    let st = app.worksheet(&me, copy).await;
     // The chosen text, not the source's.
     let text = st["material"]["paragraphs"].to_string();
     assert!(text.contains("SECRET-NEW-TEXT-KITE"));
@@ -1740,7 +1734,7 @@ async fn adapt_mode_takes_a_pasted_text_and_keeps_it_in_the_library() {
     .await;
     assert_eq!(s, StatusCode::CREATED, "{v}");
     let copy = v["worksheet_id"].as_i64().unwrap();
-    let st = state(&app, &me, copy).await;
+    let st = app.worksheet(&me, copy).await;
     assert_eq!(st["material"]["source"]["kind"], "pasted");
     assert_eq!(st["material"]["paragraphs"].as_array().unwrap().len(), 2);
     let linked: i64 = sqlx::query_scalar(
@@ -1857,7 +1851,7 @@ async fn composing_with_adapt_rewrites_every_block_for_the_new_text_and_applies_
     assert_eq!(s, StatusCode::CREATED, "{v}");
     assert_eq!(v["adapting"], true);
     let copy = v["worksheet_id"].as_i64().unwrap();
-    let composed = state(&app, &me, copy).await;
+    let composed = app.worksheet(&me, copy).await;
 
     let done = adaptation_ended(&app, &me, copy).await;
     assert_eq!(
@@ -1871,7 +1865,7 @@ async fn composing_with_adapt_rewrites_every_block_for_the_new_text_and_applies_
         (&json!("done"), &json!(2), &json!(2), &json!(0), &json!(0)),
         "{done}"
     );
-    let after = state(&app, &me, copy).await;
+    let after = app.worksheet(&me, copy).await;
     for b in ["b1", "b2"] {
         let find = |st: &Value| {
             st["content"]["blocks"]

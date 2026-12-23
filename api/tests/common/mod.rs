@@ -488,6 +488,15 @@ impl TestApp {
         v["id"].as_i64().unwrap()
     }
 
+    /// `GET /api/worksheets/:id` (200): the worksheet's state.
+    pub async fn worksheet(&self, token: &str, id: i64) -> Value {
+        let (s, v) = self
+            .get(&format!("/api/worksheets/{id}"), Some(token))
+            .await;
+        assert_eq!(s, StatusCode::OK, "{v}");
+        v
+    }
+
     /// The printed sheet of a worksheet for one version and reader.
     pub async fn sheet(&self, token: &str, id: i64, level: &str, audience: &str) -> Value {
         let (s, v) = self
