@@ -110,6 +110,7 @@ cd web && pnpm install && pnpm dev
 | `OCR_PROVIDER` | `openai_compatible`（`docker-compose.yml` 的預設）、`fake`（測試；`AI_PROVIDER=fake` 且沒設這個變數時的預設）或 `none`（後端程式沒設時的預設） |
 | `OCR_BASE_URL`、`OCR_API_KEY` | 沒設時沿用 `EMBEDDING_BASE_URL`、`EMBEDDING_API_KEY`（同一個國網中心閘道；金鑰只設在 Coolify） |
 | `OCR_MODEL` | 預設 `chandra-ocr-2` |
+| `OCR_PICTURE_MODEL` | 描述 PDF 圖片、讓搜尋找得到的模型，預設 `gemma-4-31B-it` |
 | `OCR_TIMEOUT_SECS` | 每一頁請求的時限，預設 `120` |
 | `OCR_MAX_PAGES` | 每個檔案最多辨識幾頁，預設 `40`（其餘頁略過並在教材上註明） |
 | `OCR_CONCURRENCY` | 全站同時辨識的頁數，預設 `2` |
