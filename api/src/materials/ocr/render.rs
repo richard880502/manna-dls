@@ -24,8 +24,8 @@ pub const PAGE_WIDTH_PX: u32 = 1400;
 pub const MAX_IMAGE_SIDE: u32 = 1600;
 /// An image that cannot be decoded is sent as it is only below this size.
 pub const MAX_RAW_IMAGE_BYTES: usize = 4 * 1024 * 1024;
-/// Memory the decoder may use for one image (a 48-megapixel photo fits).
-const MAX_DECODE_BYTES: u64 = 256 * 1024 * 1024;
+/// Memory the decoder may use for one image (a 108-megapixel photo fits).
+const MAX_DECODE_BYTES: u64 = 320 * 1024 * 1024;
 const RENDER_TIMEOUT: Duration = Duration::from_secs(90);
 const JPEG_QUALITY: u8 = 90;
 
@@ -351,9 +351,9 @@ mod tests {
             .write_to(&mut jpeg, ImageFormat::Jpeg)
             .unwrap();
         let mut jpeg = jpeg.into_inner();
-        // The frame header says 10000 × 10000: 300 MB decoded.
+        // The frame header says 20000 × 20000: 1.2 GB decoded.
         let frame = jpeg.windows(2).position(|w| w == [0xff, 0xc0]).unwrap();
-        jpeg[frame + 5..frame + 9].copy_from_slice(&[0x27, 0x10, 0x27, 0x10]);
+        jpeg[frame + 5..frame + 9].copy_from_slice(&[0x4e, 0x20, 0x4e, 0x20]);
         assert!(matches!(decode(&jpeg), Err(image::ImageError::Limits(_))));
     }
 

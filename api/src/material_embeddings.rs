@@ -2,8 +2,9 @@
 //! search (docs/SEARCH.md「語意搜尋」).
 //!
 //! * **What is embedded**: every material (`purpose = 'material'`) with text or described
-//!   pictures, the platform's and the teachers' own. A teacher's own are searched only by that teacher ([`similar`]);
-//!   the privacy page (`web/src/pages/PrivacyPage.tsx`) says that they are sent.
+//!   pictures, the platform's and the teachers' own. A teacher's own are searched only by that
+//!   teacher ([`similar`]); the privacy page (`web/src/pages/PrivacyPage.tsx`) says that they
+//!   are sent.
 //! * **Chunks**: a material is cut into passages of at most [`CHUNK_CHARS`] characters
 //!   ([`chunk_spans`]); each is embedded as `標題｜類別：passage` ([`embed_text`]). What the
 //!   pictures of a material show ([`crate::materials::pictures`]) is one more passage per page
