@@ -12,16 +12,9 @@
 
 use serde_json::{json, Value};
 
+use crate::ai::fake::support::strings;
 use crate::word_family;
 use crate::worksheet::checks::vocab_sheet::find_form;
-
-fn strings(v: &Value) -> Vec<String> {
-    v.as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|w| w.as_str().map(str::to_string))
-        .collect()
-}
 
 /// Endings tried for a family; the dictionary rule decides which make a real member.
 const ENDINGS: [&str; 6] = ["ful", "ance", "ion", "ive", "ness", "ly"];

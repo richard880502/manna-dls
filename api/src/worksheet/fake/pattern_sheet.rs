@@ -12,15 +12,8 @@
 
 use serde_json::{json, Value};
 
+use crate::ai::fake::support::strings;
 use crate::worksheet::checks::pattern_words::{in_order, Slot};
-
-fn strings(v: &Value) -> Vec<String> {
-    v.as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|w| w.as_str().map(str::to_string))
-        .collect()
-}
 
 fn fixed(ctx: &Value) -> Vec<Slot> {
     serde_json::from_value(ctx["fixed"].clone()).unwrap_or_default()
