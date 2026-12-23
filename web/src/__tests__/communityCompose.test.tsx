@@ -1,6 +1,6 @@
 // 挑大題合成 (docs/COMMUNITY.md): ticking blocks in the preview fills the 組合籃, which is kept in
 // localStorage per teacher, shown as a bar, reordered in a dialog and sent in one request.
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { CommunityCard, CommunityMine, CommunityPreview, Material } from "../api/types";
@@ -292,38 +292,41 @@ describe("社群: 合成時請 Manna 配合新課文調整", () => {
   });
 });
 
+/** 我的分享 holding one worksheet of her own, with two blocks on its student sheet. */
+const ownRoutes = () => {
+  const own: CommunityMine = {
+    id: 31,
+    title: "我的學習單",
+    updated_at: "2026-11-21T08:00:00Z",
+    shared: false,
+    shared_at: null,
+    name: null,
+    allow_remix: true,
+    saves: 0,
+    remixes: 0,
+    output: "worksheet",
+    levels: ["standard"],
+    cover: wsSheet("student", { title: "我的學習單" }),
+    hidden: false,
+    note: "",
+    links: [],
+    images: [],
+  };
+  return routes({
+    "GET /api/community/mine": { items: [own], total: 1, limit: 24, offset: 0 },
+    "GET /api/worksheets/31/sheet": wsSheet("student", {
+      blocks: [
+        { ...wsSheet("student").blocks[0], id: "b1", label: "A", title: "Mine one" },
+        { ...wsSheet("student").blocks[0], id: "b2", label: "B", title: "Mine two" },
+      ].map((b) => b as never),
+    }),
+  });
+};
+
 describe("社群: 挑自己的學習單", () => {
   it("offers 挑大題 on her own worksheet, shared or not, from its student sheet", async () => {
     signIn();
-    const own: CommunityMine = {
-      id: 31,
-      title: "我的學習單",
-      updated_at: "2026-11-21T08:00:00Z",
-      shared: false,
-      shared_at: null,
-      name: null,
-      allow_remix: true,
-      saves: 0,
-      remixes: 0,
-      output: "worksheet",
-      levels: ["standard"],
-      cover: wsSheet("student", { title: "我的學習單" }),
-      hidden: false,
-      note: "",
-      links: [],
-      images: [],
-    };
-    mockApi(
-      routes({
-        "GET /api/community/mine": { items: [own], total: 1, limit: 24, offset: 0 },
-        "GET /api/worksheets/31/sheet": wsSheet("student", {
-          blocks: [
-            { ...wsSheet("student").blocks[0], id: "b1", label: "A", title: "Mine one" },
-            { ...wsSheet("student").blocks[0], id: "b2", label: "B", title: "Mine two" },
-          ].map((b) => b as never),
-        }),
-      }),
-    );
+    mockApi(ownRoutes());
     const user = userEvent.setup();
     renderApp("/community?tab=mine");
     await user.click(await screen.findByRole("button", { name: "挑大題：我的學習單" }));
@@ -358,5 +361,134 @@ describe("合成的學習單: 來源", () => {
     ).toBeInTheDocument();
     expect(screen.getByText("來源：你的學習單「我的學習單」")).toBeInTheDocument();
     expect(screen.getAllByText(/^來源：/)).toHaveLength(2);
+  });
+});
+
+describe("社群: 挑大題 on a tile (#647)", () => {
+  const tileOf = async (title: string) =>
+    within((await screen.findByRole("heading", { name: title })).closest("li")!);
+  const actions = (tile: Awaited<ReturnType<typeof tileOf>>) =>
+    tile.queryAllByRole("button", { name: /^(收藏|拿來改|挑大題)$/ }).map((b) => b.textContent);
+
+  it("offers it with 收藏 and 拿來改, only where the blocks may be taken", async () => {
+    signIn();
+    const items = [A, card(13, "不開放改編", { allow_remix: false }), card(14, "我自己的", { is_mine: true })];
+    mockApi(routes({ "GET /api/community/worksheets": { items, total: 3, limit: 24, offset: 0 } }));
+    renderApp("/community");
+    expect(actions(await tileOf("雨傘架的故事"))).toEqual(["收藏", "拿來改", "挑大題"]);
+    expect(actions(await tileOf("不開放改編"))).toEqual(["收藏"]);
+    expect(actions(await tileOf("我自己的"))).toEqual(["挑大題"]);
+  });
+
+  it("opens the preview on the focused group, fills the basket and gives the focus back", async () => {
+    signIn();
+    mockApi(routes());
+    const user = userEvent.setup();
+    renderApp("/community");
+    const opener = (await tileOf("雨傘架的故事")).getByRole("button", { name: "挑大題" });
+    expect(opener).toHaveAttribute("aria-haspopup", "dialog");
+    await user.click(opener);
+    const dialog = await screen.findByRole("dialog", { name: "雨傘架的故事" });
+    const group = await within(dialog).findByRole("group", { name: "挑大題" });
+    await waitFor(() => expect(group).toHaveFocus());
+    await user.click(within(group).getByRole("checkbox", { name: /Find/ }));
+    expect(stored().map((b) => b.block_id)).toEqual(["r1b1"]);
+    expect(group).not.toHaveFocus();
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(opener).toHaveFocus();
+    expect(screen.getByRole("region", { name: "組合籃" })).toBeInTheDocument();
+  });
+
+  it("does not take the focus again after another 版本", async () => {
+    signIn();
+    mockApi(routes());
+    const user = userEvent.setup();
+    renderApp("/community");
+    await user.click((await tileOf("第二份學習單")).getByRole("button", { name: "挑大題" }));
+    const dialog = await screen.findByRole("dialog");
+    const first = await within(dialog).findByRole("group", { name: "挑大題" });
+    await waitFor(() => expect(first).toHaveFocus());
+    const level = within(within(dialog).getByRole("group", { name: "版本" })).getByRole("button", { name: "基礎版" });
+    await user.click(level);
+    const again = await within(dialog).findByRole("group", { name: "挑大題" });
+    expect(again).not.toBe(first);
+    await act(async () => {});
+    expect(level).toHaveFocus();
+  });
+
+  it("says so when there is nothing to pick", async () => {
+    signIn();
+    mockApi(routes({ "GET /api/community/worksheets/11": preview(A, []) }));
+    const user = userEvent.setup();
+    renderApp("/community");
+    await user.click((await tileOf("雨傘架的故事")).getByRole("button", { name: "挑大題" }));
+    const line = await within(await screen.findByRole("dialog")).findByText("這份學習單沒有可以挑的大題。");
+    await waitFor(() => expect(line).toHaveFocus());
+  });
+
+  it("leaves the focus alone when the cover opens the preview", async () => {
+    signIn();
+    mockApi(routes());
+    const user = userEvent.setup();
+    renderApp("/community");
+    await user.click(await screen.findByRole("button", { name: "預覽：雨傘架的故事" }));
+    const group = await within(await screen.findByRole("dialog")).findByRole("group", { name: "挑大題" });
+    await act(async () => {});
+    expect(group).not.toHaveFocus();
+  });
+});
+
+describe("社群: what is picked, under the picker", () => {
+  const openPicker = async (user: ReturnType<typeof userEvent.setup>, title: string) => {
+    const tile = (await screen.findByRole("heading", { name: title })).closest("li")!;
+    const opener = within(tile).getByRole("button", { name: "挑大題" });
+    await user.click(opener);
+    const dialog = await screen.findByRole("dialog", { name: title });
+    const group = await within(dialog).findByRole("group", { name: "挑大題" });
+    return { opener, group };
+  };
+
+  it("counts the whole 組合籃, across worksheets", async () => {
+    signIn();
+    mockApi(routes());
+    const user = userEvent.setup();
+    renderApp("/community");
+    const { group } = await openPicker(user, "雨傘架的故事");
+    expect(within(group).getByText("還沒有挑大題。")).toHaveAttribute("aria-live", "polite");
+    expect(within(group).queryByRole("button", { name: "完成" })).toBeNull();
+    await user.click(within(group).getByRole("checkbox", { name: /Find/ }));
+    expect(within(group).getByText("已挑 1 個大題，來自 1 份學習單")).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    const second = await openPicker(user, "第二份學習單");
+    await user.click(within(second.group).getByRole("checkbox", { name: /Compare/ }));
+    expect(within(second.group).getByText("已挑 2 個大題，來自 2 份學習單")).toBeInTheDocument();
+  });
+
+  it("closes with 完成, back on the tile's button, with the bar saying the same", async () => {
+    signIn();
+    mockApi(routes());
+    const user = userEvent.setup();
+    renderApp("/community");
+    const { opener, group } = await openPicker(user, "雨傘架的故事");
+    await user.click(within(group).getByRole("checkbox", { name: /Find/ }));
+    await user.click(within(group).getByRole("button", { name: "完成" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(opener).toHaveFocus();
+    const bar = screen.getByRole("region", { name: "組合籃" });
+    expect(within(bar).getByText("已挑 1 個大題，來自 1 份學習單")).toBeInTheDocument();
+  });
+
+  it("adds no second 完成 to the picker of her own worksheet", async () => {
+    signIn();
+    mockApi(ownRoutes());
+    const user = userEvent.setup();
+    renderApp("/community?tab=mine");
+    await user.click(await screen.findByRole("button", { name: "挑大題：我的學習單" }));
+    const dialog = await screen.findByRole("dialog");
+    const group = await within(dialog).findByRole("group", { name: "挑大題" });
+    await user.click(within(group).getByRole("checkbox", { name: /Mine two/ }));
+    expect(within(group).getByText("已挑 1 個大題，來自 1 份學習單")).toBeInTheDocument();
+    expect(within(dialog).getAllByRole("button", { name: "完成" })).toHaveLength(1);
   });
 });

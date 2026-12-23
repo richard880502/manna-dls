@@ -4,6 +4,7 @@ import { safeNext } from "./lib/googleLogin";
 import { RouteTitle } from "./lib/routeTitle";
 import { DemoBanner, ErrorText, Loading } from "./components/common";
 import { Layout } from "./components/Layout";
+import { WithSavedNotice } from "./components/community/SavedNotice";
 import { AppProvider, useApp } from "./context/AppContext";
 import { AboutPage } from "./pages/AboutPage";
 import { AdminLibraryPage } from "./pages/AdminLibraryPage";
@@ -133,8 +134,10 @@ export function AppRoutes() {
         <Route path="settings" element={<SettingsPage />} />
         <Route path="settings/preferences" element={<SettingsPage tab="preferences" />} />
         <Route path="welcome" element={<WelcomePage />} />
-        <Route path="community" element={<CommunityPage />} />
-        <Route path="community/teachers/:key" element={<TeacherCardPage />} />
+        <Route element={<WithSavedNotice />}>
+          <Route path="community" element={<CommunityPage />} />
+          <Route path="community/teachers/:key" element={<TeacherCardPage />} />
+        </Route>
         {/* 我的名片 moved into 個人設定. */}
         <Route path="community/my-card" element={<Navigate to="/settings#about" replace />} />
         <Route path="admin" element={<AdminPage />} />

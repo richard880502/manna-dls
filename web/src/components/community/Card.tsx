@@ -12,7 +12,7 @@ import { SaveButton } from "./SaveButton";
 /**
  * One shared worksheet as a tile: its cover (a button that opens the preview), the title on up to
  * two lines, the meta line (kind・versions・date), the owner (as they chose to be shown) and the
- * counts. Save and remix show over the cover on hover or focus, and always on a touch screen.
+ * counts. Save, remix and 挑大題 show over the cover on hover or focus, and always on a touch screen.
  */
 export function Card({
   card,
@@ -20,6 +20,7 @@ export function Card({
   onOpen,
   onToggleSave,
   onRemix,
+  onPick,
   q,
 }: {
   q?: string;
@@ -28,6 +29,8 @@ export function Card({
   onOpen: (card: CommunityCard) => void;
   onToggleSave: (card: CommunityCard) => void;
   onRemix: (card: CommunityCard) => void;
+  /** Open the preview at its 挑大題. */
+  onPick: (card: CommunityCard) => void;
 }) {
   const kind = outputLabel(card.output);
   const versions = card.levels.length > 1 ? card.levels.map((l) => LEVEL_LABEL[l]).join("／") : "";
@@ -52,6 +55,11 @@ export function Card({
               }}
             >
               拿來改
+            </button>
+          )}
+          {(card.is_mine || card.allow_remix) && (
+            <button type="button" className="secondary-button" aria-haspopup="dialog" onClick={() => onPick(card)}>
+              挑大題
             </button>
           )}
         </div>

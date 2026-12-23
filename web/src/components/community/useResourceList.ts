@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ApiError, api, errorMessage } from "../../api/client";
 import type { ResourceCard, ResourceQuery } from "../../api/types";
+import { announceSaved, dismissSaved } from "../../lib/savedNotice";
 import { useLoadMore } from "./useLoadMore";
 
 interface Loaded {
@@ -77,6 +78,8 @@ export function useResourceList(kind: "explore" | "saved" | "teacher", query: Re
       patch(card.id, { saved: saving, saves: saving ? card.saves + 1 : Math.max(0, card.saves - 1) });
       try {
         await (saving ? api.community.resources.save(card.id) : api.community.resources.unsave(card.id));
+        if (saving) announceSaved();
+        else dismissSaved();
       } catch (err) {
         if (err instanceof ApiError && err.status === 404) patch(card.id, null);
         else patch(card.id, { saved: card.saved, saves: card.saves });
