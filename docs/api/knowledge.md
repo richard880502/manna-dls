@@ -952,7 +952,7 @@ interface PrepTurn {
 
 右上角鈴鐺和首頁「最近動態」讀的清單。只能讀自己的。`notifications` 資料表沿用 `0001` 的預留表：
 新增 `payload`（JSONB）、`read_at`、`dedupe_key`；移除從沒用過的 `state`、`email_on`（沒有寄信，已讀與否只剩 `read_at`）。
-`UNIQUE (teacher_id, dedupe_key)` 讓同一件事只寫一次（鍵為空時不受限）。`kind` 限七種：`borrowed`、`sticker`、`reflection_due`、`core_revision_due`、`cards_launched`、`share_names_changed`、`worksheet_ready`（`0110_worksheet_ready.sql`）。
+`UNIQUE (teacher_id, dedupe_key)` 讓同一件事只寫一次（鍵為空時不受限）。`kind` 限八種：`borrowed`、`sticker`、`reflection_due`、`core_revision_due`、`cards_launched`、`share_names_changed`、`worksheet_ready`（`0110_worksheet_ready.sql`）、`announcement`（`0118_announcements.sql`）。
 
 | 方法／路徑 | 說明 |
 |---|---|
@@ -970,13 +970,49 @@ interface PrepTurn {
 | `share_names_changed` | 只有一次：migration `0098` 把用代號或姓氏分享的貼文改成公開名稱（她有的話）或匿名時，替每位這樣的老師寫一則（`dedupe_key = share_names_changed`）。點了開 `/community?tab=mine` | `public_name`（她的公開名稱或 `null`） |
 | `worksheet_ready` | 整份學習單產生完成（`save_generated`，三種產生路徑都經過；單區重新產生不算），老師有沒有在看都寫（#547、#631）；每次產生一則（`dedupe_key = worksheet_ready:{學習單編號}:{run_no}`），寫入失敗只記 log、不影響產生。打開這份學習單（`GET /api/worksheets/:id`）就標為已讀；學習單刪掉後不列出。點了開這份學習單（`/worksheets/{worksheet_id}`，會開那則備課對話並顯示這一份），沒有學習單編號時開 `/prep/{prep_session_id}` | `worksheet_id`、`title`（沒有標題時是檔名）、`prep_session_id`（或 `null`） |
 | `core_revision_due` | 讀清單時：單元的課前 CoRe 已完成、這個單元最近一次上課結束 ≥ 3 天（30 天內），且那次之後沒有完成單元後修訂；每個（單元, 那次上課）一則（`core_revision_due:{unit_id}:{run_id}`），同一單元又教了新的一堂時只顯示最新那則；`created_at` 是寫入的時間；`ended_at` 為 RFC 3339。點了開 `/units/{unit_id}/core?revise=1` | `unit_id`、`unit_title`、`run_id`、`ended_at` |
+| `announcement` | 主持人發布更新公告時（同一交易），替當下每個未刪除的帳號各寫一則（`dedupe_key = announcement:{公告編號}`）；之後才建立的帳號沒有，收回後重新發布也不再寫。改標題時這裡的 `title` 跟著改（見下「更新公告」） | `announcement_id`、`title` |
 
 清單、未讀數和標記已讀套用同一組隱藏規則：事情已經做完或東西已經刪掉的通知不列出、不計入未讀、也不會被標記——
-已補寫課後（或課、單元已刪）的 `reflection_due`；學習單已刪的 `borrowed`、`sticker`；單元已刪、在 `ended_at` 之後完成了單元後修訂（略過「這次你多想到了什麼？」也算完成），或同一單元已有較新一則的 `core_revision_due`。
+已補寫課後（或課、單元已刪）的 `reflection_due`；學習單已刪的 `borrowed`、`sticker`；公告已收回的 `announcement`；單元已刪、在 `ended_at` 之後完成了單元後修訂（略過「這次你多想到了什麼？」也算完成），或同一單元已有較新一則的 `core_revision_due`。
 
 程式在 `api/src/notifications.rs`（`notify(tx, teacher_id, kind, payload, dedupe_key)` 在事件自己的交易內寫入）；
 前端 `NotificationBell`（上方工具列）、`useNotifications`（鈴鐺和首頁最近動態共用一份資料）、`useActivityItems`（借用與貼紙，最多 2 則）。
 「學習單做好了」另有彈出通知（#631，`WorksheetNotices`、`lib/worksheetNotices.ts`）：清單裡出現比 `manna.noticeSeen`（localStorage，各分頁共用）新的 `worksheet_ready` 就跳出，最多 3 則、看得到時停留 20 秒（打開或按 × 就把那一則標為已讀，自己消失的維持未讀），點了開那份學習單（備課對話頁本來就有它時原地切換）；第一次使用不補跳舊的，剛開頁只跳未讀的，分頁隱藏時等回來再跳，課堂進行頁（`/runs/:id`）不顯示。清單平常每 2 分鐘讀一次，有學習單在產生時每 10 秒（最多 10 分鐘），做完立刻讀一次。
+
+### 更新公告（Migration `0118_announcements.sql`）
+
+主持人在後台管理「公告」分頁（`/admin?tab=announcements`，`AnnouncementsAdmin`）寫標題和內容，不必改程式就能告訴老師新功能或要注意的事。
+
+- `announcements`：`title`（去頭尾空白後 1–60 字，單行）、`body`（1–2000 字，保留換行，`\r\n` 存成 `\n`）、`popup`（`true`＝跳出視窗，`false`＝只放鈴鐺）、`created_by`、`created_at`、`updated_at`、`published_at`（空值＝草稿）、`withdrawn_at`（只有發布過的才能有）。字數按字元算。
+- `announcement_views`：`(announcement_id, teacher_id)` 主鍵與 `seen_at`，誰看過哪一則。寄給誰看的是通知那一列，不另外記。
+
+老師（任何已登入帳號，只看得到寄給自己的）：
+
+| 方法／路徑 | 說明 |
+|---|---|
+| `GET /api/announcements` | → `{items: [{id, title, body, popup, published_at, seen}]}`，新到舊、最多 20 則：已發布、沒收回，而且自己有那一則通知 |
+| `POST /api/announcements/seen` | `{ids: number[]}`（1–50 個，不收其他欄位）→ `{ok: true}`：記下看過並把那幾則通知標為已讀；沒寄給自己的編號忽略 |
+
+後台（`Capability::Administer`，其他角色 403）。項目是 `{id, title, body, popup, status: "draft"|"published"|"withdrawn", created_at, updated_at, published_at, recipients, seen}`；`recipients` 是寫了幾則通知，`seen` 是其中幾個帳號看過（草稿都是 0）。
+
+| 方法／路徑 | 說明 |
+|---|---|
+| `GET /api/admin/announcements` | → `{items}`，新到舊 |
+| `POST /api/admin/announcements` | `{title, body, popup, publish}` → 201 項目；`publish: false` 存成草稿 |
+| `PATCH /api/admin/announcements/{id}` | `{title?, body?, popup?}` → 項目。已發布的也能改，不會再通知；鈴鐺的標題同一交易跟著改 |
+| `POST /api/admin/announcements/{id}/publish` | → 項目。草稿：寫通知給當下所有帳號；已收回：重新顯示，`published_at` 不變、不再寫通知；已經發布 → 409 `這則公告已經發布了。` |
+| `POST /api/admin/announcements/{id}/withdraw` | → 項目。老師的清單和鈴鐺都不再顯示、不計入未讀；草稿或已收回 → 409 |
+| `DELETE /api/admin/announcements/{id}` | → `{ok: true}`。只能刪草稿，否則 409 `已經發布的公告不能刪除，請改用「收回」。` |
+
+錯誤：400 `請填標題。`、`標題最多 60 個字。`、`請填內容。`、`內容最多 2000 個字。`；404 `找不到這則公告。`。`usage_logs` 記 `announcement_published`（`popup`、`again`、`sent`）、`announcement_updated`、`announcement_withdrawn`、`announcement_deleted`，只記編號、開關和數量。程式在 `api/src/announcements.rs`。
+
+老師看到的（`components/announcements/`）：
+
+- 鈴鐺留一行「更新公告：{title}」，點了開 `/?announcement={announcement_id}`。
+- 「跳出視窗」的只在首頁（`/`）跳出：每次進首頁讀一次清單（讀不到就不顯示），把沒看過的全部放在同一個「更新公告」視窗，新的在上面。「關於蔓娜」自己打開時先讓它，關掉之後才輪到公告。
+- 帶 `?announcement=` 進首頁時只開那一則（看過沒看過、跳不跳出都開），清單裡沒有（收回了，或比最新 20 則更舊）就寫「找不到這則公告，可能已經收回了。」，關掉後拿掉網址上的參數；這次進首頁不另外自己跳。
+- 視窗用任何方式關掉，都把顯示過的編號送到 `seen`，成功後重讀通知。送失敗不提示，下次打開網站再跳；這次不會再開。
+- 內容是純文字（保留換行，不解讀 HTML）。首頁最近動態和「學習單做好了」的彈出通知都不含公告。
 
 ## 有名字的版本
 

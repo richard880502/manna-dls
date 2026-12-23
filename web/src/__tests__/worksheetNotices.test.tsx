@@ -79,9 +79,11 @@ describe("學習單做好的彈出通知 (#631)", () => {
 
   it("does not pop up for other kinds, and shows one already read on a later look", async () => {
     const { comeBack } = await app();
-    await comeBack([note(1, { kind: "borrowed" }), note(2, { read_at: "2026-12-14T00:01:00Z" })]);
+    const announcement = note(4, { kind: "announcement", payload: { announcement_id: 5, title: "新功能" } });
+    await comeBack([note(1, { kind: "borrowed" }), note(2, { read_at: "2026-12-14T00:01:00Z" }), announcement]);
     await waitFor(() => expect(popped()).toHaveLength(1));
     expect(within(region()).queryByText(/借用/)).toBeNull();
+    expect(within(region()).queryByText(/新功能/)).toBeNull();
   });
 
   it("on a page just opened shows only the unread ones since the last look", async () => {

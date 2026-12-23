@@ -1,4 +1,4 @@
-export type NotificationKind = "borrowed" | "sticker" | "reflection_due" | "core_revision_due" | "cards_launched" | "share_names_changed" | "worksheet_ready";
+export type NotificationKind = "borrowed" | "sticker" | "reflection_due" | "core_revision_due" | "cards_launched" | "share_names_changed" | "worksheet_ready" | "announcement";
 
 /** What the page needs to draw a line and link on: never who borrowed or gave a sticker. */
 export interface NotificationPayload {
@@ -14,6 +14,8 @@ export interface NotificationPayload {
   public_name?: string | null;
   /** worksheet_ready：學習單在哪一則備課裡做的（沒有時是 null）（#547） */
   prep_session_id?: number | null;
+  /** announcement：是哪一則公告 */
+  announcement_id?: number;
 }
 
 export interface NotificationItem {

@@ -1,10 +1,12 @@
 import type {
   Account,
+  AdminAnnouncement,
   AdminSettings,
   AiDailyLimit,
   AiModelRequest,
   AiModelSettings,
   AiTraffic,
+  AnnouncementInput,
   BlindModelTest,
   BlindRound,
   BlindTestStatus,
@@ -51,6 +53,17 @@ export const adminApi = {
       post<{ round: BlindRound }>(`/admin/blind-test/rounds/${roundId}/models/${modelId}/stop`, {}),
     /** 結束這一輪：所有對話的新輪次改用平台預設模型 */
     endBlindRound: (roundId: number) => post<{ round: BlindRound }>(`/admin/blind-test/rounds/${roundId}/end`, {}),
+    /** 更新公告：全部，新的在前 */
+    listAnnouncements: () => get<{ items: AdminAnnouncement[] }>("/admin/announcements"),
+    createAnnouncement: (body: AnnouncementInput & { publish: boolean }) =>
+      post<AdminAnnouncement>("/admin/announcements", body),
+    updateAnnouncement: (id: number, body: Partial<AnnouncementInput>) =>
+      request<AdminAnnouncement>("PATCH", `/admin/announcements/${id}`, { json: body }),
+    /** 發布草稿，或把收回的重新顯示（不會再通知一次） */
+    publishAnnouncement: (id: number) => post<AdminAnnouncement>(`/admin/announcements/${id}/publish`, {}),
+    withdrawAnnouncement: (id: number) => post<AdminAnnouncement>(`/admin/announcements/${id}/withdraw`, {}),
+    /** 只能刪草稿 */
+    deleteAnnouncement: (id: number) => del<{ ok: true }>(`/admin/announcements/${id}`),
     /** 帳號與角色：未刪除的帳號，最早加入的在前 */
     listAccounts: () => get<Account[]>("/admin/accounts"),
     /** 變更角色；對方下一次操作時生效。自己的角色、最後一位主持人 → 409 */

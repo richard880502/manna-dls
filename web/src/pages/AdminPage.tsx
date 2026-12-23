@@ -5,6 +5,7 @@ import { AccountRoles } from "../components/admin/AccountRoles";
 import { AdminOverview } from "../components/admin/AdminOverview";
 import { AiDailyLimit } from "../components/admin/AiDailyLimit";
 import { AiModelSettings } from "../components/admin/AiModelSettings";
+import { AnnouncementsAdmin } from "../components/admin/AnnouncementsAdmin";
 import { BlindTestSettings } from "../components/admin/BlindTestSettings";
 import { CommunitySettings, PlatformSettings } from "../components/admin/AdminSwitchCard";
 import { CommunityCards } from "../components/admin/CommunityCards";
@@ -20,10 +21,11 @@ import { useApp } from "../context/AppContext";
 import { can } from "../lib/permissions";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
 
-type AdminTab = "overview" | "accounts" | "settings" | "prompts" | "examples" | "import";
+type AdminTab = "overview" | "accounts" | "announcements" | "settings" | "prompts" | "examples" | "import";
 const ADMIN_TABS: ReadonlyArray<readonly [AdminTab, string]> = [
   ["overview", "總覽"],
   ["accounts", "帳號"],
+  ["announcements", "公告"],
   ["settings", "模型與研究設定"],
   ["prompts", "提示詞"],
   ["examples", "CoRe 範例"],
@@ -34,7 +36,7 @@ function tabFromParam(value: string | null): AdminTab {
   return ADMIN_TABS.find(([key]) => key === value)?.[0] ?? "overview";
 }
 
-/** 後台管理 (/admin, pi): tabs kept in `?tab=` — 總覽 (no param), accounts, settings, prompts, examples, import. */
+/** 後台管理 (/admin, pi): tabs kept in `?tab=` — 總覽 (no param), accounts, announcements, settings, prompts, examples, import. */
 export function AdminPage() {
   useDocumentTitle("後台管理");
   const { teacher, communityEnabled } = useApp();
@@ -78,6 +80,7 @@ export function AdminPage() {
             <AccountRoles />
           </>
         )}
+        {tab === "announcements" && <AnnouncementsAdmin />}
         {tab === "settings" && (
           <>
             <AiModelSettings onChanged={() => setModelRevision((value) => value + 1)} />

@@ -342,6 +342,7 @@ export function baseRoutes(cfg: Partial<AppConfig> = {}, prefs: Preferences | nu
   return {
     "GET /api/config": config(cfg),
     "GET /api/notifications": { items: [], unread: 0 },
+    "GET /api/announcements": { items: [] },
     "GET /api/home": homeData(),
     "GET /api/me": teacher,
     "GET /api/me/preferences": prefs,

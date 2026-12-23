@@ -1,6 +1,7 @@
 import { useLocation } from "react-router";
 import { AboutDialog } from "../components/about/AboutDialog";
 import { useAboutDialog } from "../components/about/useAboutDialog";
+import { HomeAnnouncements } from "../components/announcements/HomeAnnouncements";
 import { useApp } from "../context/AppContext";
 import { ActivityStrip } from "../components/home/ActivityStrip";
 import { GrowthCard } from "../components/home/GrowthCard";
@@ -52,6 +53,8 @@ export function PrepHomePage() {
         )}
       </div>
       {about.open && <AboutDialog onClose={about.close} />}
+      {/* Never two windows: announcements wait for the introduction to be closed. */}
+      <HomeAnnouncements held={about.open} />
     </OncePerPage>
   );
 }

@@ -2,6 +2,7 @@
 export * from "./aboutMe";
 export * from "./admin";
 export * from "./ai";
+export * from "./announcements";
 export * from "./auth";
 export * from "./classes";
 export * from "./common";
