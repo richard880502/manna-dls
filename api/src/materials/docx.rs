@@ -15,6 +15,10 @@ use crate::text::collapse_ws;
 
 /// Each part of the zip is read up to this many bytes (a zip can inflate without bound).
 const MAX_XML_BYTES: u64 = 64 * 1024 * 1024;
+/// A picture is read up to this many bytes.
+const MAX_PICTURE_BYTES: u64 = 32 * 1024 * 1024;
+/// No more pictures are taken from a file once they come to this many bytes together.
+const MAX_PICTURES_BYTES: usize = 256 * 1024 * 1024;
 /// Raised when Word files are read differently, so the platform's are read again
 /// ([`super::reread`]).
 pub const READER_VERSION: i16 = 1;
@@ -55,13 +59,13 @@ impl Paragraph {
 /// headings and labels.
 pub fn paragraphs(data: &[u8]) -> Option<Vec<Paragraph>> {
     let mut archive = zip::ZipArchive::new(std::io::Cursor::new(data)).ok()?;
-    let document = part(&mut archive, "word/document.xml").ok()??;
-    let styles = part(&mut archive, "word/styles.xml")
+    let document = part(&mut archive, "word/document.xml", MAX_XML_BYTES).ok()??;
+    let styles = part(&mut archive, "word/styles.xml", MAX_XML_BYTES)
         .ok()
         .flatten()
         .and_then(|xml| Styles::parse(&xml))
         .unwrap_or_default();
-    let numbering = part(&mut archive, "word/numbering.xml")
+    let numbering = part(&mut archive, "word/numbering.xml", MAX_XML_BYTES)
         .ok()
         .flatten()
         .and_then(|xml| Numbering::parse(&xml))
@@ -73,19 +77,111 @@ pub fn paragraphs(data: &[u8]) -> Option<Vec<Paragraph>> {
 fn part<R: Read + Seek>(
     archive: &mut zip::ZipArchive<R>,
     name: &str,
+    limit: u64,
 ) -> Result<Option<Vec<u8>>, ()> {
     let file = match archive.by_name(name) {
         Ok(file) => file,
         Err(zip::result::ZipError::FileNotFound) => return Ok(None),
         Err(_) => return Err(()),
     };
-    let mut xml = Vec::new();
-    if file.take(MAX_XML_BYTES + 1).read_to_end(&mut xml).is_err()
-        || xml.len() as u64 > MAX_XML_BYTES
-    {
+    let mut bytes = Vec::new();
+    if file.take(limit + 1).read_to_end(&mut bytes).is_err() || bytes.len() as u64 > limit {
         return Err(());
     }
-    Ok(Some(xml))
+    Ok(Some(bytes))
+}
+
+// ---------------------------------------------------------------- pictures
+
+/// The files of the pictures the body of a DOCX shows, as stored, in document order: each once,
+/// those linked from outside left out. Headers and footers are not read (logos). Empty when the
+/// file cannot be read.
+pub fn pictures(data: &[u8]) -> Vec<Vec<u8>> {
+    read_pictures(data).unwrap_or_default()
+}
+
+fn read_pictures(data: &[u8]) -> Option<Vec<Vec<u8>>> {
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(data)).ok()?;
+    let document = part(&mut archive, "word/document.xml", MAX_XML_BYTES).ok()??;
+    let rels = part(&mut archive, "word/_rels/document.xml.rels", MAX_XML_BYTES).ok()??;
+    let targets = targets(&rels)?;
+    let mut seen = HashSet::new();
+    let mut total = 0;
+    let mut out: Vec<Vec<u8>> = Vec::new();
+    for id in picture_ids(&document)? {
+        let Some(target) = targets.get(&id).filter(|t| seen.insert(t.as_str())) else {
+            continue;
+        };
+        let Ok(Some(bytes)) = part(&mut archive, target, MAX_PICTURE_BYTES) else {
+            continue;
+        };
+        if out.contains(&bytes) {
+            continue;
+        }
+        total += bytes.len();
+        if total > MAX_PICTURES_BYTES {
+            break;
+        }
+        out.push(bytes);
+    }
+    Some(out)
+}
+
+/// The part each relationship of the document points at, by id; external ones are left out.
+fn targets(xml: &[u8]) -> Option<HashMap<String, String>> {
+    let mut reader = Reader::from_reader(xml);
+    let mut buf = Vec::new();
+    let mut out = HashMap::new();
+    loop {
+        match reader.read_event_into(&mut buf) {
+            Ok(Event::Start(e) | Event::Empty(e))
+                if e.local_name().as_ref() == "Relationship"
+                    && attr(&e, "TargetMode").as_deref() != Some("External") =>
+            {
+                if let (Some(id), Some(target)) = (attr(&e, "Id"), attr(&e, "Target")) {
+                    let name = match target.strip_prefix('/') {
+                        Some(absolute) => absolute.to_string(),
+                        None => format!("word/{target}"),
+                    };
+                    out.insert(id, name);
+                }
+            }
+            Ok(Event::Eof) => return Some(out),
+            Ok(_) => {}
+            Err(_) => return None,
+        }
+        buf.clear();
+    }
+}
+
+/// The relationship ids of the pictures the document shows (DrawingML and VML), in order; those
+/// in a tracked deletion are gone.
+fn picture_ids(xml: &[u8]) -> Option<Vec<String>> {
+    let mut reader = Reader::from_reader(xml);
+    let mut buf = Vec::new();
+    let mut out = Vec::new();
+    let mut deleted = 0usize;
+    loop {
+        let event = reader.read_event_into(&mut buf);
+        match &event {
+            Ok(Event::Start(e)) if e.name().as_ref() == "w:del" => deleted += 1,
+            Ok(Event::End(e)) if e.name().as_ref() == "w:del" => {
+                deleted = deleted.saturating_sub(1)
+            }
+            Ok(Event::Start(e) | Event::Empty(e)) if deleted == 0 => {
+                let id = match e.local_name().as_ref() {
+                    "blip" => attr(e, "r:embed"),
+                    "imagedata" => attr(e, "r:id"),
+                    _ => None,
+                };
+                out.extend(id);
+            }
+            Ok(Event::Eof) => return Some(out),
+            Ok(_) => {}
+            Err(_) => return None,
+        }
+        buf.clear();
+    }
 }
 
 /// The `name` attribute (`w:val`, `w:styleId`, …), unescaped.
@@ -868,6 +964,72 @@ pub(crate) mod tests {
             ]
         );
         assert!(got[..12].iter().all(|p| p.cell.is_none()));
+    }
+
+    /// A DOCX of just the body, the relationships of the document and the media files.
+    fn with_pictures(body: &str, rels: &str, media: &[(&str, &[u8])]) -> Vec<u8> {
+        let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        let document = format!("<w:document><w:body>{body}</w:body></w:document>");
+        let rels = format!("<Relationships>{rels}</Relationships>");
+        let parts = [
+            ("word/document.xml", document.as_bytes()),
+            ("word/_rels/document.xml.rels", rels.as_bytes()),
+        ];
+        for (name, bytes) in parts.iter().chain(media) {
+            zip.start_file(*name, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            std::io::Write::write_all(&mut zip, bytes).unwrap();
+        }
+        zip.finish().unwrap().into_inner()
+    }
+
+    #[test]
+    fn the_pictures_of_the_body_come_once_each_in_document_order() {
+        let drawing = |id: &str| format!("<w:drawing><a:blip r:embed=\"{id}\"/></w:drawing>");
+        let body = [
+            drawing("second"),
+            // Word writes a picture twice, for new and old readers.
+            format!(
+                "<mc:AlternateContent><mc:Choice>{}</mc:Choice>\
+                 <mc:Fallback><v:imagedata r:id=\"first\"/></mc:Fallback></mc:AlternateContent>",
+                drawing("first")
+            ),
+            drawing("second"),
+            drawing("same"),
+            drawing("linked"),
+            drawing("missing"),
+            format!("<w:del>{}</w:del>", drawing("deleted")),
+            "<v:shape><v:imagedata r:id=\"old\"></v:imagedata></v:shape>".to_string(),
+        ]
+        .concat();
+        let rel =
+            |id: &str, target: &str| format!("<Relationship Id=\"{id}\" Target=\"{target}\"/>");
+        let rels = [
+            rel("first", "media/image1.png"),
+            rel("second", "/word/media/image2.png"),
+            rel("same", "media/image3.png"),
+            "<Relationship Id=\"linked\" Target=\"media/image4.png\" TargetMode=\"External\"/>"
+                .to_string(),
+            rel("missing", "media/none.png"),
+            rel("deleted", "media/image4.png"),
+            rel("old", "media/image5.wmf"),
+        ]
+        .concat();
+        let file = with_pictures(
+            &body,
+            &rels,
+            &[
+                ("word/media/image1.png", b"one"),
+                ("word/media/image2.png", b"two"),
+                ("word/media/image3.png", b"one"),
+                ("word/media/image4.png", b"four"),
+                ("word/media/image5.wmf", b"old"),
+            ],
+        );
+        assert_eq!(pictures(&file), [&b"two"[..], b"one", b"old"]);
+        assert!(pictures(b"not a zip").is_empty());
+        let broken = with_pictures("<w:p></w:r>", &rels, &[]);
+        assert!(pictures(&broken).is_empty());
     }
 
     #[test]
