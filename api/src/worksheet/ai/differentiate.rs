@@ -8,7 +8,7 @@ use std::collections::{HashMap, HashSet};
 use serde_json::{json, Value};
 
 use super::{
-    adapt, check_material, drive, expire_stale, jobs as run_jobs, open_progress, run_step,
+    adapt, check_material, close, drive, expire_stale, jobs as run_jobs, open_progress, run_step,
     start as start_run, Failed, JobStep, Pipeline, Planned, Run, RunInput, Start, StepCall,
     StepInfo, L_VERSIONS,
 };
@@ -468,22 +468,13 @@ pub(super) async fn generate(run: &Run, job_id: i64, generating: bool) -> AppRes
             .failure
             .clone()
             .unwrap_or(("error", "沒有題目可以做".to_string()));
-        let message = if reason.ends_with('。') {
-            reason
-        } else {
-            format!("{reason}，這一步沒有產生成功；你可以繼續手動完成。")
-        };
-        run.progress
-            .fail(JobStep::Versions.as_str(), &message)
-            .await;
-        run.record_outcome(
-            job_id,
+        let failed = Failed {
             outcome,
-            Some(&message),
-            written.interaction_id,
-            &context,
-        )
-        .await?;
+            interaction_id: written.interaction_id,
+            reason,
+        };
+        let key = JobStep::Versions.as_str();
+        let _ = close::<()>(run, job_id, key, Err(failed), &context).await?;
         if generating {
             notify_ready(run).await;
         }
