@@ -11,9 +11,8 @@ use crate::audit::log_usage;
 use crate::auth::AuthTeacher;
 use crate::error::{ApiJson, AppError, AppResult};
 use crate::materials::PastedMaterial;
-use crate::prep::is_bare_label;
+use crate::prep::own_request;
 use crate::teaching_context::owned_class;
-use crate::validation::max_chars_400;
 use crate::worksheet::material::{self, Material};
 use crate::worksheet::pattern_suggest::{self, Asked, Rule, Suggestions};
 use crate::worksheet::{PatternAsk, MSG_NEED_PATTERN};
@@ -21,7 +20,6 @@ use crate::AppState;
 
 const MSG_NEEDS_MATERIAL: &str = "挑句型需要教材：請上傳檔案、從教材庫選，或貼上課文。";
 const MSG_USE_PICKS: &str = "這篇文章裡沒有這個句型，會用你選的歷屆試題句子。";
-const MAX_REQUEST_CHARS: usize = 2000;
 
 /// The fields that name the text and the class.
 #[derive(Debug, Deserialize)]
@@ -88,9 +86,7 @@ pub async fn suggest(
     teacher: AuthTeacher,
     ApiJson(req): ApiJson<SuggestPatterns>,
 ) -> AppResult<Json<Suggestions>> {
-    let request = req.request.as_deref().unwrap_or_default().trim();
-    max_chars_400("內容", request, MAX_REQUEST_CHARS)?;
-    let request = if is_bare_label(request) { "" } else { request };
+    let request = own_request(req.request.as_deref())?;
     let material = req.source.read(&state, &teacher).await?;
     let asked = Asked {
         teacher_id: teacher.id(),

@@ -14,11 +14,10 @@ use crate::error::{ApiJson, ApiPath, AppError, AppResult};
 use crate::materials::PastedMaterial;
 use crate::objectives::draft::{self, DraftInput, DraftResult};
 use crate::objectives::{Stage, CONTENT_CODES, LANGUAGE_CODES};
-use crate::prep::is_bare_label;
+use crate::prep::own_request;
 use crate::progress::{self, Progress, Sink, Tracker};
 use crate::teaching_context::owned_class;
 use crate::text::clip_chars;
-use crate::validation::max_chars_400;
 use crate::worksheet::material;
 use crate::AppState;
 
@@ -35,7 +34,6 @@ const MSG_KIND: &str = "kind 需為 comprehension、tiered、activity、kit 或 
 const MSG_NEEDS_MATERIAL: &str = "草擬目標需要教材：請上傳檔案、從教材庫選，或貼上課文。";
 const MSG_PROGRESS_ID: &str = "progress_id 需為 8–64 個英文字母、數字、- 或 _。";
 const MSG_DRAFT_ERROR: &str = "草擬目標時發生錯誤。你可以自己寫，或直接產生。";
-const MAX_REQUEST_CHARS: usize = 2000;
 /// Lines of an earlier draft to write other than (「換一組」).
 const AVOID_MAX: usize = 8;
 const AVOID_CHARS: usize = 200;
@@ -93,13 +91,7 @@ pub async fn draft(
     if !KINDS.contains(&kind.as_str()) {
         return Err(AppError::bad_request(MSG_KIND));
     }
-    let request = req.request.as_deref().unwrap_or_default().trim();
-    max_chars_400("內容", request, MAX_REQUEST_CHARS)?;
-    let request = if is_bare_label(request) {
-        String::new()
-    } else {
-        request.to_string()
-    };
+    let request = own_request(req.request.as_deref())?.to_string();
     if let Some(key) = &req.progress_id {
         if !progress::valid_key(key) {
             return Err(AppError::bad_request(MSG_PROGRESS_ID));

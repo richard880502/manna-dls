@@ -715,7 +715,7 @@ pub async fn adopt(
         .execute(&mut *tx)
         .await?;
         // The earlier reject row stays; this is a new decision on the same interaction.
-        rv::decision(
+        crate::ai::decisions::record_note(
             &mut *tx,
             p.interaction_id,
             teacher_id,

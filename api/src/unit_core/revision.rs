@@ -11,6 +11,7 @@ use serde_json::json;
 use sqlx::{PgPool, Postgres, Transaction};
 
 use super::questions::{self, QUESTION_IDS};
+use super::store;
 use crate::audit::log_usage;
 use crate::error::{AppError, AppResult};
 use crate::validation::max_chars_400;
@@ -208,10 +209,7 @@ pub async fn open_post(
 pub async fn start(db: &PgPool, teacher_id: i64, unit_id: i64) -> AppResult<(PostVersion, bool)> {
     let mut tx = db.begin().await?;
     // Serializes two clicks on 「教完了，修訂」.
-    sqlx::query("SELECT id FROM units WHERE id = $1 FOR UPDATE")
-        .bind(unit_id)
-        .execute(&mut *tx)
-        .await?;
+    store::lock_unit(&mut tx, unit_id).await?;
     if let Some(open) = open_post(&mut *tx, unit_id).await? {
         return Ok((open, false));
     }
@@ -228,15 +226,9 @@ pub async fn start(db: &PgPool, teacher_id: i64, unit_id: i64) -> AppResult<(Pos
             "請先完成教學前的單元想法，再來修訂。".into(),
         ));
     };
-    let source: i64 = sqlx::query_scalar(
-        "SELECT COALESCE((SELECT id FROM core_versions
-                           WHERE unit_id = $1 AND phase = 'post' AND completed_at IS NOT NULL
-                           ORDER BY version_no DESC LIMIT 1), $2)",
-    )
-    .bind(unit_id)
-    .bind(pre)
-    .fetch_one(&mut *tx)
-    .await?;
+    let source = latest_completed_post(&mut *tx, unit_id)
+        .await?
+        .map_or(pre, |v| v.id);
     let version: PostVersion = sqlx::query_as(&format!(
         "INSERT INTO core_versions (unit_id, phase, version_no, copied_from_id)
          VALUES ($1, 'post', COALESCE((SELECT MAX(version_no) FROM core_versions
@@ -407,24 +399,28 @@ pub fn most_changed(cells: &[Cell]) -> Option<&Cell> {
     })
 }
 
-/// The ticked bookmark of each (focus, question): the newest tick wins. Only ticks whose bookmark
-/// is still a live ⚠️ event of the version's unit are returned (the same filter `set_links` uses).
-async fn active_links(
-    conn: &mut sqlx::PgConnection,
-    version_id: i64,
-) -> sqlx::Result<HashMap<(i64, String), Link>> {
-    let rows: Vec<(i64, String, i64, i64, DateTime<Utc>)> = sqlx::query_as(
-        "SELECT l.core_focus_id, l.question_id, e.id, r.id, r.started_at
-           FROM core_revision_links l
+/// The FROM and WHERE of a version's (`$1`) ticks whose bookmark is still a live ⚠️ event of the
+/// version's unit.
+const LIVE_LINKS: &str = "core_revision_links l
            JOIN core_versions v ON v.id = l.core_version_id
            JOIN record_events e ON e.id = l.record_event_id AND e.deleted_at IS NULL
                 AND e.polarity = 'stuck'
            JOIN lesson_runs r ON r.id = e.lesson_run_id
            JOIN lessons ls ON ls.id = r.lesson_id AND ls.deleted_at IS NULL
            JOIN units u ON u.id = ls.unit_id AND u.id = v.unit_id AND u.deleted_at IS NULL
-          WHERE l.core_version_id = $1 AND l.removed_at IS NULL
-          ORDER BY l.created_at DESC, l.id DESC",
-    )
+          WHERE l.core_version_id = $1 AND l.removed_at IS NULL";
+
+/// The ticked bookmark of each (focus, question): the newest tick wins. Only the ticks of
+/// [`LIVE_LINKS`] are returned.
+async fn active_links(
+    conn: &mut sqlx::PgConnection,
+    version_id: i64,
+) -> sqlx::Result<HashMap<(i64, String), Link>> {
+    let rows: Vec<(i64, String, i64, i64, DateTime<Utc>)> = sqlx::query_as(&format!(
+        "SELECT l.core_focus_id, l.question_id, e.id, r.id, r.started_at
+           FROM {LIVE_LINKS}
+          ORDER BY l.created_at DESC, l.id DESC"
+    ))
     .bind(version_id)
     .fetch_all(&mut *conn)
     .await?;
@@ -451,7 +447,11 @@ pub struct Bookmark {
 }
 
 /// The unit's ⚠️ (卡住) bookmarks from its own lessons' runs, newest class first.
-pub async fn bookmarks(db: &PgPool, teacher_id: i64, unit_id: i64) -> sqlx::Result<Vec<Bookmark>> {
+pub async fn bookmarks(
+    db: impl sqlx::PgExecutor<'_>,
+    teacher_id: i64,
+    unit_id: i64,
+) -> sqlx::Result<Vec<Bookmark>> {
     sqlx::query_as(
         "SELECT e.id AS event_id, r.id AS run_id, r.started_at AS run_date,
                 l.title AS lesson_title, e.note
@@ -497,22 +497,11 @@ pub async fn set_links(
     .await?
     .into_iter()
     .collect();
-    let event_ids: Vec<i64> = links.iter().map(|l| l.record_event_id).collect();
-    let valid_events: HashSet<i64> = sqlx::query_scalar(
-        "SELECT e.id FROM record_events e
-           JOIN lesson_runs r ON r.id = e.lesson_run_id
-           JOIN lessons l ON l.id = r.lesson_id AND l.deleted_at IS NULL
-           JOIN units u ON u.id = l.unit_id
-          WHERE e.id = ANY($1) AND u.id = $2 AND u.teacher_id = $3 AND u.deleted_at IS NULL
-            AND e.polarity = 'stuck' AND e.deleted_at IS NULL",
-    )
-    .bind(&event_ids)
-    .bind(version.unit_id)
-    .bind(teacher_id)
-    .fetch_all(&mut **tx)
-    .await?
-    .into_iter()
-    .collect();
+    let valid_events: HashSet<i64> = bookmarks(&mut **tx, teacher_id, version.unit_id)
+        .await?
+        .into_iter()
+        .map(|b| b.event_id)
+        .collect();
     let mut wanted: HashSet<LinkKey> = HashSet::new();
     for l in links {
         if questions::find(&l.question_id).is_none() {
@@ -609,10 +598,7 @@ pub async fn complete(
     skipped: bool,
 ) -> AppResult<PostVersion> {
     let mut tx = db.begin().await?;
-    sqlx::query("SELECT id FROM units WHERE id = $1 FOR UPDATE")
-        .bind(unit_id)
-        .execute(&mut *tx)
-        .await?;
+    store::lock_unit(&mut tx, unit_id).await?;
     let Some(version) = latest_post(&mut *tx, unit_id).await? else {
         return Err(AppError::Conflict("這個單元還沒有開始修訂。".into()));
     };
@@ -758,18 +744,11 @@ pub async fn revise_status(db: &PgPool, unit_id: i64) -> sqlx::Result<ReviseStat
 
 /// The ticks the teacher currently has set on the version.
 pub async fn active_link_keys(db: &PgPool, version_id: i64) -> sqlx::Result<Vec<LinkKey>> {
-    sqlx::query_as(
+    sqlx::query_as(&format!(
         "SELECT l.core_focus_id, l.question_id, l.record_event_id
-           FROM core_revision_links l
-           JOIN core_versions v ON v.id = l.core_version_id
-           JOIN record_events e ON e.id = l.record_event_id AND e.deleted_at IS NULL
-                AND e.polarity = 'stuck'
-           JOIN lesson_runs r ON r.id = e.lesson_run_id
-           JOIN lessons ls ON ls.id = r.lesson_id AND ls.deleted_at IS NULL
-           JOIN units u ON u.id = ls.unit_id AND u.id = v.unit_id AND u.deleted_at IS NULL
-          WHERE l.core_version_id = $1 AND l.removed_at IS NULL
-          ORDER BY l.id",
-    )
+           FROM {LIVE_LINKS}
+          ORDER BY l.id"
+    ))
     .bind(version_id)
     .fetch_all(db)
     .await

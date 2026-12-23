@@ -31,6 +31,14 @@ pub const MSG_MATERIAL_NOT_FOUND: &str = "找不到這份教材。";
 pub const MSG_NO_TEXT: &str =
     "這份檔案讀不到文字（可能是掃描檔）。請上傳 DOCX、文字型 PDF，或直接貼上文字。";
 
+/// The title a material is shown by: 「未命名教材」 when it has none.
+pub fn shown_title(title: &str) -> &str {
+    match title.trim() {
+        "" => "未命名教材",
+        t => t,
+    }
+}
+
 /// A text pasted into a request instead of picked from the library.
 #[derive(Debug, Default, serde::Deserialize)]
 pub struct PastedMaterial {
@@ -337,6 +345,12 @@ mod tests {
         ] {
             assert!(!valid_link(bad), "{bad}");
         }
+    }
+
+    #[test]
+    fn a_blank_title_is_shown_as_unnamed() {
+        assert_eq!(shown_title(" 生字 "), "生字");
+        assert_eq!(shown_title("  "), "未命名教材");
     }
 
     #[test]

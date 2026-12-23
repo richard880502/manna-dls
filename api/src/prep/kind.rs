@@ -2,6 +2,8 @@
 
 use serde::Serialize;
 
+use crate::error::AppResult;
+use crate::validation::max_chars_400;
 use crate::worksheet::Output;
 
 /// What a turn of a prep session was asked to do. Its stored name ([`TurnKind::as_str`], the
@@ -112,15 +114,7 @@ impl TurnKind {
     /// [`TurnKind::is_worksheet`] without the kit: the turn is `running` exactly while its
     /// worksheet generates.
     pub const fn is_worksheet_only(self) -> bool {
-        matches!(
-            self,
-            TurnKind::Worksheet
-                | TurnKind::Assessment
-                | TurnKind::Comprehension
-                | TurnKind::Tiered
-                | TurnKind::Vocabulary
-                | TurnKind::Pattern
-        )
+        self.is_worksheet() && !matches!(self, TurnKind::Kit)
     }
 
     /// What the worksheet of a turn of this kind makes: `None` for the full worksheet
@@ -199,4 +193,12 @@ pub const ACTIVITY_FROM_WORKSHEET: &str = "依這份學習單做課堂活動";
 /// Whether a request is only a chip or tool label.
 pub fn is_bare_label(request: &str) -> bool {
     BARE_LABELS.contains(&request.trim())
+}
+
+/// The 「教師的要求」 of a request: trimmed, at most [`MAX_REQUEST_CHARS`], and empty when it is
+/// only a chip or tool label.
+pub fn own_request(raw: Option<&str>) -> AppResult<&str> {
+    let request = raw.unwrap_or_default().trim();
+    max_chars_400("內容", request, MAX_REQUEST_CHARS)?;
+    Ok(if is_bare_label(request) { "" } else { request })
 }

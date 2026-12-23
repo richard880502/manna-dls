@@ -18,7 +18,7 @@ use serde_json::json;
 
 use super::{
     close, drive, empty_message, mark_outcome, open_progress, pictures_step, replace_block,
-    run_step, Close, JobStep, Run, RunInput, Start, StepCall, StepInfo, StepResult,
+    run_step, Close, Failed, JobStep, Run, RunInput, Start, StepCall, StepInfo, StepResult,
 };
 use crate::error::{AppError, AppResult};
 use crate::progress::Step;
@@ -175,12 +175,7 @@ pub(super) async fn supplied(
     if paragraphs.is_empty() {
         return Err(AppError::bad_request("這份素材沒有可以用的文字。"));
     }
-    let title = row.title.trim();
-    let title = if title.is_empty() {
-        "未命名教材".to_string()
-    } else {
-        title.to_string()
-    };
+    let title = crate::materials::shown_title(&row.title).to_string();
     Ok(Supplied {
         material_id: row.id,
         title,
@@ -630,10 +625,7 @@ async fn make_block(
     .await?;
     run.progress.bump(JobStep::Template.as_str()).await;
     Ok(match result {
-        StepResult::Shown {
-            interaction_id,
-            output,
-        } => {
+        Ok((output, interaction_id)) => {
             let block = section_block(
                 &id,
                 section,
@@ -649,9 +641,9 @@ async fn make_block(
             }
             (block, Ok(interaction_id))
         }
-        StepResult::Failed {
+        Err(Failed {
             outcome, reason, ..
-        } => (
+        }) => (
             failed_block(
                 &id,
                 section,

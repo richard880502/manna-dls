@@ -9,14 +9,13 @@ use futures_util::stream::{self, StreamExt, TryStreamExt};
 use serde_json::json;
 
 use super::candidates::whole_sentences;
-use super::fixed_sheet::{self, Assembled};
+use super::fixed_sheet::{self, Assembled, OBJECTIVE_ID};
 use super::{
-    drive, open_progress, run_step, JobStep, Run, RunInput, Start, StepCall, StepInfo, StepResult,
+    drive, open_progress, run_step, Failed, JobStep, Run, RunInput, Start, StepCall, StepInfo,
+    StepResult,
 };
 use crate::error::{AppError, AppResult};
-use crate::lesson_text::ObjectiveType;
 use crate::progress::Step;
-use crate::teaching_context::track_label;
 use crate::vocabulary;
 use crate::worksheet::assemble::vocab_sheet::{SheetWordData, VocabSheet};
 use crate::worksheet::checks::vocab_sheet::{
@@ -25,8 +24,8 @@ use crate::worksheet::checks::vocab_sheet::{
 };
 use crate::worksheet::key_vocab::listed_pos_of;
 use crate::worksheet::{
-    Block, Chosen, Content, ExampleKind, Level, Objective, Origin, Output, Settings, WordExtra,
-    WordStep, MSG_NEED_WORDS,
+    Block, Chosen, Content, ExampleKind, Level, Objective, Output, Settings, WordExtra, WordStep,
+    MSG_NEED_WORDS,
 };
 use crate::AppState;
 
@@ -42,7 +41,6 @@ const CHUNK: usize = 4;
 const MAX_PARALLEL: usize = 3;
 const WORDS_MAX_TOKENS: u32 = 4000;
 const EXTRAS_MAX_TOKENS: u32 = 2500;
-const OBJECTIVE_ID: &str = "o1";
 
 const WORDS: StepInfo = StepInfo {
     key: KEY_WORDS,
@@ -87,14 +85,7 @@ fn objective(words: &[String]) -> Objective {
     } else {
         format!("I can explain and use these words: {}.", words.join(", "))
     };
-    Objective {
-        id: OBJECTIVE_ID.to_string(),
-        kind: ObjectiveType::Language,
-        text: line.clone(),
-        student_facing_en: line,
-        origin: Origin::Ai,
-        sop_id: None,
-    }
+    fixed_sheet::objective(line)
 }
 
 /// What the code knows of each word: its level in the 大考中心 list and the article's sentence.
@@ -165,21 +156,13 @@ fn word_list(facts: &[WordFacts]) -> String {
         .join("\n")
 }
 
-fn base_vars(run: &Run) -> HashMap<&'static str, String> {
-    HashMap::from([
-        ("school_track", track_label(&run.input.track).to_string()),
-        ("class_profile", run.class_profile_var()),
-        ("teacher_notes_for_ai", run.notes_for_ai(true)),
-    ])
-}
-
 struct Words {
     data: Vec<SheetWordData>,
     /// The interaction of the first call that delivered.
     interaction_id: Option<i64>,
     /// The words of the calls that delivered nothing, and why the first one did.
     failed: Vec<String>,
-    failure: Option<(&'static str, Option<i64>, String)>,
+    failure: Option<Failed>,
 }
 
 /// Call A for every word, four words a call.
@@ -196,8 +179,7 @@ async fn call_words(run: &Run, job_id: i64) -> AppResult<Words> {
             let taught = &taught;
             async move {
                 let names: Vec<String> = chunk.iter().map(|f| f.word.clone()).collect();
-                let mut vars = base_vars(run);
-                vars.insert("passage_numbered", run.input.worksheet.material.marked());
+                let mut vars = fixed_sheet::base_vars(run);
                 vars.insert("word_list", word_list(&chunk));
                 let fake_context = json!({
                     "task": KEY_WORDS,
@@ -233,10 +215,7 @@ async fn call_words(run: &Run, job_id: i64) -> AppResult<Words> {
     };
     for (chunk, result) in results {
         match result {
-            StepResult::Shown {
-                interaction_id,
-                output,
-            } => {
+            Ok((output, interaction_id)) => {
                 out.interaction_id.get_or_insert(interaction_id);
                 out.data
                     .extend(
@@ -249,12 +228,8 @@ async fn call_words(run: &Run, job_id: i64) -> AppResult<Words> {
                             }),
                     );
             }
-            StepResult::Failed {
-                outcome,
-                interaction_id,
-                reason,
-            } => {
-                out.failure.get_or_insert((outcome, interaction_id, reason));
+            Err(failed) => {
+                out.failure.get_or_insert(failed);
                 out.failed.extend(chunk.iter().map(|f| f.word.clone()));
                 out.data.extend(
                     chunk
@@ -267,8 +242,6 @@ async fn call_words(run: &Run, job_id: i64) -> AppResult<Words> {
     Ok(out)
 }
 
-type Extras = Result<(CleanExtras, i64), (&'static str, Option<i64>, String)>;
-
 /// Call B: the chosen extras, one call for all words. `family`: the words' families, which no
 /// synonym may be.
 async fn call_extras(
@@ -276,13 +249,12 @@ async fn call_extras(
     job_id: i64,
     extras: &[WordExtra],
     family: &[String],
-) -> AppResult<Extras> {
+) -> AppResult<StepResult<CleanExtras>> {
     let words = run.input.worksheet.settings.words.clone();
     let mut forms = words.clone();
     forms.extend_from_slice(family);
     let chosen: Vec<&str> = extras.iter().map(|e| e.label()).collect();
-    let mut vars = base_vars(run);
-    vars.insert("passage_numbered", run.input.worksheet.material.marked());
+    let mut vars = fixed_sheet::base_vars(run);
     vars.insert("word_list", words.join(", "));
     vars.insert("extras", chosen.join("、"));
     let call = StepCall {
@@ -297,21 +269,10 @@ async fn call_extras(
         supplied_material_id: None,
         max_tokens: EXTRAS_MAX_TOKENS,
     };
-    let result = run_step(run, &EXTRAS, job_id, call, |raw: &RawExtras| {
+    run_step(run, &EXTRAS, job_id, call, |raw: &RawExtras| {
         evaluate_extras(raw, &words, &forms, extras)
     })
-    .await?;
-    Ok(match result {
-        StepResult::Shown {
-            interaction_id,
-            output,
-        } => Ok((output, interaction_id)),
-        StepResult::Failed {
-            outcome,
-            interaction_id,
-            reason,
-        } => Err((outcome, interaction_id, reason)),
-    })
+    .await
 }
 
 fn family_of(data: &[SheetWordData]) -> Vec<String> {
@@ -389,7 +350,7 @@ async fn generate(run: &Run, job_id: i64) -> AppResult<()> {
                 }
                 extras = got;
             }
-            Err((_, _, reason)) => {
+            Err(Failed { reason, .. }) => {
                 let message =
                     format!("加選的活動沒有產生成功（{reason}），可以重新產生整份學習單。");
                 run.progress.fail(PROGRESS_EXTRAS, &message).await;
@@ -410,7 +371,11 @@ async fn generate(run: &Run, job_id: i64) -> AppResult<()> {
 
     let context = run.context(&[("單字", settings.words.join(", "))]);
     match &words.failure {
-        Some((outcome, interaction_id, reason)) => {
+        Some(Failed {
+            outcome,
+            interaction_id,
+            reason,
+        }) => {
             let message = format!(
                 "{}的練習沒有產生成功（{reason}）。可以按各區的「重新產生」。",
                 quoted(&words.failed)
@@ -526,7 +491,7 @@ async fn regenerate(run: &Run, job_id: i64, old: &Block) -> AppResult<()> {
     };
     let mut extras = CleanExtras::default();
     let mut interaction_id = None;
-    let mut failure: Option<(&'static str, Option<i64>, String)> = None;
+    let mut failure = None;
     let mut notices = Vec::new();
     let data = match step {
         WordStep::Rate | WordStep::Exams | WordStep::Share | WordStep::RateAgain => bare(),
@@ -557,13 +522,14 @@ async fn regenerate(run: &Run, job_id: i64, old: &Block) -> AppResult<()> {
         WordStep::Guess | WordStep::Family | WordStep::Chunks | WordStep::Write => {
             let words = call_words(run, job_id).await?;
             interaction_id = words.interaction_id;
-            if let Some((outcome, id, reason)) = words.failure {
+            if let Some(failed) = words.failure {
                 if interaction_id.is_none() {
-                    failure = Some((outcome, id, reason));
+                    failure = Some(failed);
                 } else {
                     notices.push(format!(
-                        "{}的練習沒有產生成功（{reason}）。",
-                        quoted(&words.failed)
+                        "{}的練習沒有產生成功（{}）。",
+                        quoted(&words.failed),
+                        failed.reason
                     ));
                 }
             }
@@ -584,13 +550,7 @@ async fn regenerate(run: &Run, job_id: i64, old: &Block) -> AppResult<()> {
     let context = run.context(&[("單字", run.input.worksheet.settings.words.join(", "))]);
     let block = failure.is_none().then(|| sheet.block(step)).flatten();
     let Some(mut block) = block else {
-        let (outcome, id, reason) =
-            failure.unwrap_or(("blocked", interaction_id, "沒有可以用的內容".to_string()));
-        let message = format!("這一區沒有重新產生成功（{reason}），原本的內容沒有改。");
-        run.progress.fail(key, &message).await;
-        run.record_outcome(job_id, outcome, Some(&message), id, &context)
-            .await?;
-        return Ok(());
+        return fixed_sheet::keep_old(run, job_id, key, failure, interaction_id, &context).await;
     };
     run.progress.done(key).await;
     run.record_outcome(job_id, "shown", None, interaction_id, &context)

@@ -568,11 +568,7 @@ async fn find_duplicate(
             } else {
                 "教材庫"
             },
-            if existing.trim().is_empty() {
-                "未命名教材"
-            } else {
-                existing.trim()
-            }
+            shown_title(&existing)
         )));
     }
     Ok(None)

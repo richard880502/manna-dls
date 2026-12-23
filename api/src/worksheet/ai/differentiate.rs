@@ -8,9 +8,9 @@ use std::collections::{HashMap, HashSet};
 use serde_json::{json, Value};
 
 use super::{
-    adapt, check_material, drive, expire_stale, jobs as run_jobs, open_progress, run_step,
-    start as start_run, JobStep, Pipeline, Planned, Run, RunInput, Start, StepCall, StepInfo,
-    StepResult, L_VERSIONS,
+    adapt, check_material, close, drive, expire_stale, jobs as run_jobs, notify_ready,
+    open_progress, run_step, start as start_run, Failed, JobStep, Pipeline, Planned, Run, RunInput,
+    Start, StepCall, StepInfo, L_VERSIONS,
 };
 use crate::audit::log_usage;
 use crate::error::{AppError, AppResult};
@@ -303,21 +303,18 @@ async fn write(run: &Run, job_id: i64, standard: &Content) -> AppResult<Written>
         )
         .await?;
         match result {
-            StepResult::Shown {
-                interaction_id,
-                output,
-            } => {
+            Ok((output, interaction_id)) => {
                 all.interaction_id = Some(interaction_id);
                 all.out.made.extend(output.made);
                 all.out.steps.extend(output.steps);
                 all.out.fallbacks.extend(output.fallbacks);
                 all.out.fixed_steps.extend(output.fixed_steps);
             }
-            StepResult::Failed {
+            Err(Failed {
                 outcome,
                 interaction_id,
                 reason,
-            } => {
+            }) => {
                 all.failed += 1;
                 all.interaction_id = interaction_id.or(all.interaction_id);
                 all.failure = Some((outcome, reason));
@@ -471,24 +468,15 @@ pub(super) async fn generate(run: &Run, job_id: i64, generating: bool) -> AppRes
             .failure
             .clone()
             .unwrap_or(("error", "沒有題目可以做".to_string()));
-        let message = if reason.ends_with('。') {
-            reason
-        } else {
-            format!("{reason}，這一步沒有產生成功；你可以繼續手動完成。")
-        };
-        run.progress
-            .fail(JobStep::Versions.as_str(), &message)
-            .await;
-        run.record_outcome(
-            job_id,
+        let failed = Failed {
             outcome,
-            Some(&message),
-            written.interaction_id,
-            &context,
-        )
-        .await?;
+            interaction_id: written.interaction_id,
+            reason,
+        };
+        let key = JobStep::Versions.as_str();
+        let _ = close::<()>(run, job_id, key, Err(failed), &context).await?;
         if generating {
-            notify_ready(run).await;
+            notify_ready(run, "worksheet_differentiated").await;
         }
         return Ok(());
     }
@@ -517,7 +505,7 @@ pub(super) async fn generate(run: &Run, job_id: i64, generating: bool) -> AppRes
     )
     .await?;
     tx.commit().await?;
-    notify_ready(run).await;
+    notify_ready(run, "worksheet_differentiated").await;
     log_usage(
         db,
         ws.teacher_id,
@@ -530,32 +518,4 @@ pub(super) async fn generate(run: &Run, job_id: i64, generating: bool) -> AppRes
     )
     .await?;
     Ok(())
-}
-
-/// Said wherever the teacher is, as a generation is; a failure is only logged.
-async fn notify_ready(run: &Run) {
-    let ws = &run.input.worksheet;
-    let title = if ws.title.trim().is_empty() {
-        ws.filename.trim()
-    } else {
-        ws.title.trim()
-    };
-    let sent =
-        async {
-            let mut conn = run.db().acquire().await?;
-            crate::notifications::notify(
-            &mut conn,
-            ws.teacher_id,
-            crate::notifications::Kind::WorksheetReady,
-            json!({ "worksheet_id": ws.id, "title": title, "prep_session_id": ws.prep_session_id }),
-            Some(&format!("worksheet_differentiated:{}:{}", ws.id, run.run_no)),
-        )
-        .await
-        };
-    if let Err(e) = sent.await {
-        tracing::warn!(
-            worksheet_id = ws.id,
-            "worksheet_ready notification failed: {e}"
-        );
-    }
 }

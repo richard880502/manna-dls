@@ -9,7 +9,7 @@ use sqlx::PgPool;
 
 use super::extraction::Proposed;
 use super::{dirty, selection, IndexChange, CUSTOM, MAX_ACTIVE};
-use crate::ai::decisions::{self, NewDecision};
+use crate::ai::decisions;
 use crate::audit::log_usage;
 use crate::error::{AppError, AppResult};
 use crate::AppState;
@@ -201,18 +201,12 @@ pub async fn sweep_expired(db: &PgPool, teacher_id: i64) -> sqlx::Result<()> {
     .fetch_all(db)
     .await?;
     for (id, source, kind, scope, interaction_id) in expired {
-        decisions::record(
+        decisions::record_note(
             db,
-            NewDecision {
-                interaction_id,
-                teacher_id,
-                item_index: 0,
-                decision: decisions::Decision::NoResponse,
-                revised_content: None,
-                reason: None,
-                reason_note: Some("expired".into()),
-                thumbs: None,
-            },
+            Some(interaction_id),
+            teacher_id,
+            decisions::Decision::NoResponse,
+            "expired",
         )
         .await?;
         log_usage(
@@ -307,31 +301,6 @@ struct Row {
     source: String,
 }
 
-/// The teacher's decision on the habit-sorting suggestion, like other AI suggestions.
-async fn decide(
-    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    interaction_id: i64,
-    teacher_id: i64,
-    decision: decisions::Decision,
-    note: &str,
-) -> sqlx::Result<()> {
-    decisions::record(
-        &mut **tx,
-        NewDecision {
-            interaction_id,
-            teacher_id,
-            item_index: 0,
-            decision,
-            revised_content: None,
-            reason: None,
-            reason_note: Some(note.into()),
-            thumbs: None,
-        },
-    )
-    .await?;
-    Ok(())
-}
-
 pub struct Confirmed {
     pub id: i64,
     /// Exactly what was already active: no new row, no re-index.
@@ -393,9 +362,9 @@ pub async fn confirm(state: &AppState, teacher_id: i64, candidate_id: i64) -> Ap
             .bind(at)
             .execute(&mut *tx)
             .await?;
-        decide(
-            &mut tx,
-            c.interaction_id,
+        decisions::record_note(
+            &mut *tx,
+            Some(c.interaction_id),
             teacher_id,
             decisions::Decision::Adopt,
             "already_active",
@@ -482,9 +451,9 @@ pub async fn confirm(state: &AppState, teacher_id: i64, candidate_id: i64) -> Ap
         .bind(at)
         .execute(&mut *tx)
         .await?;
-    decide(
-        &mut tx,
-        c.interaction_id,
+    decisions::record_note(
+        &mut *tx,
+        Some(c.interaction_id),
         teacher_id,
         decisions::Decision::Adopt,
         "confirmed",
@@ -564,7 +533,7 @@ pub async fn dismiss(
             (decisions::Decision::Reject, "cancelled", "memory_cancelled")
         }
     };
-    decide(&mut tx, interaction_id, teacher_id, decision, note).await?;
+    decisions::record_note(&mut *tx, Some(interaction_id), teacher_id, decision, note).await?;
     log_usage(
         &mut *tx,
         teacher_id,

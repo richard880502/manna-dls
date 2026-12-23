@@ -42,16 +42,20 @@ pub mod template;
 pub mod vocab_sheet;
 
 pub(crate) use candidates::whole_sentences;
-pub use candidates::{candidate_line, key_word_candidates};
-pub use jobs::{is_running, jobs, progress, run_steps, running, runs_steps, Job, JobStep, RunRef};
+pub use candidates::{candidates_json, candidates_text, key_word_candidates};
+pub use jobs::{
+    ensure_not_running, is_running, jobs, progress, run_steps, running, runs_steps, Job, JobStep,
+    RunRef,
+};
 pub use run::RunInput;
+pub(crate) use steps::raw_block_detail;
 
 use jobs::{
     drive, expire_stale, mark_outcome, mark_running, open_progress, open_run, pictures_step,
     queue_block, queue_run, step_ids, Close, JobRow, Start,
 };
 use run::Run;
-use steps::{close, run_step, StepCall, StepInfo, StepResult};
+use steps::{close, run_step, Failed, StepCall, StepInfo, StepResult};
 
 // Output budgets: about twice the longest output measured with gemma-4-31B-it
 // (docs/llm-eval/worksheet-real/README.md: tasks ≈ 500 tokens per paragraph + 500, warm-up
@@ -268,10 +272,7 @@ impl Pipeline {
                 .await
             }
             Self::Pattern => {
-                Box::pin(pattern_sheet::begin_generation(
-                    state, input, run_no, ids, how,
-                ))
-                .await
+                Box::pin(pattern_sheet::begin(state, input, None, run_no, ids, how)).await
             }
         }
     }
@@ -347,8 +348,13 @@ impl BlockPipeline {
                 .await
             }
             Self::Pattern => {
-                Box::pin(pattern_sheet::begin_block(
-                    state, input, block, run_no, ids, how,
+                Box::pin(pattern_sheet::begin(
+                    state,
+                    input,
+                    Some(block),
+                    run_no,
+                    ids,
+                    how,
                 ))
                 .await
             }
@@ -563,12 +569,7 @@ async fn save_generated(
     store::set_generated(db, ws.id).await?;
     // Said wherever the teacher is (issue #631); opening the worksheet marks it read.
     if notify {
-        if let Err(e) = notify_ready(db, ws, run.run_no).await {
-            tracing::warn!(
-                worksheet_id = ws.id,
-                "worksheet_ready notification failed: {e}"
-            );
-        }
+        notify_ready(run, "worksheet_ready").await;
     }
     if pictures {
         // The blocks passed their checks and are saved: their pictures are made in the background.
@@ -589,22 +590,34 @@ async fn save_generated(
     Ok(())
 }
 
-/// 「學習單做好了」 in the bell (issue #547): once per run.
-async fn notify_ready(db: &PgPool, ws: &Worksheet, run_no: i32) -> sqlx::Result<bool> {
-    let mut conn = db.acquire().await?;
+/// 「學習單做好了」 in the bell (issue #547): once per run and `event`. A failure is only logged.
+async fn notify_ready(run: &Run, event: &str) {
+    let ws = &run.input.worksheet;
     let title = if ws.title.trim().is_empty() {
         ws.filename.trim()
     } else {
         ws.title.trim()
     };
-    crate::notifications::notify(
-        &mut conn,
-        ws.teacher_id,
-        crate::notifications::Kind::WorksheetReady,
-        json!({ "worksheet_id": ws.id, "title": title, "prep_session_id": ws.prep_session_id }),
-        Some(&format!("worksheet_ready:{}:{run_no}", ws.id)),
-    )
-    .await
+    let payload =
+        json!({ "worksheet_id": ws.id, "title": title, "prep_session_id": ws.prep_session_id });
+    let key = format!("{event}:{}:{}", ws.id, run.run_no);
+    let sent = async {
+        let mut conn = run.db().acquire().await?;
+        crate::notifications::notify(
+            &mut conn,
+            ws.teacher_id,
+            crate::notifications::Kind::WorksheetReady,
+            payload,
+            Some(&key),
+        )
+        .await
+    };
+    if let Err(e) = sent.await {
+        tracing::warn!(
+            worksheet_id = ws.id,
+            "worksheet_ready notification failed: {e}"
+        );
+    }
 }
 
 // ---------------------------------------------------------------- one block again

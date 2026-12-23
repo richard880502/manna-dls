@@ -16,7 +16,6 @@ use crate::AppState;
 
 /// At most this many resources on one worksheet.
 pub const MAX_PER_WORKSHEET: i64 = 10;
-const MSG_NOT_FOUND: &str = "找不到這則資源，它可能已經取消分享。";
 const MSG_NO_BLOCK: &str = "這份學習單的最新版本裡沒有這個區塊。";
 const MSG_FULL: &str = "每份學習單最多搭配 10 則資源，請先移除幾則再加。";
 
@@ -148,7 +147,7 @@ pub async fn add(
     .fetch_optional(&mut *tx)
     .await?;
     if readable.is_none() {
-        return Err(AppError::not_found(MSG_NOT_FOUND));
+        return Err(AppError::not_found(resources::MSG_NOT_FOUND));
     }
     let mut block_kind = None;
     if let Some(block_id) = &req.block_id {
@@ -212,7 +211,7 @@ pub async fn add(
     let resource = resources::readable_cards(&state.db, teacher_id, &[req.post_id])
         .await?
         .pop()
-        .ok_or_else(|| AppError::not_found(MSG_NOT_FOUND))?;
+        .ok_or_else(|| AppError::not_found(resources::MSG_NOT_FOUND))?;
     Ok(Used {
         post_id: req.post_id,
         block_id: req.block_id,

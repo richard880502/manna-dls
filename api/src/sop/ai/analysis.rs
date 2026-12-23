@@ -114,24 +114,13 @@ pub(super) async fn run_analysis(
             }
         },
         Err(e) => match finish_failure(db, a1.id, a1.latency_ms, e).await? {
-            Failure::Timeout => {
-                return Ok(not_shown::<AnalysisSuggestion>(
-                    Outcome::Timeout {
-                        interaction_id: a1.id,
-                    },
-                    context,
-                ))
-            }
-            Failure::Error(kind) => {
-                return Ok(not_shown::<AnalysisSuggestion>(
-                    Outcome::Error {
-                        interaction_id: a1.id,
-                        kind,
-                    },
-                    context,
-                ))
-            }
             Failure::Retryable => {}
+            failure => {
+                return Ok(not_shown::<AnalysisSuggestion>(
+                    Outcome::from_failure(a1.id, failure),
+                    context,
+                ))
+            }
         },
     }
 

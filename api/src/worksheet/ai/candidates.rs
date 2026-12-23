@@ -2,6 +2,9 @@
 
 use std::collections::HashSet;
 
+use serde_json::{json, Value};
+
+use crate::text::lines_or;
 use crate::vocabulary;
 use crate::worksheet::checks::Candidate;
 
@@ -188,7 +191,7 @@ pub fn key_word_candidates(
 
 /// One candidate key word as the warm-up prompts list it: word｜level｜paragraph, and the parts
 /// of speech the word list gives for it (the model's `pos` must be one of them).
-pub fn candidate_line(c: &Candidate) -> String {
+fn candidate_line(c: &Candidate) -> String {
     let mut line = format!(
         "{}｜{}｜P{}",
         c.word,
@@ -203,9 +206,58 @@ pub fn candidate_line(c: &Candidate) -> String {
     line
 }
 
+/// The candidates as the warm-up prompt lists them.
+pub fn candidates_text(candidates: &[Candidate]) -> String {
+    lines_or(
+        candidates.iter().map(candidate_line).collect(),
+        "（沒有候選字彙；key_vocabulary 請給空陣列）",
+    )
+}
+
+/// The candidates in the context of the fake provider.
+pub fn candidates_json(candidates: &[Candidate]) -> Value {
+    json!(candidates
+        .iter()
+        .map(|c| json!({ "word": c.word, "paragraph_no": c.paragraph_no, "sentence": c.sentence, "pos": c.pos }))
+        .collect::<Vec<_>>())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn candidates_are_listed_for_the_prompt_and_the_fake_provider() {
+        let c = [
+            Candidate {
+                word: "harvest".into(),
+                level: Some(4),
+                paragraph_no: 1,
+                sentence: "The harvest came.".into(),
+                pos: "n./v.".into(),
+            },
+            Candidate {
+                word: "drought".into(),
+                level: None,
+                paragraph_no: 2,
+                sentence: "A drought followed.".into(),
+                pos: String::new(),
+            },
+        ];
+        assert_eq!(
+            candidates_text(&c),
+            "harvest｜第 4 級｜P1｜詞彙表詞性：n./v.\ndrought｜未對應到詞彙表｜P2"
+        );
+        assert_eq!(
+            candidates_text(&[]),
+            "（沒有候選字彙；key_vocabulary 請給空陣列）"
+        );
+        assert_eq!(
+            candidates_json(&c[1..]),
+            json!([{ "word": "drought", "paragraph_no": 2,
+                "sentence": "A drought followed.", "pos": "" }])
+        );
+    }
 
     #[test]
     fn sentences_are_split_at_closing_marks() {

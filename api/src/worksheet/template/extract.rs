@@ -145,10 +145,7 @@ async fn enqueue(state: &AppState, id: i64, teacher_id: i64, run: i32) {
     match queued {
         Ok(_) => state.queue.wake(),
         Err(e) => {
-            let message = match e {
-                AppError::Conflict(m) | AppError::BadRequest(m) => m,
-                _ => MSG_INTERNAL.to_string(),
-            };
+            let message = e.user_message().unwrap_or(MSG_INTERNAL).to_string();
             if let Err(e) = finish(state, id, teacher_id, run, Err(message)).await {
                 tracing::error!(template_id = id, error = %e, "could not close the template extraction");
             }

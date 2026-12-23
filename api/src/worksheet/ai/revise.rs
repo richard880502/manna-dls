@@ -114,11 +114,7 @@ pub async fn start(
         .block(block_id)
         .cloned()
         .ok_or_else(|| AppError::not_found("找不到這個區塊。"))?;
-    if super::jobs(state, ws.id).await?.1 {
-        return Err(AppError::Conflict(
-            "Manna 正在產生這份學習單，好了之後再請 Manna 改這一區。".to_string(),
-        ));
-    }
+    super::ensure_not_running(state, ws.id, "請 Manna 改這一區").await?;
     if req.origin != rv::ORIGIN_COMPOSE_ADAPT {
         super::adapt::ensure_not_adapting(db, ws.id).await?;
     }
@@ -207,10 +203,7 @@ pub async fn start(
     )
     .await?;
     if let Err(e) = crate::request_images::attach_to_proposal(db, &image_ids, proposal.id).await {
-        let message = match &e {
-            AppError::Conflict(m) | AppError::BadRequest(m) => m.clone(),
-            _ => MSG_INTERNAL.to_string(),
-        };
+        let message = e.user_message().unwrap_or(MSG_INTERNAL).to_string();
         rv::finish(db, proposal.id, Err(message), None).await?;
         return Err(e);
     }

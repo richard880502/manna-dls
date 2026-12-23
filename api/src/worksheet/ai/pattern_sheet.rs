@@ -7,14 +7,13 @@ use std::collections::HashMap;
 use serde_json::json;
 
 use super::candidates::whole_sentences;
-use super::fixed_sheet::{self, Assembled};
+use super::fixed_sheet::{self, Assembled, OBJECTIVE_ID};
 use super::{
-    drive, open_progress, run_step, JobStep, Run, RunInput, Start, StepCall, StepInfo, StepResult,
+    drive, open_progress, run_step, Failed, JobStep, Run, RunInput, Start, StepCall, StepInfo,
+    StepResult,
 };
 use crate::error::{AppError, AppResult};
-use crate::lesson_text::ObjectiveType;
 use crate::progress::Step;
-use crate::teaching_context::track_label;
 use crate::worksheet::assemble::pattern_sheet::{follow_contrast, PatternSheet};
 use crate::worksheet::checks::pattern_leak::{student_texts, LeakRule};
 use crate::worksheet::checks::pattern_sheet::{
@@ -23,15 +22,14 @@ use crate::worksheet::checks::pattern_sheet::{
 };
 use crate::worksheet::checks::pattern_words::fixed_words;
 use crate::worksheet::{
-    Block, Chosen, Content, Level, Objective, Origin, Output, PatternApproach, PatternAsk,
-    PatternMemo, PatternStep, RealExample, Settings, MSG_NEED_PATTERN,
+    Block, Chosen, Content, Level, Objective, Output, PatternApproach, PatternAsk, PatternMemo,
+    PatternStep, RealExample, Settings, MSG_NEED_PATTERN,
 };
 use crate::AppState;
 
 pub(super) const KEY: &str = "pattern_sheet";
 pub const L_PATTERN: &str = "準備句型的例句和練習";
 const MAX_TOKENS: u32 = 5000;
-const OBJECTIVE_ID: &str = "o1";
 
 const PATTERN: StepInfo = StepInfo {
     key: KEY,
@@ -65,14 +63,17 @@ pub(super) fn sheet_ask(input: &RunInput) -> Option<&PatternAsk> {
 /// The exam picks of the sheet: those it was made with, like its pattern.
 fn sheet_picks(input: &RunInput) -> Vec<RealExample> {
     let chosen = input.content.chosen.as_ref();
-    chosen
-        .filter(|c| c.settings.pattern.is_some())
-        .map_or(&input.worksheet.settings, |c| &c.settings)
-        .real_examples
-        .iter()
-        .filter(|e| e.word.is_none())
-        .cloned()
-        .collect()
+    picks_of(
+        chosen
+            .filter(|c| c.settings.pattern.is_some())
+            .map_or(&input.worksheet.settings, |c| &c.settings),
+    )
+}
+
+/// The picked exam sentences of `settings` that belong to no word.
+fn picks_of(settings: &Settings) -> Vec<RealExample> {
+    let picks = settings.real_examples.iter();
+    picks.filter(|e| e.word.is_none()).cloned().collect()
 }
 
 /// The one objective of the sheet, written by code from the confirmed rule.
@@ -87,15 +88,7 @@ fn objective(ask: &PatternAsk) -> Objective {
         _ => function.to_string(),
     };
     let function = function.strip_prefix("to ").unwrap_or(&function);
-    let line = format!("I can use \"{}\" to {function}.", ask.form);
-    Objective {
-        id: OBJECTIVE_ID.to_string(),
-        kind: ObjectiveType::Language,
-        text: line.clone(),
-        student_facing_en: line,
-        origin: Origin::Ai,
-        sop_id: None,
-    }
+    fixed_sheet::objective(format!("I can use \"{}\" to {function}.", ask.form))
 }
 
 fn facts(run: &Run, ask: &PatternAsk, picked: Vec<RealExample>) -> PatternFacts {
@@ -123,21 +116,16 @@ fn facts(run: &Run, ask: &PatternAsk, picked: Vec<RealExample>) -> PatternFacts 
     }
 }
 
-/// The one call. `Err`: (outcome, call, reason).
-type Called = Result<(CleanPattern, i64), (&'static str, Option<i64>, String)>;
-
-async fn call(run: &Run, job_id: i64, facts: &PatternFacts) -> AppResult<Called> {
+/// The one call.
+async fn call(run: &Run, job_id: i64, facts: &PatternFacts) -> AppResult<StepResult<CleanPattern>> {
     let ask = &facts.ask;
     let fixed: Vec<String> = facts.fixed.iter().map(|s| s.join(" / ")).collect();
     let approach = match ask.approach {
         PatternApproach::Discover => "自己找規則（學生看完例句自己寫規則，最後一頁才看到規則）",
         PatternApproach::RuleFirst => "先看規則再練習",
     };
-    let vars = HashMap::from([
-        ("school_track", track_label(&run.input.track).to_string()),
-        ("class_profile", run.class_profile_var()),
-        ("teacher_notes_for_ai", run.notes_for_ai(true)),
-        ("passage_numbered", run.input.worksheet.material.marked()),
+    let mut vars = fixed_sheet::base_vars(run);
+    vars.extend([
         ("pattern", ask.pattern.clone()),
         (
             "rule",
@@ -168,21 +156,10 @@ async fn call(run: &Run, job_id: i64, facts: &PatternFacts) -> AppResult<Called>
         max_tokens: MAX_TOKENS,
     };
     let lex = run.lexicon.as_deref();
-    let result = run_step(run, &PATTERN, job_id, step_call, |raw: &RawPatternSheet| {
+    run_step(run, &PATTERN, job_id, step_call, |raw: &RawPatternSheet| {
         evaluate(raw, facts, lex)
     })
-    .await?;
-    Ok(match result {
-        StepResult::Shown {
-            interaction_id,
-            output,
-        } => Ok((output, interaction_id)),
-        StepResult::Failed {
-            outcome,
-            interaction_id,
-            reason,
-        } => Err((outcome, interaction_id, reason)),
-    })
+    .await
 }
 
 fn memo_of(clean: &CleanPattern) -> PatternMemo {
@@ -196,10 +173,12 @@ fn memo_of(clean: &CleanPattern) -> PatternMemo {
 
 // ---------------------------------------------------------------- a whole generation
 
-/// The progress and the work of the 句型學習單 of run `run_no`.
-pub(super) async fn begin_generation(
+/// The progress and the work of the 句型學習單 of run `run_no`, or of making its step `block`
+/// again.
+pub(super) async fn begin(
     state: &AppState,
     input: RunInput,
+    block: Option<Block>,
     run_no: i32,
     ids: HashMap<JobStep, i64>,
     how: Start,
@@ -214,7 +193,10 @@ pub(super) async fn begin_generation(
         let mut run = Run::new(&state2, input, run_no, Some(job_id), progress).await?;
         // No arrangement of the class: the steps are fixed.
         run.class_design = None;
-        generate(&run, job_id).await
+        match &block {
+            Some(block) => regenerate(&run, job_id, block).await,
+            None => generate(&run, job_id).await,
+        }
     };
     drive(how, state, worksheet_id, run_no, tracker, work).await;
 }
@@ -227,15 +209,7 @@ async fn generate(run: &Run, job_id: i64) -> AppResult<()> {
         .pattern
         .clone()
         .ok_or_else(|| AppError::bad_request(MSG_NEED_PATTERN))?;
-    let picks: Vec<RealExample> = run
-        .input
-        .worksheet
-        .settings
-        .real_examples
-        .iter()
-        .filter(|e| e.word.is_none())
-        .cloned()
-        .collect();
+    let picks = picks_of(&run.input.worksheet.settings);
     let facts = facts(run, &ask, picks.clone());
     let called = call(run, job_id, &facts).await?;
     let context = run.context(&[("句型", ask.pattern.clone())]);
@@ -247,7 +221,11 @@ async fn generate(run: &Run, job_id: i64) -> AppResult<()> {
                 .await?;
             clean
         }
-        Err((outcome, interaction_id, reason)) => {
+        Err(Failed {
+            outcome,
+            interaction_id,
+            reason,
+        }) => {
             let message = format!(
                 "Manna 這次沒有產生成功（{reason}）。例句、引導問題和規則先由程式排好，其他部分可以按各區的「重新產生」。"
             );
@@ -294,29 +272,6 @@ async fn generate(run: &Run, job_id: i64) -> AppResult<()> {
 
 // ---------------------------------------------------------------- one block again
 
-/// The progress and the work of making one step of a 句型學習單 again.
-pub(super) async fn begin_block(
-    state: &AppState,
-    input: RunInput,
-    block: Block,
-    run_no: i32,
-    ids: HashMap<JobStep, i64>,
-    how: Start,
-) {
-    let worksheet_id = input.worksheet.id;
-    let job_id = ids[&JobStep::Pattern];
-    let step = Step::new(JobStep::Pattern.as_str(), L_PATTERN);
-    let tracker = open_progress(state, worksheet_id, run_no, [step]).await;
-    let state2 = state.clone();
-    let progress = tracker.clone();
-    let work = async move {
-        let mut run = Run::new(&state2, input, run_no, Some(job_id), progress).await?;
-        run.class_design = None;
-        regenerate(&run, job_id, &block).await
-    };
-    drive(how, state, worksheet_id, run_no, tracker, work).await;
-}
-
 /// The names of both, each once.
 fn with_names(mut names: Vec<String>, more: &[String]) -> Vec<String> {
     for n in more {
@@ -354,7 +309,7 @@ async fn regenerate(run: &Run, job_id: i64, old: &Block) -> AppResult<()> {
     );
     let mut clean = CleanPattern::default();
     let mut interaction_id = None;
-    let mut failure: Option<(&'static str, Option<i64>, String)> = None;
+    let mut failure = None;
     if !by_code {
         match call(run, job_id, &facts(run, &ask, picks.clone())).await? {
             Ok((got, id)) => {
@@ -395,13 +350,8 @@ async fn regenerate(run: &Run, job_id: i64, old: &Block) -> AppResult<()> {
         .filter(|b| !tells(&ask, &memo, b));
     let context = run.context(&[("句型", ask.pattern.clone())]);
     let Some(mut block) = block else {
-        let (outcome, id, reason) =
-            failure.unwrap_or(("blocked", interaction_id, "沒有可以用的內容".to_string()));
-        let message = format!("這一區沒有重新產生成功（{reason}），原本的內容沒有改。");
-        run.progress.fail(JobStep::Pattern.as_str(), &message).await;
-        run.record_outcome(job_id, outcome, Some(&message), id, &context)
-            .await?;
-        return Ok(());
+        let key = JobStep::Pattern.as_str();
+        return fixed_sheet::keep_old(run, job_id, key, failure, interaction_id, &context).await;
     };
     run.progress.done(JobStep::Pattern.as_str()).await;
     run.record_outcome(job_id, "shown", None, interaction_id, &context)

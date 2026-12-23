@@ -136,42 +136,34 @@ pub fn make_anchor(p: &Paragraph, start: usize, end: usize) -> Option<StoredAnch
     })
 }
 
-/// How well the text around an occurrence matches the remembered context.
-fn context_score(text: &str, byte_start: usize, byte_end: usize, anchor: &StoredAnchor) -> usize {
-    let before = context_before(text, byte_start);
-    let after = context_after(text, byte_end);
-    let back = before
-        .chars()
-        .rev()
-        .zip(anchor.prefix.chars().rev())
-        .take_while(|(a, b)| a == b)
-        .count();
-    let forward = after
-        .chars()
-        .zip(anchor.suffix.chars())
-        .take_while(|(a, b)| a == b)
-        .count();
-    back + forward
-}
-
-struct Candidate<'a> {
-    paragraph: &'a Paragraph,
-    start: usize,
-    end: usize,
-    score: usize,
-}
-
-fn candidates<'a>(p: &'a Paragraph, anchor: &StoredAnchor) -> Vec<Candidate<'a>> {
-    p.text
-        .match_indices(&anchor.quote)
-        .map(|(byte_start, m)| {
-            let start = utf16_len(&p.text[..byte_start]);
-            Candidate {
-                paragraph: p,
-                start,
-                end: start + utf16_len(m),
-                score: context_score(&p.text, byte_start, byte_start + m.len(), anchor),
-            }
+/// The occurrences of `quote` in `text` as UTF-16 ranges (start, end), each with how well its
+/// surroundings match the remembered context.
+pub(crate) fn occurrences(
+    text: &str,
+    quote: &str,
+    prefix: &str,
+    suffix: &str,
+) -> Vec<(usize, usize, usize)> {
+    if quote.is_empty() {
+        return Vec::new();
+    }
+    text.match_indices(quote)
+        .map(|(byte, m)| {
+            let start = utf16_len(&text[..byte]);
+            let before = context_before(text, byte);
+            let after = context_after(text, byte + m.len());
+            let score = before
+                .chars()
+                .rev()
+                .zip(prefix.chars().rev())
+                .take_while(|(x, y)| x == y)
+                .count()
+                + after
+                    .chars()
+                    .zip(suffix.chars())
+                    .take_while(|(x, y)| x == y)
+                    .count();
+            (start, start + utf16_len(m), score)
         })
         .collect()
 }
@@ -185,28 +177,33 @@ pub fn resolve(anchor: &StoredAnchor, paragraphs: &[Paragraph]) -> Anchor {
     if anchor.quote.is_empty() {
         return Anchor::lost();
     }
+    let found = |p: &Paragraph| occurrences(&p.text, &anchor.quote, &anchor.prefix, &anchor.suffix);
     let home = paragraphs.iter().find(|p| p.id == anchor.paragraph_id);
     if let Some(p) = home {
         if utf16_slice(&p.text, anchor.start, anchor.end) == Some(anchor.quote.as_str()) {
             return Anchor::at(AnchorStatus::Ok, p, anchor.start, anchor.end);
         }
-        let best = candidates(p, anchor)
-            .into_iter()
-            .max_by_key(|c| (c.score, std::cmp::Reverse(c.start.abs_diff(anchor.start))));
-        if let Some(c) = best {
-            return Anchor::at(AnchorStatus::Moved, p, c.start, c.end);
+        let best = found(p).into_iter().max_by_key(|(start, _, score)| {
+            (*score, std::cmp::Reverse(start.abs_diff(anchor.start)))
+        });
+        if let Some((start, end, _)) = best {
+            return Anchor::at(AnchorStatus::Moved, p, start, end);
         }
     }
-    let mut all: Vec<Candidate> = paragraphs
+    let mut all: Vec<(&Paragraph, usize, usize, usize)> = paragraphs
         .iter()
         .filter(|p| p.id != anchor.paragraph_id)
-        .flat_map(|p| candidates(p, anchor))
+        .flat_map(|p| {
+            found(p)
+                .into_iter()
+                .map(move |(start, end, score)| (p, start, end, score))
+        })
         .collect();
-    all.sort_by_key(|c| std::cmp::Reverse(c.score));
+    all.sort_by_key(|(_, _, _, score)| std::cmp::Reverse(*score));
     match all.as_slice() {
-        [only] => Anchor::at(AnchorStatus::Moved, only.paragraph, only.start, only.end),
-        [best, next, ..] if best.score > next.score => {
-            Anchor::at(AnchorStatus::Moved, best.paragraph, best.start, best.end)
+        [(p, start, end, _)] => Anchor::at(AnchorStatus::Moved, p, *start, *end),
+        [(p, start, end, best), (_, _, _, next), ..] if best > next => {
+            Anchor::at(AnchorStatus::Moved, p, *start, *end)
         }
         _ => Anchor::lost(),
     }

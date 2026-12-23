@@ -625,31 +625,8 @@ pub async fn set_core_links(
             "只能連結同一個單元的 CoRe 學習重點。",
         ));
     }
-    let mut tx = state.db.begin().await?;
-    sqlx::query("SELECT id FROM lessons WHERE id = $1 FOR UPDATE")
-        .bind(id)
-        .execute(&mut *tx)
+    lesson_store::replace_lesson_links(&state.db, id, "lesson_core_links", "core_focus_id", &ids)
         .await?;
-    sqlx::query(
-        "UPDATE lesson_core_links SET removed_at = now()
-          WHERE lesson_id = $1 AND removed_at IS NULL AND NOT (core_focus_id = ANY($2))",
-    )
-    .bind(id)
-    .bind(&ids)
-    .execute(&mut *tx)
-    .await?;
-    sqlx::query(
-        "INSERT INTO lesson_core_links (lesson_id, core_focus_id)
-         SELECT $1, f FROM unnest($2::bigint[]) WITH ORDINALITY AS t(f, ord)
-          WHERE NOT EXISTS (SELECT 1 FROM lesson_core_links
-                             WHERE lesson_id = $1 AND core_focus_id = t.f AND removed_at IS NULL)
-          ORDER BY ord",
-    )
-    .bind(id)
-    .bind(&ids)
-    .execute(&mut *tx)
-    .await?;
-    tx.commit().await?;
     Ok(Json(json!({ "focus_ids": ids })))
 }
 
@@ -700,30 +677,7 @@ pub async fn set_siop(
     if valid != ids.len() as i64 {
         return Err(AppError::bad_request("只能選用已核准的 SIOP 提示。"));
     }
-    let mut tx = state.db.begin().await?;
-    sqlx::query("SELECT id FROM lessons WHERE id = $1 FOR UPDATE")
-        .bind(id)
-        .execute(&mut *tx)
+    lesson_store::replace_lesson_links(&state.db, id, "lesson_siop_focus", "siop_feature_id", &ids)
         .await?;
-    sqlx::query(
-        "UPDATE lesson_siop_focus SET removed_at = now()
-          WHERE lesson_id = $1 AND removed_at IS NULL AND NOT (siop_feature_id = ANY($2))",
-    )
-    .bind(id)
-    .bind(&ids)
-    .execute(&mut *tx)
-    .await?;
-    sqlx::query(
-        "INSERT INTO lesson_siop_focus (lesson_id, siop_feature_id)
-         SELECT $1, f FROM unnest($2::bigint[]) WITH ORDINALITY AS t(f, ord)
-          WHERE NOT EXISTS (SELECT 1 FROM lesson_siop_focus
-                             WHERE lesson_id = $1 AND siop_feature_id = t.f AND removed_at IS NULL)
-          ORDER BY ord",
-    )
-    .bind(id)
-    .bind(&ids)
-    .execute(&mut *tx)
-    .await?;
-    tx.commit().await?;
     Ok(Json(json!({ "siop_feature_ids": ids })))
 }

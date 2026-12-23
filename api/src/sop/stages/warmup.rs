@@ -214,13 +214,7 @@ pub async fn run_warmup(
         ("tasks_summary", existing_tasks_text(content, paragraphs)),
         (
             "vocab_candidates",
-            lines_or(
-                candidates
-                    .iter()
-                    .map(worksheet::ai::candidate_line)
-                    .collect(),
-                "（沒有候選字彙；key_vocabulary 請給空陣列）",
-            ),
+            worksheet::ai::candidates_text(&candidates),
         ),
         (
             "redo_note",
@@ -245,9 +239,7 @@ pub async fn run_warmup(
         "task": "worksheet_warmup",
         "title": input.material.title,
         "vocab_count": count,
-        "candidates": candidates.iter()
-            .map(|c| json!({ "word": c.word, "paragraph_no": c.paragraph_no, "sentence": c.sentence, "pos": c.pos }))
-            .collect::<Vec<_>>(),
+        "candidates": worksheet::ai::candidates_json(&candidates),
         "sop": true,
         // A redo of an activity is worded differently from the one it replaces.
         "redo": if redo.is_some() && !vocabulary_redo { json!(job_id) } else { Value::Null },

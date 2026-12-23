@@ -25,7 +25,7 @@ use crate::validation::max_chars_400;
 use crate::worksheet::store;
 use crate::AppState;
 
-const MSG_NOT_FOUND: &str = "找不到這則資源，它可能已經取消分享。";
+pub(super) const MSG_NOT_FOUND: &str = "找不到這則資源，它可能已經取消分享。";
 const MSG_NOTHING: &str = "分享資源時，請至少寫說明文字、附上連結或圖片其中一項。";
 const MAX_QUERY_CHARS: usize = 100;
 /// A card shows this many characters of the body.
@@ -493,30 +493,9 @@ async fn cards_with(
         .collect())
 }
 
-/// 探索: the 資源 of every teacher, the caller's own included (marked `is_mine`).
-pub async fn explore(state: &AppState, viewer: i64, q: &Query) -> AppResult<Page> {
-    require_resources(&state.db).await?;
-    let (rows, words, limit, offset) = list(&state.db, viewer, q, Mode::Wall).await?;
-    let total = rows.first().map_or(0, |r| r.total);
-    let items = cards(&state.db, viewer, rows, &words).await?;
-    Ok(Page {
-        items,
-        total,
-        limit,
-        offset,
-        unavailable: None,
-    })
-}
-
-/// The 資源 a card lists ([`super::cards`]): its teacher's, on the wall under its name.
-pub(super) async fn of_card(
-    db: &PgPool,
-    viewer: i64,
-    q: &Query,
-    teacher_id: i64,
-    name: ShareName,
-) -> AppResult<Page> {
-    let (rows, words, limit, offset) = list(db, viewer, q, Mode::Card(teacher_id, name)).await?;
+/// One page of a list of public cards.
+async fn page(db: &PgPool, viewer: i64, q: &Query, mode: Mode) -> AppResult<Page> {
+    let (rows, words, limit, offset) = list(db, viewer, q, mode).await?;
     let total = rows.first().map_or(0, |r| r.total);
     let items = cards(db, viewer, rows, &words).await?;
     Ok(Page {
@@ -528,12 +507,27 @@ pub(super) async fn of_card(
     })
 }
 
+/// 探索: the 資源 of every teacher, the caller's own included (marked `is_mine`).
+pub async fn explore(state: &AppState, viewer: i64, q: &Query) -> AppResult<Page> {
+    require_resources(&state.db).await?;
+    page(&state.db, viewer, q, Mode::Wall).await
+}
+
+/// The 資源 a card lists ([`super::cards`]): its teacher's, on the wall under its name.
+pub(super) async fn of_card(
+    db: &PgPool,
+    viewer: i64,
+    q: &Query,
+    teacher_id: i64,
+    name: ShareName,
+) -> AppResult<Page> {
+    page(db, viewer, q, Mode::Card(teacher_id, name)).await
+}
+
 /// 我的收藏: the saved 資源 that are on the wall, newest save first.
 pub async fn saved(state: &AppState, viewer: i64, q: &Query) -> AppResult<Page> {
     require_resources(&state.db).await?;
-    let (rows, words, limit, offset) = list(&state.db, viewer, q, Mode::Saved).await?;
-    let total = rows.first().map_or(0, |r| r.total);
-    let items = cards(&state.db, viewer, rows, &words).await?;
+    let found = page(&state.db, viewer, q, Mode::Saved).await?;
     let on_wall = post_on_wall("cp");
     let unavailable: i64 = sqlx::query_scalar(&format!(
         "SELECT COUNT(*) FROM community_saves ss
@@ -544,11 +538,8 @@ pub async fn saved(state: &AppState, viewer: i64, q: &Query) -> AppResult<Page> 
     .fetch_one(&state.db)
     .await?;
     Ok(Page {
-        items,
-        total,
-        limit,
-        offset,
         unavailable: Some(unavailable),
+        ..found
     })
 }
 
@@ -586,20 +577,12 @@ pub async fn mine(state: &AppState, viewer: i64, q: &Query) -> AppResult<MinePag
     })
 }
 
-/// A post the viewer may read: on the wall, or the viewer's own in any state.
+/// A post the viewer may read ([`readable_rows`]).
 async fn detail_of(db: &PgPool, viewer: i64, id: i64) -> AppResult<Detail> {
-    let on_wall = post_on_wall("cp");
-    let row: Row = sqlx::query_as(&format!(
-        "SELECT {}, NULL::timestamptz AS saved_at FROM community_posts cp
-           JOIN teachers t ON t.id = cp.teacher_id
-          WHERE cp.id = $1 AND cp.kind = 'resource'
-            AND (cp.teacher_id = {viewer} OR ({on_wall}))",
-        columns(viewer)
-    ))
-    .bind(id)
-    .fetch_optional(db)
-    .await?
-    .ok_or_else(|| AppError::not_found(MSG_NOT_FOUND))?;
+    let row = readable_rows(db, viewer, &[id])
+        .await?
+        .pop()
+        .ok_or_else(|| AppError::not_found(MSG_NOT_FOUND))?;
     let body = row.body.clone();
     let shared = row.shared_at.is_some();
     let hidden = row.hidden;
@@ -972,11 +955,10 @@ pub async fn post_for_upload(state: &AppState, teacher_id: i64, id: i64) -> AppR
     .ok_or_else(|| AppError::not_found(MSG_NOT_FOUND))
 }
 
-/// The cards of `ids` the viewer may read now: on the wall, or the viewer's own in any state.
-/// The others (withdrawn, hidden, gone) are simply missing from the answer.
-pub(super) async fn readable_cards(db: &PgPool, viewer: i64, ids: &[i64]) -> AppResult<Vec<Card>> {
+/// The posts of `ids` the viewer may read now: on the wall, or the viewer's own in any state.
+async fn readable_rows(db: &PgPool, viewer: i64, ids: &[i64]) -> AppResult<Vec<Row>> {
     let on_wall = post_on_wall("cp");
-    let rows: Vec<Row> = sqlx::query_as(&format!(
+    let rows = sqlx::query_as(&format!(
         "SELECT {}, NULL::timestamptz AS saved_at FROM community_posts cp
            JOIN teachers t ON t.id = cp.teacher_id
           WHERE cp.id = ANY($1) AND cp.kind = 'resource'
@@ -986,6 +968,13 @@ pub(super) async fn readable_cards(db: &PgPool, viewer: i64, ids: &[i64]) -> App
     .bind(ids)
     .fetch_all(db)
     .await?;
+    Ok(rows)
+}
+
+/// The cards of `ids` the viewer may read now ([`readable_rows`]). The others (withdrawn,
+/// hidden, gone) are simply missing from the answer.
+pub(super) async fn readable_cards(db: &PgPool, viewer: i64, ids: &[i64]) -> AppResult<Vec<Card>> {
+    let rows = readable_rows(db, viewer, ids).await?;
     cards(db, viewer, rows, &search::Query::default()).await
 }
 

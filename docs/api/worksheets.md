@@ -1621,7 +1621,7 @@ interface WsSheetImage {
 
 1. 不是自己的學習單 → 404（`store::owned`）。
 2. 請 Manna 畫：圖片關閉 → 503「這個環境沒有開啟 AI 產圖；請上傳自己的圖。」（`MSG_DISABLED`）。兩個都是：沒有檔案儲存 → 503（`state.storage()?`）。
-3. Manna 正在產生這份學習單（`ws_ai::is_running`）→ 409「Manna 正在產生這份學習單，好了之後再加圖。」；有配合新課文調整在跑 → 409（`crate::worksheet::ai::adapt::ensure_not_adapting`）。
+3. Manna 正在產生這份學習單（`ws_ai::ensure_not_running`）→ 409「Manna 正在產生這份學習單，好了之後再加圖。」；有配合新課文調整在跑 → 409（`crate::worksheet::ai::adapt::ensure_not_adapting`）。
 4. 最新的內容裡沒有這個區塊 → 404「找不到這個區塊。」
 5. 這個區塊已經有 2 個位置 → 409「這一區已經有 2 個圖片位置了；可以在原本的圖上按「重畫」或「換成我的圖」。」
 6. 只有請 Manna 畫：這份學習單自動產生的圖已達 `state.images.config().max_per_worksheet` → 409「這份學習單自動產生的圖已經到上限（{max} 張）；可以上傳自己的圖。」（算的方式同 `enqueue`：`source = 'generated'` 且不是重畫的列，依 `slot_id` 去重）。

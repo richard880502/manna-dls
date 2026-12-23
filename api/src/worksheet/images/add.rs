@@ -114,11 +114,7 @@ pub async fn add_picture(
         return Err(AppError::Unavailable(MSG_DISABLED.into()));
     }
     let storage = state.storage()?;
-    if ws_ai::is_running(state, ws.id).await? {
-        return Err(AppError::Conflict(
-            "Manna 正在產生這份學習單，好了之後再加圖。".to_string(),
-        ));
-    }
+    ws_ai::ensure_not_running(state, ws.id, "加圖").await?;
     crate::worksheet::ai::adapt::ensure_not_adapting(&state.db, ws.id).await?;
 
     let mut tx = state.db.begin().await?;

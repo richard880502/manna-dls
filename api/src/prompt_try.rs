@@ -230,10 +230,6 @@ fn prepare(key: &str, sample: &Sample) -> Result<Prepared, String> {
         }
         "worksheet_warmup" => {
             candidates = sample_candidates(&paragraphs);
-            let lines: Vec<String> = candidates
-                .iter()
-                .map(|c| format!("{}｜未對應到詞彙表｜P{}", c.word, c.paragraph_no))
-                .collect();
             let notes = sample.unit_core.trim();
             let (core, mut required) = if notes.is_empty() {
                 (String::new(), Vec::new())
@@ -275,11 +271,7 @@ fn prepare(key: &str, sample: &Sample) -> Result<Prepared, String> {
                     ),
                     (
                         "vocab_candidates",
-                        if lines.is_empty() {
-                            "（沒有候選字彙；key_vocabulary 請給空陣列）".to_string()
-                        } else {
-                            lines.join("\n")
-                        },
+                        crate::worksheet::ai::candidates_text(&candidates),
                     ),
                 ]),
                 required,
@@ -287,9 +279,7 @@ fn prepare(key: &str, sample: &Sample) -> Result<Prepared, String> {
                 schema: crate::worksheet::schemas::warmup_schema(),
                 fake_context: json!({
                     "task": "worksheet_warmup", "title": FAKE_TITLE, "vocab_count": 5,
-                    "candidates": candidates.iter()
-                        .map(|c| json!({ "word": c.word, "paragraph_no": c.paragraph_no, "sentence": c.sentence, "pos": c.pos }))
-                        .collect::<Vec<_>>(),
+                    "candidates": crate::worksheet::ai::candidates_json(&candidates),
                 }),
                 max_tokens: 2000,
                 ..Prepared::default()

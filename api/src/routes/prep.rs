@@ -66,7 +66,6 @@ const MSG_NEEDS_REQUEST: &str = "請寫下你想問或想改的內容。";
 const MSG_MATERIAL_DELETED: &str = "這個備課對話的教材已經刪除了，請開一個新的備課對話。";
 const MSG_TIERED_MOVED: &str =
     "差異化學習單改成在做好的學習單上按「差異化學習單」：先做一份一般版。";
-const MSG_SHEET_RUNNING_FOR_ACTIVITY: &str = "Manna 正在產生這份學習單，好了之後再做課堂活動。";
 const MSG_SAMPLE_KIND: &str = "範本只適用於完整學習單";
 const MSG_SAMPLE_DELETED: &str = "原本的學習單檔案已經刪除，無法重試；請重新上傳。";
 
@@ -259,10 +258,10 @@ async fn spawn_turn_now(
     blind::mark_turn(&state.db, turn.id, comparison).await?;
     // The pictures belong to the turn before it runs (the run reads them).
     if let Err(e) = prep_images::attach_to_turn(&state.db, image_ids, turn.id).await {
-        let message = match &e {
-            AppError::Conflict(m) | AppError::BadRequest(m) => m.clone(),
-            _ => "附上的圖片沒有存好，這次沒有送出。".to_string(),
-        };
+        let message = e
+            .user_message()
+            .unwrap_or("附上的圖片沒有存好，這次沒有送出。")
+            .to_string();
         store::finish(&state.db, turn.id, Err(message)).await?;
         return Err(e);
     }
@@ -924,11 +923,7 @@ pub async fn create_turn(
         // conversation needs none (one opened for a worksheet has none).
         TurnKind::Activity if req.worksheet_id.is_some() => {
             let wid = session_worksheet(db, teacher.id(), id, req.worksheet_id).await?;
-            if ws_ai::is_running(&state, wid).await? {
-                return Err(AppError::Conflict(
-                    MSG_SHEET_RUNNING_FOR_ACTIVITY.to_string(),
-                ));
-            }
+            ws_ai::ensure_not_running(&state, wid, "做課堂活動").await?;
             worksheet_id = Some(wid);
         }
         TurnKind::Worksheet

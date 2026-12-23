@@ -998,6 +998,15 @@ fn session_options_keep_the_pictures_asked_for() {
 }
 
 #[test]
+fn own_request_drops_labels_and_refuses_too_long_text() {
+    assert_eq!(own_request(Some(" 8 題 ")).unwrap(), "8 題");
+    assert_eq!(own_request(Some(" 閱讀理解題 ")).unwrap(), "");
+    assert_eq!(own_request(None).unwrap(), "");
+    assert!(own_request(Some(&"字".repeat(MAX_REQUEST_CHARS))).is_ok());
+    assert!(own_request(Some(&"字".repeat(MAX_REQUEST_CHARS + 1))).is_err());
+}
+
+#[test]
 fn labels_and_kit_errors() {
     assert!(is_bare_label(" 閱讀理解題 "));
     // 差異化學習單 and its old name, 分層練習 (a page loaded before the rename).

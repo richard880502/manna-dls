@@ -326,22 +326,14 @@ impl Run {
     }
 
     pub(super) fn objectives_summary(&self) -> String {
-        if self.objectives.is_empty() {
-            return "（教師沒有提供目標；objective_refs 請給空陣列）".to_string();
-        }
-        self.objectives
-            .iter()
-            .map(|(code, o)| {
-                let mut both: Vec<&str> = [o.text.trim(), o.student_facing_en.trim()]
-                    .into_iter()
-                    .filter(|s| !s.is_empty())
-                    .collect();
-                both.dedup();
-                let both = both.join("｜");
-                format!("{code}（{}）：{both}", o.kind.label())
-            })
-            .collect::<Vec<_>>()
-            .join("\n")
+        crate::objectives::coded_lines(self.objectives.iter().map(|(code, o)| {
+            (
+                code.as_str(),
+                o.kind,
+                o.text.as_str(),
+                o.student_facing_en.as_str(),
+            )
+        }))
     }
 
     pub(super) fn common_vars(&self) -> HashMap<&'static str, String> {

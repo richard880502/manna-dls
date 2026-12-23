@@ -51,43 +51,17 @@ pub struct SaveRating {
     pub comment: Option<String>,
 }
 
-/// Whether a turn's result can be rated: a compared, `done` result turn.
+/// Whether a turn's result can be rated: a compared, `done` result turn. The result kinds are
+/// every kind that makes a worksheet, plus the activity.
 pub fn rateable(kind: TurnKind, status: &str, compared: bool) -> bool {
-    compared
-        && status == STATUS_DONE
-        && matches!(
-            kind,
-            TurnKind::Worksheet
-                | TurnKind::Assessment
-                | TurnKind::Comprehension
-                | TurnKind::Tiered
-                | TurnKind::Vocabulary
-                | TurnKind::Pattern
-                | TurnKind::Activity
-                | TurnKind::Kit
-        )
+    compared && status == STATUS_DONE && (kind.is_worksheet() || kind == TurnKind::Activity)
 }
 
 #[derive(sqlx::FromRow)]
 struct RatingRow {
     turn_id: i64,
-    score: Option<i16>,
-    reasons: Vec<String>,
-    comment: Option<String>,
-    skipped: bool,
-    worksheet_version_no: Option<i32>,
-}
-
-impl From<RatingRow> for Rating {
-    fn from(r: RatingRow) -> Self {
-        Self {
-            score: r.score,
-            reasons: r.reasons,
-            comment: r.comment,
-            skipped: r.skipped,
-            worksheet_version_no: r.worksheet_version_no,
-        }
-    }
+    #[sqlx(flatten)]
+    rating: Rating,
 }
 
 #[derive(sqlx::FromRow)]
@@ -113,27 +87,53 @@ pub async fn for_turns(db: &PgPool, turn_ids: &[i64]) -> AppResult<HashMap<i64, 
     .bind(turn_ids)
     .fetch_all(db)
     .await?;
-    Ok(rows.into_iter().map(|r| (r.turn_id, r.into())).collect())
+    Ok(rows.into_iter().map(|r| (r.turn_id, r.rating)).collect())
 }
 
 async fn read(db: &PgPool, turn_id: i64) -> AppResult<Rating> {
-    let row: RatingRow = sqlx::query_as(&format!(
+    Ok(sqlx::query_as(&format!(
         "SELECT {RATING_COLS} FROM prep_turn_ratings WHERE turn_id = $1"
     ))
     .bind(turn_id)
     .fetch_one(db)
-    .await?;
-    Ok(row.into())
+    .await?)
 }
 
-/// The turn's kind and worksheet id, after the owner check; 404 when the session or the turn is
+/// Reads the rating back after a write and logs `prep_turn_rated`. `skipped` says which request
+/// this was, not what `Rating::skipped` reads: skipping a turn that has a score logs `true`.
+async fn rated(
+    db: &PgPool,
+    teacher_id: i64,
+    session_id: i64,
+    turn_id: i64,
+    skipped: bool,
+) -> AppResult<Rating> {
+    let rating = read(db, turn_id).await?;
+    log_usage(
+        db,
+        teacher_id,
+        "prep_turn_rated",
+        json!({
+            "session_id": session_id,
+            "turn_id": turn_id,
+            "score": rating.score,
+            "reasons": rating.reasons,
+            "commented": rating.comment.is_some(),
+            "skipped": skipped,
+        }),
+    )
+    .await?;
+    Ok(rating)
+}
+
+/// The turn's worksheet id, after the owner check; 404 when the session or the turn is
 /// not the teacher's, 409 when the turn is not rateable.
 async fn rateable_turn(
     db: &PgPool,
     teacher_id: i64,
     session_id: i64,
     turn_id: i64,
-) -> AppResult<(TurnKind, Option<i64>)> {
+) -> AppResult<Option<i64>> {
     store::owned(db, session_id, teacher_id).await?;
     let turn: TurnLite = sqlx::query_as(
         "SELECT kind, status, worksheet_id, blind_model_id FROM prep_turns
@@ -147,7 +147,7 @@ async fn rateable_turn(
     if !rateable(turn.kind, &turn.status, turn.blind_model_id.is_some()) {
         return Err(AppError::Conflict(MSG_NOT_RATEABLE.to_string()));
     }
-    Ok((turn.kind, turn.worksheet_id))
+    Ok(turn.worksheet_id)
 }
 
 /// `POST …/rating/shown`: records that the question was first shown (once per turn).
@@ -177,7 +177,7 @@ pub async fn save(
     turn_id: i64,
     body: SaveRating,
 ) -> AppResult<Rating> {
-    let (_, worksheet_id) = rateable_turn(&state.db, teacher_id, session_id, turn_id).await?;
+    let worksheet_id = rateable_turn(&state.db, teacher_id, session_id, turn_id).await?;
     if !(1..=5).contains(&body.score) {
         return Err(AppError::bad_request(MSG_SCORE));
     }
@@ -234,22 +234,7 @@ pub async fn save(
     .bind(version_no)
     .execute(&state.db)
     .await?;
-    let rating = read(&state.db, turn_id).await?;
-    log_usage(
-        &state.db,
-        teacher_id,
-        "prep_turn_rated",
-        json!({
-            "session_id": session_id,
-            "turn_id": turn_id,
-            "score": rating.score,
-            "reasons": rating.reasons,
-            "commented": rating.comment.is_some(),
-            "skipped": false,
-        }),
-    )
-    .await?;
-    Ok(rating)
+    rated(&state.db, teacher_id, session_id, turn_id, false).await
 }
 
 /// `POST …/rating/skip`: the teacher skips this turn (keeps any score already saved).
@@ -271,22 +256,7 @@ pub async fn skip(
     .bind(teacher_id)
     .execute(&state.db)
     .await?;
-    let rating = read(&state.db, turn_id).await?;
-    log_usage(
-        &state.db,
-        teacher_id,
-        "prep_turn_rated",
-        json!({
-            "session_id": session_id,
-            "turn_id": turn_id,
-            "score": rating.score,
-            "reasons": rating.reasons,
-            "commented": rating.comment.is_some(),
-            "skipped": true,
-        }),
-    )
-    .await?;
-    Ok(rating)
+    rated(&state.db, teacher_id, session_id, turn_id, true).await
 }
 
 #[cfg(test)]

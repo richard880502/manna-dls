@@ -1,13 +1,44 @@
-//! What the pipelines of the fixed-step sheets (單字學習單, 句型學習單) do the same way: saving
-//! the assembled sheet and putting one block made again back in its place.
+//! What the pipelines of the fixed-step sheets (單字學習單, 句型學習單) do the same way: the one
+//! objective, the prompt variables every call has, saving the assembled sheet, putting one block
+//! made again back in its place, and keeping the old one when nothing came of it.
+
+use std::collections::HashMap;
 
 use serde_json::{json, Value};
 
-use super::Run;
+use super::{Failed, Run};
+use crate::ai::pipeline::AiContextItem;
 use crate::audit::log_usage;
 use crate::error::{AppError, AppResult};
+use crate::lesson_text::ObjectiveType;
+use crate::teaching_context::track_label;
 use crate::worksheet::store::{self, VersionSource};
-use crate::worksheet::{Block, Chosen, Content, Level, Objective};
+use crate::worksheet::{Block, Chosen, Content, Level, Objective, Origin};
+
+/// The id of the one objective of the sheet.
+pub(super) const OBJECTIVE_ID: &str = "o1";
+
+/// The one objective of the sheet, written by code: `line` for the teacher and the students.
+pub(super) fn objective(line: String) -> Objective {
+    Objective {
+        id: OBJECTIVE_ID.to_string(),
+        kind: ObjectiveType::Language,
+        text: line.clone(),
+        student_facing_en: line,
+        origin: Origin::Ai,
+        sop_id: None,
+    }
+}
+
+/// The prompt variables every call of these sheets has.
+pub(super) fn base_vars(run: &Run) -> HashMap<&'static str, String> {
+    HashMap::from([
+        ("school_track", track_label(&run.input.track).to_string()),
+        ("class_profile", run.class_profile_var()),
+        ("teacher_notes_for_ai", run.notes_for_ai(true)),
+        ("passage_numbered", run.input.worksheet.material.marked()),
+    ])
+}
 
 /// A sheet put together in code.
 pub(super) struct Assembled {
@@ -47,12 +78,7 @@ pub(super) async fn save(run: &Run, sheet: Assembled, log: Value) -> AppResult<(
     })?;
     let saved = store::save(db, ws.id, &content, None, &VersionSource::Generate).await?;
     store::set_generated(db, ws.id).await?;
-    if let Err(e) = super::notify_ready(db, ws, run.run_no).await {
-        tracing::warn!(
-            worksheet_id = ws.id,
-            "worksheet_ready notification failed: {e}"
-        );
-    }
+    super::notify_ready(run, "worksheet_ready").await;
     let mut entry = json!({
         "worksheet_id": ws.id, "run_no": run.run_no, "version_no": saved.version_no,
         "blocks": count, "levels": [Level::Standard], "output": output,
@@ -136,5 +162,31 @@ pub(super) async fn put_back(
         }),
     )
     .await?;
+    Ok(())
+}
+
+/// A block made again that came to nothing: the old one stays, and the teacher is told why.
+/// Without a `failure` the call (`interaction_id`) delivered nothing usable.
+pub(super) async fn keep_old(
+    run: &Run,
+    job_id: i64,
+    key: &str,
+    failure: Option<Failed>,
+    interaction_id: Option<i64>,
+    context: &[AiContextItem],
+) -> AppResult<()> {
+    let Failed {
+        outcome,
+        interaction_id,
+        reason,
+    } = failure.unwrap_or_else(|| Failed {
+        outcome: "blocked",
+        interaction_id,
+        reason: "沒有可以用的內容".to_string(),
+    });
+    let message = format!("這一區沒有重新產生成功（{reason}），原本的內容沒有改。");
+    run.progress.fail(key, &message).await;
+    run.record_outcome(job_id, outcome, Some(&message), interaction_id, context)
+        .await?;
     Ok(())
 }
