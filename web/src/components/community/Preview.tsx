@@ -136,6 +136,7 @@ export function PreviewOverlay({
               ownerKey={card.owner_key ?? null}
               levels={card.levels}
               blocks={preview.blocks}
+              onDone={onClose}
             />
           )}
           {pick && preview && preview.blocks.length === 0 && (

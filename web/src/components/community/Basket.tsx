@@ -5,7 +5,7 @@ import type { CommunityComposeRequest } from "../../api/types";
 import { Dialog, useDialogGuard } from "../Dialog";
 import { ErrorText, LoadError, Loading } from "../common";
 import { MaterialPicker, titleOf, useMaterialLibrary } from "../material/MaterialLibrary";
-import { useBasket, type BasketBlock } from "./useBasket";
+import { basketSummary, useBasket, type BasketBlock } from "./useBasket";
 import { OwnerName } from "./OwnerName";
 
 export const DEFAULT_COMPOSE_TITLE = "組合學習單";
@@ -81,14 +81,11 @@ export function BasketBar() {
   const compose = useCompose();
   const [open, setOpen] = useState(false);
   if (basket.blocks.length === 0) return null;
-  const sources = basket.worksheetIds.length;
 
   return (
     <>
       <div className="com-basket" role="region" aria-label="組合籃">
-        <p className="com-basket-text">
-          已挑 {basket.blocks.length} 個大題，來自 {sources} 份學習單
-        </p>
+        <p className="com-basket-text">{basketSummary(basket.blocks.length, basket.worksheetIds.length)}</p>
         <div className="button-row">
           <button type="button" className="secondary-button" onClick={() => setOpen(true)}>
             查看

@@ -895,7 +895,7 @@
   gap: var(--space-xs);
   margin: 0;
   padding: var(--space-sm);
-  border: 1px solid var(--color-line);
+  border: var(--rule-hair) solid var(--color-rule);
   border-radius: var(--radius-card);
 }
 
@@ -912,6 +912,28 @@
   font-weight: 600;
 }
 
+/* Always as tall as 完成 or two lines (what the narrow side column needs), so the first tick
+   moves nothing below. */
+.com-pick-done {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-xs);
+  min-height: max(var(--control-h), 2lh);
+}
+
+/* Two lines break at the comma, not inside a word. */
+.com-pick-done p {
+  margin: 0;
+  font-weight: 600;
+  word-break: keep-all;
+  text-wrap: balance;
+}
+
+.com-pick-done button {
+  flex: none;
+}
+
 .com-basket {
   position: sticky;
   bottom: 0;
@@ -923,7 +945,7 @@
   gap: var(--space-sm);
   margin-top: var(--space-lg);
   padding: var(--space-sm) var(--space-md);
-  border: 1px solid var(--color-line);
+  border: var(--rule-hair) solid var(--color-rule);
   border-radius: var(--radius-card);
   background: var(--color-paper-2);
 }
@@ -980,7 +1002,7 @@
   gap: var(--space-xs);
   margin: 0;
   padding: var(--space-sm);
-  border: 1px solid var(--color-line);
+  border: var(--rule-hair) solid var(--color-rule);
   border-radius: var(--radius-card);
 }
 

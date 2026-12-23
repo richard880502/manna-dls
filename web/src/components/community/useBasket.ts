@@ -20,6 +20,9 @@ export interface BasketBlock {
 
 export const MAX_BASKET_BLOCKS = 20;
 
+/** How much is picked, said the same by the 組合籃 bar and under the picker. */
+export const basketSummary = (blocks: number, sources: number) => `已挑 ${blocks} 個大題，來自 ${sources} 份學習單`;
+
 const keyOf = (teacherId: number | null) => `manna.community.basket:${teacherId ?? "none"}`;
 
 /**

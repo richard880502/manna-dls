@@ -1,6 +1,6 @@
 import { useId, type Ref } from "react";
 import type { CommunityPreviewBlock, WsLevel } from "../../api/types";
-import { MAX_BASKET_BLOCKS, useBasket, type BasketBlock } from "./useBasket";
+import { MAX_BASKET_BLOCKS, basketSummary, useBasket, type BasketBlock } from "./useBasket";
 
 /** The worksheet the blocks are of, as the basket shows it. */
 export interface PickSource {
@@ -27,7 +27,12 @@ export function BlockPicker({
   levels,
   blocks,
   ref,
-}: PickSource & { ref?: Ref<HTMLFieldSetElement> }) {
+  onDone,
+}: PickSource & {
+  ref?: Ref<HTMLFieldSetElement>;
+  /** Offers 完成 once something is picked; left out where the caller has its own. */
+  onDone?: () => void;
+}) {
   const ids = useId();
   const basket = useBasket();
   if (blocks.length === 0) return null;
@@ -78,6 +83,17 @@ export function BlockPicker({
       <p id={`${ids}-hint`} className="field-hint">
         勾起來的大題會放進頁面下方的組合籃，可以再到別份學習單挑，最後合成一份自己的學習單（最多 {MAX_BASKET_BLOCKS} 個大題）。
       </p>
+      {/* A dialog covers the 組合籃 bar, so what was picked is said here too. */}
+      <div className="com-pick-done">
+        <p aria-live="polite">
+          {basket.blocks.length === 0 ? "還沒有挑大題。" : basketSummary(basket.blocks.length, basket.worksheetIds.length)}
+        </p>
+        {onDone && basket.blocks.length > 0 && (
+          <button type="button" className="secondary-button" onClick={onDone}>
+            完成
+          </button>
+        )}
+      </div>
     </fieldset>
   );
 }
