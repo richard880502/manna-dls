@@ -204,13 +204,13 @@ impl VocabSheet<'_> {
                 id,
                 2,
                 AnswerFormat::Blank,
-                "I want to practise this word more: ______".to_string(),
+                "I want to practice this word more: ______".to_string(),
             ));
         }
         let instructions = if step == WordStep::Rate {
-            "Check (✓) one box for each word. There is no right or wrong answer."
+            "Check one box for each word. There is no right or wrong answer."
         } else {
-            "Check (✓) one box for each word again. What changed?"
+            "Check one box for each word again. What changed?"
         };
         block(step, instructions, items)
     }

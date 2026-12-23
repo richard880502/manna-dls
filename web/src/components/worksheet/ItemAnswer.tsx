@@ -147,7 +147,19 @@ export function ChoicesArea({
  * (a first column, printed under an empty corner); a heading left empty or still 「Column 1」 does not
  * print, and says so here.
  */
-function TableArea({ item, no, disabled, onChange }: { item: WsItem; no: number; disabled: boolean; onChange: ItemChange }) {
+function TableArea({
+  item,
+  no,
+  disabled,
+  sorting,
+  onChange,
+}: {
+  item: WsItem;
+  no: number;
+  disabled: boolean;
+  sorting: boolean;
+  onChange: ItemChange;
+}) {
   const t = tableOf(item);
   const fromPrompt = !item.table && namedColumns(item.prompt) !== null;
   const set = (next: WsItemTable) => onChange((it) => ({ ...it, table: next }));
@@ -267,7 +279,7 @@ function TableArea({ item, no, disabled, onChange }: { item: WsItem; no: number;
           有欄名還是空白（沒有填的欄名不會印出）：請寫上這一欄要比較的事物，學生才知道要比什麼。
         </p>
       )}
-      {!labelled && cols === 2 && (
+      {!labelled && cols === 2 && !sorting && (
         <p className="ws-table-warning" role="note" lang="zh-Hant">
           還沒有列標籤：兩欄的表格通常要說明每一列比什麼（例如 Claim、Supporting detail），可以按「加列標籤」。
         </p>
@@ -286,15 +298,18 @@ export function WritingArea({
   no,
   lines,
   disabled,
+  sorting = false,
   onChange,
 }: {
   item: WsItem;
   no: number;
   lines: number;
   disabled: boolean;
+  /** The table sorts words into groups: no hint about row labels. */
+  sorting?: boolean;
   onChange: ItemChange;
 }) {
-  if (item.answer_format === "表格整理") return <TableArea item={item} no={no} disabled={disabled} onChange={onChange} />;
+  if (item.answer_format === "表格整理") return <TableArea item={item} no={no} disabled={disabled} sorting={sorting} onChange={onChange} />;
   if (item.answer_format === "圖像組織") {
     // A question with an organizer is drawn by OrganizerEditor instead; one without (made before
     // organizers) prints this box until the teacher turns it into a chart.

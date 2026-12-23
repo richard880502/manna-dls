@@ -14,14 +14,18 @@ fn text_height(l: &Layout<'_>, text: &str, weight: Weight, size: f32, width: f32
     l.wrap(text, weight, size, width).len() as f32 * Layout::line_height(size)
 }
 
-/// The room a question's answer space needs on the page of its stem: its first line, row or
-/// box to answer in.
-fn answer_start(it: &SheetItem) -> f32 {
+/// The height of an empty row of a table to fill in.
+const TABLE_ROW_H: f32 = 26.0;
+
+/// The room a question's answer space needs on the page of its stem: its first line, its whole
+/// table or chart (when that is never cut) or its box to answer in.
+fn answer_start(l: &Layout<'_>, it: &SheetItem) -> f32 {
     match answer_space(it) {
         AnswerSpace::Lines(0) => 0.0,
         AnswerSpace::Lines(_) => 22.0,
-        AnswerSpace::Table(_) => 60.0,
-        AnswerSpace::Organizer(_) => 90.0,
+        // One point spare: the table checks its own room again after the stem.
+        AnswerSpace::Table(t) => l.answer_table_height(ITEM_INDENT, &t, TABLE_ROW_H) + 1.0,
+        AnswerSpace::Organizer(o) => l.organizer_height(o, ITEM_INDENT).map_or(90.0, |h| h + 1.0),
         AnswerSpace::Box => 104.0,
     }
 }
@@ -212,11 +216,11 @@ fn pdf_item(l: &mut Layout<'_>, it: &SheetItem, teacher: bool) {
     // hint, frame and the start of its answer space (issue #289: stems were cut by the page
     // break). One taller than a page starts on a new page.
     l.y += 6.0;
-    l.ensure((head_height(l, it, teacher) + answer_start(it)).min(PAGE_ROOM));
+    l.ensure((head_height(l, it, teacher) + answer_start(l, it)).min(PAGE_ROOM));
     pdf_item_head(l, it, teacher);
     let bar_x = MARGIN + indent - 6.0;
     match answer_space(it) {
-        AnswerSpace::Table(t) => l.answer_table(indent, &t, 26.0),
+        AnswerSpace::Table(t) => l.answer_table(indent, &t, TABLE_ROW_H),
         AnswerSpace::Organizer(o) => {
             let from = l.here();
             l.organizer(o, indent);
@@ -394,6 +398,54 @@ fn pdf_words(l: &mut Layout<'_>, words: &[SheetWord], teacher: bool, body: Style
     l.vocab_columns(&vocab_groups(words), teacher);
 }
 
+/// A block's heading, its Bloom line and its instructions.
+fn pdf_block_head(l: &mut Layout<'_>, b: &SheetBlock, heading_style: Style) {
+    let body = Style::body();
+    l.paragraph(&heading(b), heading_style);
+    if let Some(summary) = &b.bloom_summary {
+        l.paragraph(
+            summary,
+            Style {
+                color: GOLD,
+                size: 9.5,
+                after: 3.0,
+                ..body
+            },
+        );
+    }
+    if !b.instructions.is_empty() {
+        l.paragraph(
+            &b.instructions,
+            Style {
+                weight: Weight::Italic,
+                after: 3.0,
+                ..body
+            },
+        );
+    }
+}
+
+/// The room a block's heading needs so it does not stand alone at the foot of a page: the
+/// heading and instructions, with the first question when it comes right after them.
+fn block_start(l: &Layout<'_>, b: &SheetBlock, heading_style: Style, teacher: bool) -> f32 {
+    let mut scratch = Layout::new(l.fonts, l.bank);
+    pdf_block_head(&mut scratch, b, heading_style);
+    let head = scratch.y - MARGIN;
+    let between = !b.images.is_empty()
+        || !b.steps_lead.is_empty()
+        || !b.steps.is_empty()
+        || !b.vocabulary.is_empty()
+        || !b.original_text.is_empty()
+        || !b.supports.is_empty()
+        || block_answer_lines(b).is_some();
+    match b.items.first() {
+        Some(it) if scratch.pages.len() == 1 && !between => {
+            head + 6.0 + head_height(l, it, teacher) + answer_start(l, it) + 1.0
+        }
+        _ => head,
+    }
+}
+
 pub(crate) fn layout_sheet(l: &mut Layout<'_>, sheet: &Sheet) {
     let teacher = sheet.audience == Audience::Teacher;
     let body = Style::body();
@@ -478,29 +530,8 @@ pub(crate) fn layout_sheet(l: &mut Layout<'_>, sheet: &Sheet) {
     }
     for b in &sheet.blocks {
         // Keep a heading with what follows it.
-        l.ensure(80.0);
-        l.paragraph(&heading(b), heading_style);
-        if let Some(summary) = &b.bloom_summary {
-            l.paragraph(
-                summary,
-                Style {
-                    color: GOLD,
-                    size: 9.5,
-                    after: 3.0,
-                    ..body
-                },
-            );
-        }
-        if !b.instructions.is_empty() {
-            l.paragraph(
-                &b.instructions,
-                Style {
-                    weight: Weight::Italic,
-                    after: 3.0,
-                    ..body
-                },
-            );
-        }
+        l.ensure(block_start(l, b, heading_style, teacher).clamp(80.0, PAGE_ROOM));
+        pdf_block_head(l, b, heading_style);
         for img in &b.images {
             l.picture(img, teacher);
         }
@@ -800,7 +831,7 @@ mod tests {
             teacher > student,
             "the Bloom tag counts: {teacher} vs {student}"
         );
-        let room = teacher + answer_start(&it);
+        let room = teacher + answer_start(&probe, &it);
         // `spare`: what the page has left beyond the room the question keeps.
         for (spare, moves) in [(-1.0, true), (1.0, false)] {
             let mut l = Layout::new(&fonts, &bank);
@@ -822,6 +853,75 @@ mod tests {
                 "the tag stays with its question"
             );
             assert_eq!(page_of("umbrella does"), page_of("1."), "so does the hint");
+        }
+    }
+    /// Wherever the page ends, a table or a concept map is on the page of its question and of
+    /// the heading above it.
+    #[test]
+    fn a_table_or_a_concept_map_stays_with_its_question_and_heading() {
+        use crate::worksheet::{ItemTable, Organizer, OrganizerKind};
+        let fonts = Fonts::new(None).unwrap();
+        let bank = ImageBank::new();
+        let short = |id: usize| Item {
+            id: format!("i{id}"),
+            levels: vec![Level::Standard],
+            prompt: "Say your name.".into(),
+            answer_format: Some("填空題".into()),
+            ..Item::default()
+        };
+        let table = Item {
+            answer_format: Some("表格整理".into()),
+            table: Some(ItemTable {
+                columns: vec!["I can use it".into(), "It is new to me".into()],
+                rows: 5,
+                label_heading: String::new(),
+                row_labels: Vec::new(),
+            }),
+            ..short(100)
+        };
+        let map = Item {
+            answer_format: Some("圖像組織".into()),
+            organizer: Some(Organizer::new(OrganizerKind::MindMap)),
+            ..short(100)
+        };
+        for drawn in [table, map] {
+            let mut moved = false;
+            for before in 0..45 {
+                let block = |id: &str, title: &str, items: Vec<Item>| Block {
+                    id: id.into(),
+                    title: title.into(),
+                    instructions: "Work alone.".into(),
+                    items,
+                    ..Block::default()
+                };
+                let last = Item {
+                    prompt: "How well do you know each word?".into(),
+                    ..drawn.clone()
+                };
+                let content = Content {
+                    blocks: vec![
+                        block("b1", "First", (0..before).map(short).collect()),
+                        block("b2", "Second", vec![last]),
+                    ],
+                    levels: vec![Level::Standard],
+                    ..Content::default()
+                };
+                let sheet = project("T", &content, Level::Standard, Audience::Student);
+                let mut l = Layout::new(&fonts, &bank);
+                layout_sheet(&mut l, &sheet);
+                let page_of = |test: &dyn Fn(&Op) -> bool| {
+                    let has = |ops: &Vec<Op>| ops.iter().any(test);
+                    l.pages.iter().position(has).unwrap()
+                };
+                let text = |op: &Op, needle: &str| matches!(op, Op::Text { text, .. } if text.contains(needle));
+                let stem = page_of(&|op| text(op, "How well"));
+                let box_at = page_of(&|op| matches!(op, Op::Rect { .. }));
+                assert_eq!(stem, box_at, "{before} questions before");
+                let heading = page_of(&|op| text(op, "Second"));
+                assert_eq!(heading, stem, "{before} questions before");
+                moved |= stem > 0;
+            }
+            assert!(moved, "it reached the second page");
         }
     }
 }

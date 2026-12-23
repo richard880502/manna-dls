@@ -39,6 +39,7 @@
     { "format": "選擇題", "answer": "B. London", "options": ["Paris", "London", "Rome", "Tokyo"], "expected": "(B) London" },
     { "format": "選擇題", "answer": "(D) Tokyo", "options": ["Paris", "London", "Rome", "Tokyo"], "expected": "(D) Tokyo" },
     { "format": "選擇題", "answer": "Rome", "options": ["A. Paris", "B. London", "C. Rome", "D. Tokyo"], "expected": "(C) Rome" },
+    { "format": "選擇題", "answer": "to give it back", "options": ["to keep it.", "to give it back.", "to break it."], "expected": "(B) to give it back." },
     { "format": "選擇題", "answer": "Berlin", "options": ["Paris", "London", "Rome", "Tokyo"], "expected": "Berlin" },
     { "format": "選擇題", "answer": "B", "options": ["Paris", "London", "Rome", "Tokyo"], "expected": "B" },
     { "format": "是非題", "answer": "True", "options": ["Paris", "London", "Rome", "Tokyo"], "expected": "True" },

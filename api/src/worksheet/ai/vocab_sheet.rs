@@ -454,7 +454,6 @@ async fn save(run: &Run, blocks: Vec<Block>, notices: Vec<String>) -> AppResult<
         ))
     })?;
     let saved = store::save(db, ws.id, &content, None, &VersionSource::Generate).await?;
-    retitle(run).await?;
     store::set_generated(db, ws.id).await?;
     if let Err(e) = super::notify_ready(db, ws, run.run_no).await {
         tracing::warn!(
@@ -472,26 +471,6 @@ async fn save(run: &Run, blocks: Vec<Block>, notices: Vec<String>) -> AppResult<
             "words": settings.words.len(), "word_extras": settings.word_extras,
         }),
     )
-    .await?;
-    Ok(())
-}
-
-/// A worksheet made as a reading worksheet and switched to 單字學習單 takes the matching
-/// title and file name, unless the teacher has renamed it.
-async fn retitle(run: &Run) -> AppResult<()> {
-    let ws = &run.input.worksheet;
-    sqlx::query(
-        "UPDATE worksheets
-            SET title = CASE WHEN title = $2 THEN $3 ELSE title END,
-                filename = CASE WHEN filename = $4 THEN $5 ELSE filename END
-          WHERE id = $1",
-    )
-    .bind(ws.id)
-    .bind(crate::worksheet::auto_title(&ws.material))
-    .bind(crate::worksheet::vocabulary_title(&ws.material))
-    .bind(crate::worksheet::auto_filename(&ws.material, None))
-    .bind(crate::worksheet::vocabulary_filename(&ws.material))
-    .execute(run.db())
     .await?;
     Ok(())
 }
