@@ -11,7 +11,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 
 use super::ocr::{
-    client::{Ask, OcrError, PageImage, NO_PICTURES},
+    client::{Ask, PageImage, NO_PICTURES},
     job, pages_to_read,
     render::{self, WorkDir},
 };
@@ -21,6 +21,10 @@ use crate::{error::AppResult, material_embeddings, AppState};
 const EVERY: Duration = Duration::from_secs(600);
 /// A run stops after this many pages failing one after the other: the provider is down.
 const MAX_CONSECUTIVE_FAILURES: usize = 3;
+/// A material with a page that keeps failing is saved without that page at this try.
+const TRIES_FOR_EVERY_PAGE: i32 = 3;
+/// A material of which no page could be read is left alone after this many tries (about a day).
+const MAX_TRIES: i32 = 144;
 /// Width of the page image.
 const WIDTH_PX: u32 = 1000;
 
@@ -52,37 +56,39 @@ pub async fn describe_new(state: &AppState) -> AppResult<()> {
     if !render::have_pdftoppm().await {
         return Ok(());
     }
-    let ids: Vec<i64> = sqlx::query_scalar::<_, i64>(&format!(
-        "SELECT m.id FROM materials AS m WHERE {} ORDER BY m.id DESC",
-        waiting()
-    ))
-    .fetch_all(&state.db)
-    .await?;
-
     let mut failures = 0;
-    for id in ids {
+    let mut tried: Vec<i64> = Vec::new();
+    // One at a time, so that a material uploaded during a long run is next. Those that failed
+    // before come last: they cannot keep the others from their turn.
+    while failures < MAX_CONSECUTIVE_FAILURES {
+        let next: Option<i64> = sqlx::query_scalar(&format!(
+            "SELECT m.id FROM materials m WHERE {} AND m.id <> ALL($1)
+              ORDER BY m.pictures_tries, m.id DESC LIMIT 1",
+            waiting()
+        ))
+        .bind(&tried)
+        .fetch_optional(&state.db)
+        .await?;
+        let Some(id) = next else { break };
+        tried.push(id);
         describe(state, id, &mut failures).await?;
-        if failures == MAX_CONSECUTIVE_FAILURES {
-            break;
-        }
     }
     Ok(())
 }
 
-/// Describes one material. Nothing is saved when the provider failed (tried again at the next
-/// run); a page that cannot be rendered or that the provider refuses counts as one without
-/// pictures.
+/// Describes one material. When a page failed (not rendered, or no answer from the provider)
+/// nothing is saved and a later run tries again, up to [`TRIES_FOR_EVERY_PAGE`].
 async fn describe(state: &AppState, id: i64, failures: &mut usize) -> AppResult<()> {
-    // Read again: it may have been deleted since the run started.
-    let row: Option<(i64, Option<String>, String, Option<i32>)> = sqlx::query_as(&format!(
-        "SELECT m.teacher_id, m.filename, m.storage_key, m.page_count
-         FROM materials AS m WHERE m.id = $1 AND {}",
+    type Row = (i64, Option<String>, String, Option<i32>, i32);
+    let row: Option<Row> = sqlx::query_as(&format!(
+        "UPDATE materials m SET pictures_tries = m.pictures_tries + 1 WHERE m.id = $1 AND {}
+         RETURNING m.teacher_id, m.filename, m.storage_key, m.page_count, m.pictures_tries",
         waiting()
     ))
     .bind(id)
     .fetch_optional(&state.db)
     .await?;
-    let Some((teacher_id, filename, storage_key, page_count)) = row else {
+    let Some((teacher_id, filename, storage_key, page_count, tries)) = row else {
         return Ok(());
     };
 
@@ -113,7 +119,7 @@ async fn describe(state: &AppState, id: i64, failures: &mut usize) -> AppResult<
     let mut pictures = Vec::new();
     let (mut read, mut failed) = (false, false);
     for page in 1..=pages as i32 {
-        let Ok(bytes) = render::render_pdf_page_within(
+        let bytes = match render::render_pdf_page_within(
             &file,
             dir.path(),
             page,
@@ -121,9 +127,25 @@ async fn describe(state: &AppState, id: i64, failures: &mut usize) -> AppResult<
             render::MAX_IMAGE_SIDE,
         )
         .await
-        else {
-            continue;
+        {
+            Ok(bytes) => bytes,
+            Err(e) => {
+                tracing::warn!(material_id = id, page, error = %e, "rendering a page for its pictures failed");
+                failed = true;
+                continue;
+            }
         };
+        // Deleted, turned into a sample or its account closed since the last page: send no more.
+        let still_waiting: bool = sqlx::query_scalar(&format!(
+            "SELECT EXISTS (SELECT 1 FROM materials m WHERE m.id = $1 AND {})",
+            waiting()
+        ))
+        .bind(id)
+        .fetch_one(&state.db)
+        .await?;
+        if !still_waiting {
+            return Ok(());
+        }
 
         match job::ask_page(
             state,
@@ -150,22 +172,17 @@ async fn describe(state: &AppState, id: i64, failures: &mut usize) -> AppResult<
                     });
                 }
             }
-            Err(OcrError::Http {
-                status: 400 | 413 | 415 | 422,
-            }) => {
-                read = true;
-            }
             Err(_) => {
-                *failures += 1;
                 failed = true;
+                *failures += 1;
                 if *failures == MAX_CONSECUTIVE_FAILURES {
-                    return Ok(());
+                    break;
                 }
             }
         }
     }
 
-    if failed && !read {
+    if !read || (failed && tries < TRIES_FOR_EVERY_PAGE) {
         return Ok(());
     }
     sqlx::query("UPDATE materials SET pictures = $2 WHERE id = $1")
@@ -179,7 +196,8 @@ async fn describe(state: &AppState, id: i64, failures: &mut usize) -> AppResult<
 /// The materials whose pages were not looked at yet (`m` is `materials`).
 fn waiting() -> String {
     format!(
-        "m.ext = 'pdf' AND m.storage_key IS NOT NULL AND m.pictures IS NULL AND {}",
+        "m.ext = 'pdf' AND m.storage_key IS NOT NULL AND m.pictures IS NULL
+         AND m.pictures_tries <= {MAX_TRIES} AND {}",
         material_embeddings::eligible()
     )
 }

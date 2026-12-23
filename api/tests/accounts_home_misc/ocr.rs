@@ -1051,7 +1051,7 @@ async fn a_pdf_is_found_by_what_its_pictures_show() {
     let turtle = id_of(&upload(&app, &t, "FAKE_PICTURE.pdf", &two_pages).await);
     let down = id_of(&upload(&app, &t, "FAKE_OCR_DOWN.pdf", &one_page).await);
     // The second run changes nothing: a page is asked about once.
-    for _ in 0..2 {
+    for tries in 1..=2 {
         pictures::describe_new(&app.state).await.unwrap();
         for (id, expected) in [
             (
@@ -1069,6 +1069,13 @@ async fn a_pdf_is_found_by_what_its_pictures_show() {
                     .unwrap();
             assert_eq!(stored.unwrap_or_default(), expected);
         }
+        let down_tries: i32 =
+            sqlx::query_scalar("SELECT pictures_tries FROM materials WHERE id = $1")
+                .bind(down)
+                .fetch_one(&app.db)
+                .await
+                .unwrap();
+        assert_eq!(down_tries, tries);
     }
     let asked: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM ai_interactions
