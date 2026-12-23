@@ -235,16 +235,28 @@ impl Pipeline {
         ids: HashMap<JobStep, i64>,
         how: Start,
     ) {
+        // On the heap: a caller that waits for the run (a prep turn, a lesson kit) would otherwise
+        // carry the largest pipeline inside its own future and run out of stack in a debug build.
         match self {
-            Self::Classic => classic::begin_generation(state, input, run_no, ids, how).await,
+            Self::Classic => {
+                Box::pin(classic::begin_generation(state, input, run_no, ids, how)).await
+            }
             Self::Levels | Self::LevelsAndVersions => {
-                levels::begin_generation(state, input, run_no, ids, how).await
+                Box::pin(levels::begin_generation(state, input, run_no, ids, how)).await
             }
             Self::Template(tpl) => {
-                template::begin_generation(state, input, *tpl, run_no, ids, how).await
+                Box::pin(template::begin_generation(
+                    state, input, *tpl, run_no, ids, how,
+                ))
+                .await
             }
-            Self::Versions => differentiate::begin(state, input, run_no, ids, how).await,
-            Self::Words => vocab_sheet::begin_generation(state, input, run_no, ids, how).await,
+            Self::Versions => Box::pin(differentiate::begin(state, input, run_no, ids, how)).await,
+            Self::Words => {
+                Box::pin(vocab_sheet::begin_generation(
+                    state, input, run_no, ids, how,
+                ))
+                .await
+            }
         }
     }
 }
@@ -292,14 +304,27 @@ impl BlockPipeline {
         how: Start,
     ) {
         match self {
-            Self::Classic => classic::begin_block(state, input, block, run_no, ids, how).await,
+            Self::Classic => {
+                Box::pin(classic::begin_block(state, input, block, run_no, ids, how)).await
+            }
             Self::Level(level) => {
-                levels::begin_block(state, input, block, level, run_no, ids, how).await
+                Box::pin(levels::begin_block(
+                    state, input, block, level, run_no, ids, how,
+                ))
+                .await
             }
             Self::Template(tpl, section) => {
-                template::begin_block(state, input, block, *tpl, section, run_no, ids, how).await
+                Box::pin(template::begin_block(
+                    state, input, block, *tpl, section, run_no, ids, how,
+                ))
+                .await
             }
-            Self::Words => vocab_sheet::begin_block(state, input, block, run_no, ids, how).await,
+            Self::Words => {
+                Box::pin(vocab_sheet::begin_block(
+                    state, input, block, run_no, ids, how,
+                ))
+                .await
+            }
         }
     }
 }
