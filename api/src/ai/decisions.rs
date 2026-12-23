@@ -128,6 +128,33 @@ pub async fn record<'e, E: sqlx::PgExecutor<'e>>(executor: E, d: NewDecision) ->
     Ok(())
 }
 
+/// Records a decision that carries only a note; nothing without an interaction.
+pub async fn record_note(
+    db: impl sqlx::PgExecutor<'_>,
+    interaction_id: Option<i64>,
+    teacher_id: i64,
+    decision: Decision,
+    note: &str,
+) -> sqlx::Result<()> {
+    let Some(interaction_id) = interaction_id else {
+        return Ok(());
+    };
+    record(
+        db,
+        NewDecision {
+            interaction_id,
+            teacher_id,
+            item_index: 0,
+            decision,
+            revised_content: None,
+            reason: None,
+            reason_note: Some(note.into()),
+            thumbs: None,
+        },
+    )
+    .await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

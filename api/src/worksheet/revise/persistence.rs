@@ -6,7 +6,7 @@ use super::{
     MSG_ANOTHER_RUNNING, MSG_CHANGED_MEANWHILE, MSG_EARLIER_CHANGED, STATUS_FAILED,
     STATUS_PROPOSED, STATUS_REJECTED, STATUS_RUNNING,
 };
-use crate::ai::decisions::{self, NewDecision};
+use crate::ai::decisions;
 use crate::error::{AppError, AppResult};
 use crate::queue::handlers::REF_WORKSHEET_PROPOSAL;
 use chrono::{DateTime, Utc};
@@ -211,33 +211,6 @@ pub async fn get(db: &PgPool, worksheet_id: i64, id: i64) -> AppResult<Proposal>
     Ok(proposal)
 }
 
-pub(crate) async fn decision(
-    db: impl sqlx::PgExecutor<'_>,
-    interaction_id: Option<i64>,
-    teacher_id: i64,
-    decision: decisions::Decision,
-    note: &str,
-) -> sqlx::Result<()> {
-    let Some(interaction_id) = interaction_id else {
-        return Ok(());
-    };
-    decisions::record(
-        db,
-        NewDecision {
-            interaction_id,
-            teacher_id,
-            item_index: 0,
-            decision,
-            revised_content: None,
-            reason: None,
-            reason_note: Some(note.into()),
-            thumbs: None,
-        },
-    )
-    .await?;
-    Ok(())
-}
-
 /// When the teacher asks again (「再改一次」): the block's open proposal is set aside (a proposed
 /// one counts as discarded), a failed or stale one is closed.
 pub async fn set_aside_previous(
@@ -268,7 +241,7 @@ pub async fn set_aside_previous(
     .execute(db)
     .await?;
     if set_aside.rows_affected() > 0 && status == STATUS_PROPOSED {
-        decision(
+        decisions::record_note(
             db,
             interaction_id,
             teacher_id,
@@ -614,7 +587,7 @@ pub async fn accept(
         .execute(&mut *tx)
         .await?;
         if !auto {
-            decision(
+            decisions::record_note(
                 &mut *tx,
                 other_interaction,
                 teacher_id,
@@ -653,7 +626,7 @@ pub async fn accept(
     .execute(&mut *tx)
     .await?;
     if !auto {
-        decision(
+        decisions::record_note(
             &mut *tx,
             interaction_id,
             teacher_id,
@@ -792,7 +765,7 @@ pub async fn reject(
     .execute(db)
     .await?;
     if p.status == STATUS_PROPOSED && by_teacher {
-        decision(
+        decisions::record_note(
             db,
             p.interaction_id,
             teacher_id,
