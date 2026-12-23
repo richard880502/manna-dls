@@ -446,14 +446,12 @@ async fn save_generated(
     );
     let saved = store::save(db, ws.id, &content, None, &store::VersionSource::Generate).await?;
     store::set_generated(db, ws.id).await?;
-    // Left while it was being made: the bell says it is done (issue #547).
-    if !super::watch::watched(ws.id) {
-        if let Err(e) = notify_ready(db, ws, run.run_no).await {
-            tracing::warn!(
-                worksheet_id = ws.id,
-                "worksheet_ready notification failed: {e}"
-            );
-        }
+    // Said wherever the teacher is (issue #631); opening the worksheet marks it read.
+    if let Err(e) = notify_ready(db, ws, run.run_no).await {
+        tracing::warn!(
+            worksheet_id = ws.id,
+            "worksheet_ready notification failed: {e}"
+        );
     }
     if pictures {
         // The blocks passed their checks and are saved: their pictures are made in the background.

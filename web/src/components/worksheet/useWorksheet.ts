@@ -10,6 +10,7 @@ import type {
   WorksheetSettings,
   WorksheetState,
 } from "../../api/types";
+import { useWorksheetWait } from "../../lib/notifications";
 import { useAutosave } from "../../lib/useAutosave";
 import { withSavedWordLevels } from "../../lib/worksheet";
 import { anyOpen } from "./SlotPicture";
@@ -326,6 +327,7 @@ export function useWorksheet(id: number): WorksheetController {
   // text, the run's progress may still be open (its pictures): follow it until it ends.
   const running = state?.running ?? false;
   const progressOpen = state?.progress?.status === "running";
+  useWorksheetWait(running);
   usePoll(running || progressOpen, async (signal) => {
     const jobs = await api.worksheetJobs(id);
     if (signal.aborted) return;

@@ -1,10 +1,14 @@
-import { useSyncExternalStore } from "react";
+import { useEffect, useRef, useSyncExternalStore } from "react";
 import { api } from "../api/client";
 import type { NotificationItem, NotificationList } from "../api/types";
 import { stickerOf } from "./stickers";
+import { announceNew, clearNotices } from "./worksheetNotices";
 
 /** How often the bell asks again while the page stays open. */
 export const NOTIFICATION_POLL_MS = 2 * 60 * 1000;
+/** How often it asks while a worksheet is being made, and for how long at most. */
+export const WAITING_POLL_MS = 10 * 1000;
+const WAITING_MAX_MS = 10 * 60 * 1000;
 /** A window focus closer than this to the last refresh does not ask again. */
 const FOCUS_REFRESH_MIN_MS = 15 * 1000;
 
@@ -65,7 +69,8 @@ export function notificationLine(item: NotificationItem): NotificationLine {
     case "worksheet_ready":
       return {
         text: `〈${p.title || "你的學習單"}〉做好了`,
-        to: p.prep_session_id ? `/prep/${p.prep_session_id}` : p.worksheet_id ? `/worksheets/${p.worksheet_id}` : null,
+        // The worksheet's address opens its conversation with this worksheet shown.
+        to: p.worksheet_id ? `/worksheets/${p.worksheet_id}` : p.prep_session_id ? `/prep/${p.prep_session_id}` : null,
       };
     default:
       // A newer server may send a kind this client does not know yet.
@@ -80,7 +85,10 @@ const listeners = new Set<() => void>();
 let stop: (() => void) | null = null;
 /** Bumped whenever the copy may be stale, so a late answer is dropped instead of published. */
 let generation = 0;
-let timer: ReturnType<typeof setInterval> | null = null;
+let timer: ReturnType<typeof setTimeout> | null = null;
+let waitingUntil = 0;
+/** Whether a list has been looked at for pop-ups; one that came while the tab was hidden has not. */
+let announced = false;
 let lastRefreshAt = 0;
 
 function publish(next: NotificationList | null) {
@@ -96,20 +104,64 @@ async function refresh() {
     // A mark-read (or the last listener leaving) happened while the request was out.
     if (gen !== generation || listeners.size === 0) return;
     publish(next);
+    announceNew(next.items, !announced);
+    if (document.visibilityState !== "hidden") announced = true;
   } catch {
     // The next poll or focus tries again; the old list stays.
   }
 }
 
+// A chain of timeouts: how long to wait is decided each time.
 function startPolling() {
   if (timer !== null) return;
-  timer = setInterval(() => void refresh(), NOTIFICATION_POLL_MS);
+  const delay = Date.now() < waitingUntil ? WAITING_POLL_MS : NOTIFICATION_POLL_MS;
+  timer = setTimeout(() => {
+    timer = null;
+    void refresh();
+    startPolling();
+  }, delay);
 }
 
 function stopPolling() {
   if (timer === null) return;
-  clearInterval(timer);
+  clearTimeout(timer);
   timer = null;
+}
+
+/** Starts the wait again with the delay that holds now; a hidden tab has no timer to restart. */
+function restartPolling() {
+  if (timer === null) return;
+  stopPolling();
+  startPolling();
+}
+
+/** A worksheet is being made: ask often, so the notice is not two minutes late. */
+export function expectWorksheet() {
+  waitingUntil = Date.now() + WAITING_MAX_MS;
+  restartPolling();
+}
+
+/** It is done: ask now, then as seldom as before. */
+export function worksheetDone() {
+  waitingUntil = 0;
+  if (listeners.size === 0 || document.visibilityState === "hidden") return;
+  // An answer still on its way may be from before it was done.
+  generation += 1;
+  void refresh();
+  restartPolling();
+}
+
+/**
+ * Tells the bell while this page waits for a worksheet. A page left meanwhile says nothing more,
+ * so the quick asking goes on for the pages after it.
+ */
+export function useWorksheetWait(running: boolean) {
+  const was = useRef(false);
+  useEffect(() => {
+    if (running) expectWorksheet();
+    else if (was.current) worksheetDone();
+    was.current = running;
+  }, [running]);
 }
 
 function start() {
@@ -149,6 +201,8 @@ function subscribe(listener: () => void) {
       // Whatever is still in flight belongs to a teacher who is no longer listening.
       generation += 1;
       current = null;
+      announced = false;
+      clearNotices();
     }
   };
 }

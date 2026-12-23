@@ -158,7 +158,7 @@ export function RunProgressPanel({ progress, error, onClose, onCancelled, classN
           {progress.status === "running" && (progress.estimate_secs !== undefined || leaveNote) && (
             <p className="run-progress-wait">
               {progress.estimate_secs !== undefined && `${estimateText(progress.estimate_secs)}。`}
-              {leaveNote && PROGRESS_WORDS.leaveBell}
+              {leaveNote && PROGRESS_WORDS.leaveNote}
             </p>
           )}
         </section>
