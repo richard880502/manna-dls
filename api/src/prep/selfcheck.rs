@@ -1076,10 +1076,7 @@ async fn enqueue(state: &AppState, check_id: i64) {
     match queued {
         Ok(_) => state.queue.wake(),
         Err(e) => {
-            let message = match e {
-                AppError::Conflict(m) | AppError::BadRequest(m) => m,
-                _ => MSG_INTERNAL.to_string(),
-            };
+            let message = e.user_message().unwrap_or(MSG_INTERNAL).to_string();
             if let Err(e) = finish(db, check_id, Err(message)).await {
                 tracing::error!(check_id, error = %e, "could not close the siop self-check");
             }

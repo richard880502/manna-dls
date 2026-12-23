@@ -258,10 +258,10 @@ async fn spawn_turn_now(
     blind::mark_turn(&state.db, turn.id, comparison).await?;
     // The pictures belong to the turn before it runs (the run reads them).
     if let Err(e) = prep_images::attach_to_turn(&state.db, image_ids, turn.id).await {
-        let message = match &e {
-            AppError::Conflict(m) | AppError::BadRequest(m) => m.clone(),
-            _ => "附上的圖片沒有存好，這次沒有送出。".to_string(),
-        };
+        let message = e
+            .user_message()
+            .unwrap_or("附上的圖片沒有存好，這次沒有送出。")
+            .to_string();
         store::finish(&state.db, turn.id, Err(message)).await?;
         return Err(e);
     }

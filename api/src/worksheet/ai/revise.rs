@@ -203,10 +203,7 @@ pub async fn start(
     )
     .await?;
     if let Err(e) = crate::request_images::attach_to_proposal(db, &image_ids, proposal.id).await {
-        let message = match &e {
-            AppError::Conflict(m) | AppError::BadRequest(m) => m.clone(),
-            _ => MSG_INTERNAL.to_string(),
-        };
+        let message = e.user_message().unwrap_or(MSG_INTERNAL).to_string();
         rv::finish(db, proposal.id, Err(message), None).await?;
         return Err(e);
     }
