@@ -220,6 +220,31 @@ pub async fn link(db: &PgPool, teacher_id: i64, id: i64, req: LinkLesson) -> App
     Ok(())
 }
 
+/// A new lesson in the teacher's unit, with no content yet; returns its id.
+async fn new_lesson(
+    tx: &mut Transaction<'_, Postgres>,
+    teacher_id: i64,
+    unit_id: i64,
+    title: &str,
+) -> AppResult<i64> {
+    // Hold the destination unit against deletion until the new lesson is complete.
+    sqlx::query("SELECT id FROM units WHERE id=$1 FOR SHARE")
+        .bind(unit_id)
+        .execute(&mut **tx)
+        .await?;
+    owned_unit(&mut **tx, unit_id, teacher_id).await?;
+    max_chars_400("課例名稱", title, MAX_TITLE_CHARS)?;
+    let lesson_id = sqlx::query_scalar(
+        "INSERT INTO lessons (unit_id, title, class_description, my_example)
+         VALUES ($1, $2, '', '') RETURNING id",
+    )
+    .bind(unit_id)
+    .bind(title)
+    .fetch_one(&mut **tx)
+    .await?;
+    Ok(lesson_id)
+}
+
 pub async fn save_as_lesson(
     db: &PgPool,
     teacher_id: i64,
@@ -228,26 +253,12 @@ pub async fn save_as_lesson(
 ) -> AppResult<()> {
     let mut tx = db.begin().await?;
     let ws = lock_worksheet(&mut tx, teacher_id, id).await?;
-    // Hold the destination unit against deletion until the new lesson is complete.
-    sqlx::query("SELECT id FROM units WHERE id=$1 FOR SHARE")
-        .bind(req.unit_id)
-        .execute(&mut *tx)
-        .await?;
-    owned_unit(&mut *tx, req.unit_id, teacher_id).await?;
     let title = if req.title.trim().is_empty() {
         ws.title.clone()
     } else {
         req.title.trim().to_string()
     };
-    max_chars_400("課例名稱", &title, MAX_TITLE_CHARS)?;
-    let lesson_id: i64 = sqlx::query_scalar(
-        "INSERT INTO lessons (unit_id, title, class_description, my_example)
-         VALUES ($1, $2, '', '') RETURNING id",
-    )
-    .bind(req.unit_id)
-    .bind(&title)
-    .fetch_one(&mut *tx)
-    .await?;
+    let lesson_id = new_lesson(&mut tx, teacher_id, req.unit_id, &title).await?;
     if !ws.material.is_empty() {
         sop_store::save_material_in_tx(
             &mut tx,
@@ -304,24 +315,12 @@ pub async fn add_to_unit(
             Err(e) => return Err(e),
         }
     }
-    sqlx::query("SELECT id FROM units WHERE id=$1 FOR SHARE")
-        .bind(unit_id)
-        .execute(&mut *tx)
-        .await?;
-    owned_unit(&mut *tx, unit_id, teacher_id).await?;
     let title = if ws.title.trim().is_empty() {
         "未命名的學習單".to_string()
     } else {
         ws.title.trim().to_string()
     };
-    max_chars_400("課例名稱", &title, MAX_TITLE_CHARS)?;
-    let lesson_id: i64 = sqlx::query_scalar(
-        "INSERT INTO lessons (unit_id, title, class_description, my_example) VALUES ($1, $2, '', '') RETURNING id",
-    )
-    .bind(unit_id)
-    .bind(&title)
-    .fetch_one(&mut *tx)
-    .await?;
+    let lesson_id = new_lesson(&mut tx, teacher_id, unit_id, &title).await?;
     store::set_lesson(&mut *tx, worksheet_id, Some(lesson_id), None).await?;
     log_usage(
         &mut *tx,
