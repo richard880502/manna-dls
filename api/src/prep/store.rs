@@ -1641,6 +1641,21 @@ fn counts(
     )
 }
 
+/// The generation of this worksheet is over, so the turns that waited for it are closed
+/// now, not when the conversation is next opened.
+pub async fn refresh_waiting_on(state: &AppState, worksheet_id: i64) -> AppResult<()> {
+    let session_ids: Vec<i64> = sqlx::query_scalar(
+        "SELECT DISTINCT session_id FROM prep_turns WHERE worksheet_id = $1 AND status = 'running'",
+    )
+    .bind(worksheet_id)
+    .fetch_all(&state.db)
+    .await?;
+    for session_id in session_ids {
+        refresh(state, session_id).await?;
+    }
+    Ok(())
+}
+
 /// A prep turn that was waiting for this worksheet's generation ends with it.
 pub async fn fail_turns_waiting_on(db: &PgPool, worksheet_id: i64, message: &str) {
     let turns: Vec<i64> = sqlx::query_scalar(

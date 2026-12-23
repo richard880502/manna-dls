@@ -866,8 +866,30 @@ async fn a_replayed_job_keeps_the_model_it_was_queued_with() {
     dispatcher.await.unwrap();
 }
 
+/// Waits for the session's turns to be closed while nobody opens the conversation.
+async fn closed_unopened(db: &PgPool, session: i64) {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+    loop {
+        let running: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM prep_turns WHERE session_id = $1 AND status = 'running'",
+        )
+        .bind(session)
+        .fetch_one(db)
+        .await
+        .unwrap();
+        if running == 0 {
+            return;
+        }
+        if tokio::time::Instant::now() >= deadline {
+            panic!("timed out after 30 seconds waiting for session {session}'s turns to close");
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
 /// A worksheet turn (one queue entry: its worksheet's run) and a kit (two entries that never
 /// wait for each other) both finish with a single running slot.
+/// Both are closed without anybody opening the conversation.
 #[tokio::test]
 async fn worksheet_turns_and_kits_finish_through_the_queue_without_deadlock() {
     let app = test_app!(|c: &mut Config| {
@@ -887,6 +909,7 @@ async fn worksheet_turns_and_kits_finish_through_the_queue_without_deadlock() {
         .await;
     assert_eq!(s, StatusCode::CREATED, "{v}");
     let id = v["id"].as_i64().unwrap();
+    closed_unopened(&app.db, id).await;
     let done = app.wait_session(&t, id).await;
     assert_eq!(done["turns"][0]["status"], "done", "{done}");
     let turn: i64 = sqlx::query_scalar("SELECT id FROM prep_turns WHERE session_id = $1")
@@ -914,6 +937,7 @@ async fn worksheet_turns_and_kits_finish_through_the_queue_without_deadlock() {
         )
         .await;
     assert_eq!(s, StatusCode::ACCEPTED, "{v}");
+    closed_unopened(&app.db, id).await;
     let done = app.wait_session(&t, id).await;
     let kit = done["turns"].as_array().unwrap().last().unwrap().clone();
     assert_eq!(kit["kind"], "kit");

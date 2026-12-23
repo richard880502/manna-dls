@@ -143,7 +143,18 @@ async fn worksheet_run(state: AppState, job: Job) -> AppResult<()> {
         &text_param(&job, "track"),
         job.attempts > 1,
     )
-    .await
+    .await?;
+
+    // The worksheet is made, so an error here must not fail the job.
+    if let Err(e) = crate::prep::store::refresh_waiting_on(&state, worksheet_id).await {
+        tracing::warn!(
+            worksheet_id,
+            error = %e,
+            "could not close the turn of a finished worksheet"
+        );
+    }
+
+    Ok(())
 }
 
 async fn block_regenerate(state: AppState, job: Job) -> AppResult<()> {
