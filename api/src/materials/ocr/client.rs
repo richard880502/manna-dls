@@ -59,6 +59,8 @@ pub const DEFAULT_PICTURE_MODEL: &str = "gemma-4-31B-it";
 pub const NO_PICTURES: &str = "NONE";
 /// Measured on 97 real exam pages: 83 without pictures all answered NONE; no invented numbers.
 pub const PICTURES_PROMPT: &str = "這是老師教材的一頁。找出頁面上的照片、插圖和圖表，每張寫一行：先用繁體中文寫一到兩句，說明圖裡有什麼；圖表要寫種類、主題和圖上印出來的數字，沒有印的數字不要猜。接著用一句英文寫同樣的重點。文字段落、標題、表格、答案欄、線條、標誌和裝飾不算圖。整頁都沒有圖就只寫 NONE。不要寫其他內容。";
+/// For one picture by itself: of a Word file, or an image file.
+pub const PICTURE_PROMPT: &str = "這是老師教材裡的一張圖。先用繁體中文寫一到兩句，說明圖裡有什麼；圖表要寫種類、主題和圖上印出來的數字，沒有印的數字不要猜。接著用一句英文寫同樣的重點。圖裡如果有好幾張不同的照片、插圖或圖表，每張寫一行。如果只有文字、表格、公式、線條、標誌或裝飾，沒有照片、插圖或圖表，就只寫 NONE。不要寫其他內容。";
 const FAKE_MODEL: &str = "fake-ocr";
 
 #[derive(Clone, PartialEq, Eq)]
@@ -67,7 +69,7 @@ pub struct OcrConfig {
     pub base_url: Option<String>,
     pub api_key: Option<String>,
     pub model: String,
-    /// Describes pictures ([`Ask::Pictures`]); same gateway and key.
+    /// Describes pictures ([`Ask::Pictures`], [`Ask::Picture`]); same gateway and key.
     pub picture_model: String,
     /// Budget of one page request.
     pub timeout_secs: u64,
@@ -271,13 +273,15 @@ pub enum Ask {
     Text,
     /// What its photos, drawings and charts show ([`crate::materials::pictures`]).
     Pictures,
+    /// The same of one picture that is not a page.
+    Picture,
 }
 
 impl Ask {
     pub fn module(self) -> &'static str {
         match self {
             Ask::Text => crate::ai::interactions::MODULE_MATERIAL_OCR,
-            Ask::Pictures => crate::ai::interactions::MODULE_MATERIAL_PICTURES,
+            Ask::Pictures | Ask::Picture => crate::ai::interactions::MODULE_MATERIAL_PICTURES,
         }
     }
 
@@ -285,20 +289,21 @@ impl Ask {
         match self {
             Ask::Text => PROMPT,
             Ask::Pictures => PICTURES_PROMPT,
+            Ask::Picture => PICTURE_PROMPT,
         }
     }
 
     pub fn max_tokens(self) -> u32 {
         match self {
             Ask::Text => MAX_TOKENS,
-            Ask::Pictures => 700,
+            Ask::Pictures | Ask::Picture => 700,
         }
     }
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct OcrReply {
-    /// Layout-labelled HTML (`<div data-bbox=… data-label=…>`); for [`Ask::Pictures`] plain text.
+    /// Layout-labelled HTML (`<div data-bbox=… data-label=…>`); for pictures plain text.
     pub html: String,
     pub model_version: Option<String>,
 }
@@ -342,7 +347,7 @@ impl Ocr {
     pub fn model(&self, ask: Ask) -> &str {
         match ask {
             Ask::Text => &self.config.model,
-            Ask::Pictures => &self.config.picture_model,
+            Ask::Pictures | Ask::Picture => &self.config.picture_model,
         }
     }
 
@@ -473,10 +478,10 @@ pub const FAKE_WORKSHEET: &str = r#"<div data-bbox="40 10 960 40" data-label="Pa
 /// the file's markers), a Picture and a Page-Footer. Switches in the file name:
 /// `FAKE_OCR_FAIL` (page 2 fails, both attempts), `FAKE_OCR_DOWN` (every page fails),
 /// `FAKE_OCR_SLOW` (each page takes [`FAKE_SLOW_SECS`] seconds), `FAKE_OCR_WORKSHEET` (every
-/// page is [`FAKE_WORKSHEET`]).
+/// page is [`FAKE_WORKSHEET`]), `FAKE_OCR_BLANK` (no text on any page).
 ///
-/// For [`Ask::Pictures`], page 1 of a `FAKE_PICTURE` file describes a turtle; every other case
-/// answers [`NO_PICTURES`].
+/// Asked about pictures, number 1 of a `FAKE_PICTURE` file is a turtle; every other case answers
+/// [`NO_PICTURES`].
 pub async fn fake_reply(ask: Ask, hints: &FakeHints) -> Result<OcrReply, OcrError> {
     let name = &hints.filename;
     if name.contains("FAKE_OCR_SLOW") {
@@ -485,13 +490,19 @@ pub async fn fake_reply(ask: Ask, hints: &FakeHints) -> Result<OcrReply, OcrErro
     if name.contains("FAKE_OCR_DOWN") || (name.contains("FAKE_OCR_FAIL") && hints.page == 2) {
         return Err(OcrError::Http { status: 503 });
     }
-    if ask == Ask::Pictures {
+    if ask != Ask::Text {
         return Ok(OcrReply {
             html: if hints.page == 1 && name.contains("FAKE_PICTURE") {
                 "照片：一隻海龜。\nPhoto: a turtle.".into()
             } else {
                 NO_PICTURES.into()
             },
+            model_version: Some(FAKE_MODEL.to_string()),
+        });
+    }
+    if name.contains("FAKE_OCR_BLANK") {
+        return Ok(OcrReply {
+            html: String::new(),
             model_version: Some(FAKE_MODEL.to_string()),
         });
     }
