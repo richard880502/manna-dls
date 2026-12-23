@@ -78,11 +78,21 @@
 .search-palette-note:empty { display: none; }
 .search-palette-keys { margin: 0.5rem 0.25rem 0; font-size: 0.8125rem; color: var(--color-muted); }
 
-.about-me-head { display: flex; align-items: center; justify-content: space-between; }
-.about-me-toggle {
-  display: inline-flex;
+/* The sidebar rows' columns and edges, so 我的關鍵字 sits on their centre line. */
+.about-me-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 1.75rem;
+  column-gap: var(--space-2xs);
   align-items: center;
-  gap: 0.25rem;
+  padding-inline: calc(var(--space-sm) - var(--space-2xs));
+}
+.about-me-toggle {
+  display: grid;
+  grid-template-columns: 1.75rem minmax(0, 1fr);
+  column-gap: var(--space-2xs);
+  align-items: center;
+  width: 100%;
+  text-align: center;
   border: 0;
   background: transparent;
   font: inherit;
@@ -90,7 +100,7 @@
   font-weight: var(--weight-strong);
   color: var(--color-muted);
   cursor: pointer;
-  padding: 0.25rem var(--space-sm);
+  padding: 0.25rem 0;
 }
 .about-me { padding: 0 var(--space-2xs); }
 .about-me-tags, .about-me-input, .about-me-empty, .about-me-hint, .about-me-error, .about-me-more { margin-inline: var(--space-sm); }
@@ -99,8 +109,10 @@
 .about-me-add:focus-visible,
 .about-me-remove:focus-visible,
 .about-me-input:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-offset); }
+.about-me-chevron { justify-self: start; }
 .about-me-chevron.is-folded { transform: rotate(-90deg); }
 .about-me-add {
+  justify-self: end;
   border: 0;
   background: transparent;
   font: inherit;

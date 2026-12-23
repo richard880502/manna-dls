@@ -411,10 +411,11 @@ callback 拿到 `sub` 後依序判斷：
 
 ## 前端
 
-- **登入頁 `/login`**：先讀 `GET /api/auth/config`。`google: true` 時主按鈕是依 Google 品牌規範的「使用 Google 帳戶繼續」（白底、灰框、四色 G，`web/src/components/GoogleButton.tsx`），開放註冊時不顯示任何說明，關閉註冊時顯示「目前不開放註冊，只有已經有帳號的老師可以登入。」，之後只放「隱私說明」連結（issue #589）。`google: false` 時顯示「目前無法登入：這個站還沒有設定 Google 登入。請聯絡計畫團隊。」；讀不到這個端點時顯示「連不上伺服器，請稍後重新整理再試。」。`?error=` 依上表顯示中文說明（`web/src/lib/googleLogin.ts`）；`?next=` 照伺服器的規則檢查後帶給 Google 登入。
+- **登入頁 `/login`**：先讀 `GET /api/auth/config`。`google: true` 時主按鈕是依 Google 品牌規範的「使用 Google 帳戶繼續」（白底、灰框、四色 G，`web/src/components/GoogleButton.tsx`），開放註冊時不顯示任何說明，關閉註冊時顯示「目前不開放註冊，只有已經有帳號的老師可以登入。」，之後只放「隱私說明」連結（issue #589）。`google: false` 時顯示「目前無法登入：這個站還沒有設定 Google 登入。請聯絡計畫團隊。」；讀不到這個端點時顯示「連不上伺服器，請稍後重新整理再試。」。`?error=` 依上表顯示中文說明（`web/src/lib/googleLogin.ts`）；`?next=` 照伺服器的規則檢查後帶給 Google 登入。標題下「第一次來？先看看蔓娜是什麼。」的「蔓娜是什麼」打開「關於蔓娜」彈出視窗；這個瀏覽器沒看過時，視窗自己打開，但網址帶 `?error=` 或有登入過期等訊息時不自己打開。
 - **`/login/google`**：呼叫一次 `finish`（React 重跑 effect 也只呼叫一次，票只能用一次）。已有帳號：存 token 後進 `next`（`/dashboard` 是獨立頁面，整頁導過去）。新帳號：「完成註冊」畫面——學校類型（普高／技高／綜高，必選）、稱呼（選填）、隱私說明摘要與完整說明的連結；送出後進首頁。票過期或被拒時顯示伺服器的訊息和「回到登入頁」。
 - **隱私說明 `/privacy`**：不需登入，Google 的 OAuth 同意畫面也連到這頁。存了什麼（Email 加密、只有主持人看得到；Google 帳戶編號的雜湊；研究編號、學校類型、稱呼；備課內容，研究資料只用研究編號）、不存什麼（姓名、頭像、Google 密碼；只向 Google 要 Email 與帳戶編號）、聯絡與刪除方式（寫信給計畫聯絡窗口 `CONTACT_EMAIL`，`web/src/lib/contact.ts`；IRB 要求列出，issue #547）。
-- **關於蔓娜 `/about`**：不需登入（issue #547），第一次來的老師先知道這是什麼平台。內容是主持人提供的介紹文字與聯絡方式（同 `web/src/lib/contact.ts`）；頁尾在未登入時放「用 Google 帳號登入」（Google 登入沒設定時改成「前往登入頁」），已登入時放「回到 Manna」，另有隱私說明的連結。登入頁標題下有「蔓娜是什麼」連到這頁，隱私說明頁尾也連到這頁。
+- **關於蔓娜 `/about`**：不需登入（issue #547），第一次來的老師先知道這是什麼平台。內容是主持人提供的介紹文字與聯絡方式（同 `web/src/lib/contact.ts`）；頁尾在未登入時放「用 Google 帳號登入」（Google 登入沒設定時改成「前往登入頁」），已登入時放「回到 Manna」，另有隱私說明的連結。隱私說明頁尾連到這頁。
+- **「關於蔓娜」彈出視窗**（issue #631）：介紹文字與 `/about` 相同（`web/src/components/about/AboutText.tsx`），按「知道了」、「關閉」、Escape 或視窗外關掉。沒看過的瀏覽器在登入頁與首頁 `/`（已經登入的老師）自己打開一次，其他頁不會；關掉就在 `localStorage` 記 `manna.aboutSeen=1`（瀏覽器擋住儲存時只記到重新整理前）。之後可從登入頁的「蔓娜是什麼」或帳號選單的「關於蔓娜」再打開。
 - **後台「帳號」**：每列多一行 Google 狀態（「Google：Email」「已指定 x，等對方第一次用 Google 登入」「尚未綁定 Google」）和「已停用」標籤；動作有「指定 Google Email」（沒綁時）、「解除綁定」／「取消指定」、「停用帳號」（先確認）／「恢復帳號」。自己的那列只能指定 Email（`AccountAccess.tsx`）。
 - **後台「模型與研究設定」的平台設定**：多一個「開放註冊」開關（舊伺服器沒有 `registration_open` 時不顯示）。
 - **研究儀表板 `/dashboard`**：用同一顆 Google 按鈕（`next=/dashboard`），登入後回到儀表板；伺服器沒有 Google 登入時說明目前無法登入。進入條件照舊（主持人、12 小時內建立的 session）。
