@@ -16,7 +16,7 @@ import { LANGUAGE_AFTER_CONTENT, OBJECTIVE_TYPES, newId, objectiveTypeLabel } fr
 import { ErrorText } from "../common";
 import { GenerationChoice } from "./Choices";
 import { AskManna, MannaWell, RedoPending } from "./parts";
-import { stageOffers, redoFor, type SopController, type SopJobs } from "./useSop";
+import { stageOffers, followRedo, retryRedo, type SopController, type SopJobs } from "./useSop";
 
 /** The code a teacher knows the item by: the one printed in the curriculum. */
 const shownCode = (link: SopCurriculumLink) => link.official_code || link.item_code;
@@ -362,27 +362,13 @@ interface Slot {
 function resolveSlot(jobs: SopJobs, whole: SopJob<SopObjectivesSuggestion>, home: number): Slot | null {
   const first = whole.result?.output?.objectives[home];
   if (!first) return null;
-  let job = whole;
-  let index = home;
-  let pending: SopJob | null = null;
-  for (;;) {
-    const next = redoFor(jobs, "objectives", job.id, `${job.id}:${index}`) as SopJob<SopObjectivesSuggestion> | null;
-    if (!next) break;
-    if (next.status !== "done" || next.result?.status !== "shown") {
-      pending = next;
-      break;
-    }
-    job = next;
-    index = 0;
-  }
-  if (!pending && job.decided.includes(index)) return null;
+  const at = followRedo(jobs, "objectives", whole, home);
+  if (!at.pending && at.job.decided.includes(at.index)) return null;
   return {
     home,
     kind: first.type,
-    job,
-    index,
-    suggestion: pending ? null : (job.result?.output?.objectives[index] ?? null),
-    pending,
+    ...at,
+    suggestion: at.pending ? null : (at.job.result?.output?.objectives[at.index] ?? null),
   };
 }
 
@@ -640,15 +626,7 @@ export function StageObjectives({ sop, todayObjective, lessonId }: StageObjectiv
                     onCancelled={() => {
                       if (slot.pending) void sop.refreshJob(slot.pending.id);
                     }}
-                    onAgain={() => {
-                      const failed = slot.pending;
-                      if (failed?.parent_job_id != null) {
-                        void sop.startJob("objectives", {
-                          parent_job_id: failed.parent_job_id,
-                          item_index: Number((failed.slot ?? "").split(":")[1] ?? 0),
-                        });
-                      }
-                    }}
+                    onAgain={() => retryRedo(sop, "objectives", slot.pending)}
                   />
                 );
               }

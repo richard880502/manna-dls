@@ -10,7 +10,7 @@ import type {
 import { newId } from "../../lib/sop";
 import { GenerationChoice } from "./Choices";
 import { AskManna, MannaWell, NoMaterialNote, Quote, RedoPending } from "./parts";
-import { stageOffers, followRedo, redoFor, retryRedo, type SopController } from "./useSop";
+import { stageOffers, followRedo, retryRedo, paragraphOffer, type ParagraphOffer, type SopController } from "./useSop";
 
 type ParagraphSuggestion = SopAnalysisSuggestion["paragraphs"][number];
 
@@ -27,28 +27,6 @@ function withSuggestion(existing: SopParagraphAnalysis | undefined, s: Paragraph
     features: [...(existing?.features ?? []), ...s.features.map((f) => ({ id: newId("f"), ...f }))],
     origin: isBlank(existing) ? "ai_adopted" : "ai_edited",
   };
-}
-
-type ParagraphOffer =
-  | { kind: "pending"; job: SopJob }
-  | { kind: "entry"; job: SopJob<SopAnalysisSuggestion>; entry: ParagraphSuggestion };
-
-/**
- * The analysis a paragraph shows now: the newest of the whole run and of 這一段再分析一次, as long
- * as the teacher has not decided on it.
- */
-function paragraphOffer(sop: SopController, paragraph: SopParagraph): ParagraphOffer | null {
-  const whole = sop.jobs.analysis;
-  const redo = redoFor(sop.jobs, "analysis", null, `p:${paragraph.id}`) as SopJob<SopAnalysisSuggestion> | null;
-  const source = redo && (!whole || redo.id > whole.id) ? redo : whole;
-  if (!source) return null;
-  if (source.status === "running" || source.result?.status !== "shown") {
-    return source === redo ? { kind: "pending", job: source } : null;
-  }
-  const entry = source.result.output?.paragraphs.find((g) => g.paragraph_id === paragraph.id);
-  if (!entry) return null;
-  if (source.decided.includes(entry.paragraph_no)) return null;
-  return { kind: "entry", job: source, entry };
 }
 
 interface ParagraphEditorProps {
@@ -251,7 +229,7 @@ export function StageAnalysis({ sop, onGoToMaterial }: StageAnalysisProps) {
   }
 
   /** 這一段再分析一次: the paragraph's current suggestion is set aside and Manna analyses just that paragraph. */
-  function again(p: SopParagraph, offer: ParagraphOffer | null) {
+  function again(p: SopParagraph, offer: ParagraphOffer<ParagraphSuggestion> | null) {
     if (offer?.kind === "entry") dismiss(offer.entry.paragraph_no, offer.job);
     void sop.startJob("analysis", {
       paragraph_id: p.id,
@@ -470,7 +448,7 @@ export function StageAnalysis({ sop, onGoToMaterial }: StageAnalysisProps) {
         {paragraphs.length === 0 && <NoMaterialNote onGoToMaterial={onGoToMaterial} />}
         {paragraphs.map((p) => {
           const mine = byParagraph.get(p.id);
-          const offer = paragraphOffer(sop, p);
+          const offer = paragraphOffer(sop.jobs, "analysis", sop.jobs.analysis, p.id);
           const isEditing = editing?.id === p.id;
           const missing = suggestion?.missing_paragraph_ids.includes(p.id) ?? false;
           return (

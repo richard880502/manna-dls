@@ -71,6 +71,31 @@ export function redoFor(jobs: SopJobs, kind: SopJobKind, parentJobId: number | n
   );
 }
 
+/** What one paragraph of 逐段分析 or 逐段整合目標 shows: a running redo, or a suggestion. */
+export type ParagraphOffer<E> = { kind: "pending"; job: SopJob } | { kind: "entry"; job: SopJob; entry: E };
+
+/**
+ * The suggestion a paragraph shows now: the newest of the whole run and of the paragraph's own redo,
+ * as long as the teacher has not decided on it.
+ */
+export function paragraphOffer<E extends { paragraph_id: string; paragraph_no: number }>(
+  jobs: SopJobs,
+  kind: "analysis" | "goals",
+  whole: SopJob<{ paragraphs: E[] }> | null,
+  paragraphId: string,
+): ParagraphOffer<E> | null {
+  const redo = redoFor(jobs, kind, null, `p:${paragraphId}`) as SopJob<{ paragraphs: E[] }> | null;
+  const source = redo && (!whole || redo.id > whole.id) ? redo : whole;
+  if (!source) return null;
+  if (source.status === "running" || source.result?.status !== "shown") {
+    return source === redo ? { kind: "pending", job: source } : null;
+  }
+  const entry = source.result.output?.paragraphs.find((g) => g.paragraph_id === paragraphId);
+  if (!entry) return null;
+  if (source.decided.includes(entry.paragraph_no)) return null;
+  return { kind: "entry", job: source, entry };
+}
+
 /** Where a suggestion of a stage stands now: the whole run's, or the newest 換一個 that was shown. */
 export interface RedoChain<T> {
   /** The job the visible suggestion comes from. */
