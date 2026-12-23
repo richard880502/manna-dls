@@ -114,15 +114,7 @@ impl TurnKind {
     /// [`TurnKind::is_worksheet`] without the kit: the turn is `running` exactly while its
     /// worksheet generates.
     pub const fn is_worksheet_only(self) -> bool {
-        matches!(
-            self,
-            TurnKind::Worksheet
-                | TurnKind::Assessment
-                | TurnKind::Comprehension
-                | TurnKind::Tiered
-                | TurnKind::Vocabulary
-                | TurnKind::Pattern
-        )
+        self.is_worksheet() && !matches!(self, TurnKind::Kit)
     }
 
     /// What the worksheet of a turn of this kind makes: `None` for the full worksheet

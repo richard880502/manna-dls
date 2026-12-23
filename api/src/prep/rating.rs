@@ -51,21 +51,10 @@ pub struct SaveRating {
     pub comment: Option<String>,
 }
 
-/// Whether a turn's result can be rated: a compared, `done` result turn.
+/// Whether a turn's result can be rated: a compared, `done` result turn. The result kinds are
+/// every kind that makes a worksheet, plus the activity.
 pub fn rateable(kind: TurnKind, status: &str, compared: bool) -> bool {
-    compared
-        && status == STATUS_DONE
-        && matches!(
-            kind,
-            TurnKind::Worksheet
-                | TurnKind::Assessment
-                | TurnKind::Comprehension
-                | TurnKind::Tiered
-                | TurnKind::Vocabulary
-                | TurnKind::Pattern
-                | TurnKind::Activity
-                | TurnKind::Kit
-        )
+    compared && status == STATUS_DONE && (kind.is_worksheet() || kind == TurnKind::Activity)
 }
 
 #[derive(sqlx::FromRow)]
