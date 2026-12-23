@@ -276,3 +276,48 @@
     max-width: 92%;
   }
 }
+
+/* 單字學習單 (#642): the words box, its extras, and the words Manna suggests, one ticked row each. */
+.words-box .field-hint {
+  margin-block: var(--space-2xs) 0;
+}
+
+.words-extras {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs) var(--space-md);
+}
+
+.words-extras .check-row {
+  min-height: var(--hit);
+}
+
+.start-words {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.start-word {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-sm);
+  min-height: var(--hit);
+  padding-block: var(--space-xs);
+  border-bottom: var(--rule-hair) solid var(--color-rule);
+  cursor: pointer;
+}
+
+.start-word > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.start-word-sentence,
+.start-word .start-option-hint {
+  display: block;
+  font-size: var(--text-sm);
+  line-height: var(--leading-body);
+}

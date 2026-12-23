@@ -1,7 +1,7 @@
 // The guided start (issue #321): the words the home page's chat window shows and the small pure rules
 // behind it. Every fixed string lives here so the tests can read the same words the page shows.
 import type { MaterialWay } from "../api/types";
-import type { HomeTool, ReadingMode } from "./create";
+import type { HomeTool, ReadingMode, SheetKind } from "./create";
 import { HOME_TOOLS } from "./create";
 import type { HomeDraft } from "./longMaterial";
 import { START_LAST_MODE_KEY, START_LEVEL_KEY, readStored, writeStored } from "./storage";
@@ -37,7 +37,7 @@ export function startToolOf(draft: HomeDraft | null): HomeTool {
 }
 
 /** The questions of the chat window, in the order a tool asks them (「要做什麼」 is the first row). */
-export type StepKey = "tool" | "draft" | "sample" | "article" | "sheet" | "long" | "mode" | "confirm" | "lesson";
+export type StepKey = "tool" | "draft" | "sample" | "article" | "sheet" | "long" | "kind" | "mode" | "words" | "confirm" | "lesson";
 
 /** 學生什麼時候做？ as chosen last time on this browser (null: never). */
 export function lastMode(): ReadingMode | null {
@@ -62,7 +62,26 @@ export const ARTICLE_Q_STEPWISE = "這節課要讀哪一篇文章？";
 export const SAMPLE_Q = "要照哪一份學習單的樣式？";
 export const longQuestion = (count: number): string => `這份課文有 ${count} 段，要怎麼用？`;
 export const MODE_Q = "學生什麼時候做？";
+export const KIND_Q = "這次要做哪一種？";
+export const SHEET_KINDS: readonly { kind: SheetKind; label: string; hint: string }[] = [
+  { kind: "reading", label: "閱讀學習單", hint: "讀懂課文，邊讀邊做或讀完再做" },
+  { kind: "vocabulary", label: "單字學習單", hint: "教你選的字，從猜意思到自己造句" },
+];
+export const WORDS_Q = "這次要教哪些字？";
+export const SUGGEST_WORDS = "請 Manna 從文章挑";
+export const SUGGEST_BUSY = "Manna 正在讀文章…";
+export const SUGGEST_LIST = "Manna 挑的字";
+export const SUGGEST_ALL = "全部都選";
+export const SUGGEST_FAILED = "Manna 這次沒有挑出來，請自己填。";
+export const WORDS_DONE = "好了";
+export const WORDS_MISSING = "請至少填一個字，或請 Manna 從文章挑。";
+export const wordLevel = (level: number): string => `第 ${level} 級`;
 export const CONFIRM_Q = "可以開始了";
+/** 「接下來可以」 on a finished worksheet: the other kind with the same article, by the kind it offers. */
+export const SAME_ARTICLE: Record<SheetKind, string> = {
+  reading: "用同一篇做閱讀學習單",
+  vocabulary: "用同一篇做單字學習單",
+};
 /** Under 可以開始了: the request box moved to the composer at the bottom of the chat. */
 export const CONFIRM_NOTE = "還有要交代的，打在下面。";
 export const LESSON_Q = "這節課放進哪個單元？";
@@ -109,7 +128,7 @@ export const ANSWERS_LABEL = "已經決定的";
  * (the full form `/create/:tool` is no longer linked from here). Not changing one sends what the
  * home page always sent: nothing for it.
  */
-export type SettingKey = "class" | "level" | "count" | "bloom" | "formats" | "pictures" | "unit";
+export type SettingKey = "class" | "level" | "count" | "bloom" | "formats" | "pictures" | "extras" | "unit";
 
 export const SETTINGS_LABEL = "這次的設定";
 export const SETTING_LABEL: Record<SettingKey, string> = {
@@ -119,6 +138,7 @@ export const SETTING_LABEL: Record<SettingKey, string> = {
   bloom: "思考層次（Bloom）",
   formats: "題型",
   pictures: "需要配圖",
+  extras: "加選活動",
   unit: "單元",
 };
 export const SETTING_Q: Record<SettingKey, string> = {
@@ -128,6 +148,7 @@ export const SETTING_Q: Record<SettingKey, string> = {
   bloom: "題目的思考層次要怎麼分配？",
   formats: "要哪些題型？（可以複選）",
   pictures: "哪裡需要配圖？（可以複選）",
+  extras: "要加哪些活動？（可以複選）",
   unit: "這是哪個單元的？",
 };
 export const CLASS_NONE = "不指定";
@@ -211,6 +232,8 @@ export const ROW_ARTICLE_MIMIC = "課文";
 export const ROW_SHEET = "這份檔案";
 export const ROW_LONG = "段落";
 export const ROW_MODE = "學生什麼時候做";
+export const ROW_KIND = "種類";
+export const ROW_WORDS = "要教的字";
 export const ROW_TOOL = "要做什麼";
 
 /** Above the article options when the card was opened with 「改」 and a material is already there. */
@@ -218,4 +241,5 @@ export const currentChoiceLine = (title: string): string => `現在用的是：$
 
 /** The request box's placeholders, as the home composer had them. */
 export const QUICK_PLACEHOLDER = "例如：多一點需要推論的題目";
+export const VOCAB_PLACEHOLDER = "例如：例句多用校園生活的情境";
 export const MIMIC_PLACEHOLDER = "例如：照這份的樣式，題目少一點、加一題寫作";

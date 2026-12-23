@@ -23,8 +23,24 @@ export type WsScaffoldType = "verbal" | "instructional" | "procedural";
 /** Bloom 認知層次（固定集合，順序一律由記憶到創造；伺服器只接受這些 id）。中文標籤在 lib/bloom.ts。 */
 export type Bloom = "remember" | "understand" | "apply" | "analyze" | "evaluate" | "create";
 
-/** 要做什麼：學習單（原本的流程）｜閱讀理解題｜差異化學習單（原名分層練習） */
-export type WsOutput = "worksheet" | "comprehension" | "tiered";
+/** 要做什麼：學習單（原本的流程）｜閱讀理解題｜差異化學習單（原名分層練習）｜單字學習單 */
+export type WsOutput = "worksheet" | "comprehension" | "tiered" | "vocabulary";
+
+/** 單字學習單的加選活動：同反義、分類、概念圖 */
+export type WsWordExtra = "synonyms" | "sorting" | "concept_map";
+
+/** 單字學習單的區塊是哪一步 */
+export type WsWordStep =
+  | "rate"
+  | "guess"
+  | "family"
+  | "chunks"
+  | "synonyms"
+  | "sorting"
+  | "concept_map"
+  | "write"
+  | "share"
+  | "rate_again";
 
 /** 每個層次的題數（0–12，合計 3–30）；有值時取代 `bloom` 與 `question_count` */
 export type BloomCounts = Partial<Record<Bloom, number>>;
@@ -62,6 +78,10 @@ export interface WorksheetSettings {
   language_objective?: string | null;
   /** 需要配圖的位置（一個位置最多一筆，依 warmup、tasks、exit_ticket）；沒有要求時沒有這一欄 */
   pictures?: WsPictureAsk[];
+  /** 單字學習單要教的字，老師的順序；沒有時沒有這一欄 */
+  words?: string[];
+  /** 單字學習單的加選活動 */
+  word_extras?: WsWordExtra[];
 }
 
 /** 教材接縫：產生器只認這個形狀。 */
@@ -304,6 +324,8 @@ export interface WsScaffold {
 
 export interface WsBlock {
   id: string;
+  /** 單字學習單的區塊才有 */
+  word_step?: WsWordStep;
   kind: WsBlockKind;
   enabled: boolean;
   title: string;
@@ -455,7 +477,7 @@ export interface WsClassDesign {
 }
 
 /** `template`: one job for a whole template generation (or one template block regenerate). */
-export type WsJobStep = "tasks" | "warmup" | "scaffolds" | "exit_ticket" | "template" | "bloom" | "bloom_check" | "differentiate";
+export type WsJobStep = "tasks" | "warmup" | "scaffolds" | "exit_ticket" | "template" | "bloom" | "bloom_check" | "differentiate" | "words";
 
 export type WsJobOutcome = "shown" | "blocked" | "timeout" | "error" | "disabled" | "skipped";
 

@@ -301,6 +301,19 @@ describe("我的備課", () => {
     expect(titles()).toHaveLength(5);
   });
 
+  it("tags a 單字學習單 by name and lists it under 學習單 (#642)", async () => {
+    signIn();
+    mockApi(
+      routes({
+        [SESSIONS]: { sessions: [session({ title: "單字那一份", last_kind: "vocabulary" })] },
+        [WORKSHEETS]: [],
+      }),
+    );
+    renderApp("/prep?type=worksheet");
+    await screen.findByRole("list", { name: "我的備課" });
+    expect(within(card("單字那一份")).getByText(/單字學習單/, { selector: "span, p" })).toBeInTheDocument();
+  });
+
   it("finds a conversation under every kind of step it has, not only its last", async () => {
     signIn();
     mockApi(

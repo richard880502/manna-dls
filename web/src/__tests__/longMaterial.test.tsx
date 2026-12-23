@@ -137,6 +137,7 @@ describe("長課文的提醒（首頁）", () => {
     // It never blocks: nothing is sent until the teacher says so.
     expect(api.callsTo("POST", SESSIONS)).toHaveLength(0);
     await user.click(notice.getByRole("button", { name: "全部都用" }));
+    await user.click(await screen.findByRole("button", { name: "閱讀學習單" }));
     await user.click(await screen.findByRole("button", { name: "邊讀邊做" }));
     await user.type(await screen.findByRole("textbox", { name: NOTE }), "B1 程度");
     await user.click(screen.getByRole("button", { name: "開始產生" }));
@@ -178,6 +179,7 @@ describe("長課文的提醒（首頁）", () => {
     expect(screen.queryByRole("region", { name: /這份課文有 52 段/ })).not.toBeInTheDocument();
     expect(screen.getByText(/只用其中 9 段（共 52 段）/)).toBeInTheDocument();
 
+    await user.click(await screen.findByRole("button", { name: "閱讀學習單" }));
     await user.click(await screen.findByRole("button", { name: "邊讀邊做" }));
     await user.type(await screen.findByRole("textbox", { name: NOTE }), "B1 程度{Enter}");
     await waitFor(() => expect(router.state.location.pathname).toBe("/prep/7"));
@@ -291,6 +293,7 @@ describe("長課文的提醒（首頁）", () => {
     await user.click(dialog.getByRole("button", { name: "使用選的 1 段" }));
     expect(await screen.findByText(/只用其中 1 段（共 52 段）/)).toBeInTheDocument();
     // The row now names the stored material, so sending uses its id.
+    await user.click(await screen.findByRole("button", { name: "閱讀學習單" }));
     await user.click(await screen.findByRole("button", { name: "邊讀邊做" }));
     await user.click(await screen.findByRole("button", { name: "開始產生" }));
     await waitFor(() => expect(api.callsTo("POST", SESSIONS)).toHaveLength(1));
@@ -326,6 +329,7 @@ describe("回上一步：什麼都不會不見", () => {
     await screen.findByRole("heading", { name: ARTICLE, level: 2 });
     await attachFromLibrary(user);
     await user.click(await screen.findByRole("button", { name: "全部都用" }));
+    await user.click(await screen.findByRole("button", { name: "閱讀學習單" }));
     await user.click(await screen.findByRole("button", { name: "邊讀邊做" }));
     await user.type(await screen.findByRole("textbox", { name: NOTE }), "B1 程度的閱讀理解");
     await user.click(screen.getByRole("button", { name: "開始產生" }));
@@ -356,6 +360,7 @@ describe("回上一步：什麼都不會不見", () => {
     await screen.findByRole("heading", { name: ARTICLE, level: 2 });
     await attachFromLibrary(user);
     await user.click(await screen.findByRole("button", { name: "全部都用" }));
+    await user.click(await screen.findByRole("button", { name: "閱讀學習單" }));
     await user.click(await screen.findByRole("button", { name: "邊讀邊做" }));
     await user.type(await screen.findByRole("textbox", { name: NOTE }), "B1 程度的閱讀理解");
     await user.click(screen.getByRole("button", { name: "開始產生" }));
@@ -392,6 +397,7 @@ describe("回上一步：什麼都不會不見", () => {
     await screen.findByRole("heading", { name: ARTICLE, level: 2 });
     await attachFromLibrary(user);
     await user.click(await screen.findByRole("button", { name: "全部都用" }));
+    await user.click(await screen.findByRole("button", { name: "閱讀學習單" }));
     await user.click(await screen.findByRole("button", { name: "邊讀邊做" }));
     await user.type(await screen.findByRole("textbox", { name: NOTE }), "B1 程度");
     await user.click(screen.getByRole("button", { name: "開始產生" }));

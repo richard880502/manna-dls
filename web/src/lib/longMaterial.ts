@@ -1,9 +1,10 @@
 import { DRAFT_PREFIX, ORIGIN_PREFIX, readJson, writeJson } from "./storage";
 // 長課文與「回上一步」: the words and small rules shared by the home page, the conversation page
 // and the worksheet page when a material is long or generation fails because of it.
-import type { MaterialChoice, PrepSession, Sample, WsPictureAsk } from "../api/types";
+import type { MaterialChoice, PrepSession, Sample, WordSuggestion, WsPictureAsk, WsWordExtra } from "../api/types";
 import { readAsks } from "./pictureAsks";
-import { TIERED_NAME, TOOL_CHIP, type HomeTool, type ReadingMode, type Tool } from "./create";
+import { TIERED_NAME, TOOL_CHIP, type HomeTool, type ReadingMode, type SheetKind, type Tool } from "./create";
+import { VOCAB_NAME, orderedExtras } from "./vocab";
 import type { FixedPresetId } from "./bloom";
 import type { ChatTool } from "./start";
 
@@ -162,6 +163,23 @@ export interface HomeDraft {
   formats?: string[];
   /** 這次的設定 → 需要配圖 (empty or absent: Manna decides). */
   pictures?: WsPictureAsk[];
+  /** 「這次要做哪一種？」 (absent: not answered yet). */
+  sheetKind?: SheetKind;
+  /** 單字學習單: the words box as typed, and whether 好了 was pressed on it. */
+  words?: string;
+  wordsDone?: boolean;
+  wordExtras?: WsWordExtra[];
+  /** What 「請 Manna 從文章挑」 last answered, and the article it read. */
+  suggestions?: WordSuggestions | null;
+}
+
+export interface WordSuggestions {
+  /** The attached article and its chosen paragraphs, as asked. */
+  key: string;
+  words: WordSuggestion[];
+  /** What Manna says when there is nothing to tick (or it failed). */
+  message: string | null;
+  failed: boolean;
 }
 
 export const emptyHomeDraft = (): HomeDraft => ({
@@ -190,6 +208,17 @@ function asDraft(value: unknown): HomeDraft | null {
     modeDone: v.modeDone === true,
     later: v.later === true,
     pictures: readAsks(v.pictures),
+    // A draft kept before 種類 was asked had already answered 學生什麼時候做: it was a reading worksheet.
+    sheetKind:
+      v.sheetKind === "vocabulary" || v.sheetKind === "reading"
+        ? v.sheetKind
+        : v.modeDone === true
+          ? "reading"
+          : undefined,
+    words: typeof v.words === "string" ? v.words : "",
+    wordsDone: v.wordsDone === true,
+    wordExtras: Array.isArray(v.wordExtras) ? orderedExtras(v.wordExtras) : [],
+    suggestions: v.suggestions && Array.isArray(v.suggestions.words) ? v.suggestions : null,
   };
 }
 
@@ -225,7 +254,7 @@ export const loadOrigin = (sessionId: number): HomeDraft | null => asDraft(readJ
 export function draftFromSession(s: PrepSession): HomeDraft {
   const first = s.turns[0]?.request ?? "";
   const kind = s.turns[0]?.kind;
-  const labels: string[] = [...Object.values(TOOL_CHIP), TIERED_NAME];
+  const labels: string[] = [...Object.values(TOOL_CHIP), TIERED_NAME, VOCAB_NAME];
   const selected = s.options?.paragraph_ids;
   return {
     ...emptyHomeDraft(),
@@ -248,10 +277,46 @@ export function draftFromSession(s: PrepSession): HomeDraft {
     longOk: s.material ? s.material.id : null,
     // 邊讀邊做／讀完再做 is told by the first turn's kind; any other kind leaves it unanswered.
     ...(kind === "comprehension"
-      ? { mode: "after" as const, modeDone: true }
+      ? { sheetKind: "reading" as const, mode: "after" as const, modeDone: true }
       : kind === "worksheet"
-        ? { mode: "during" as const, modeDone: true }
-        : {}),
+        ? { sheetKind: "reading" as const, mode: "during" as const, modeDone: true }
+        : kind === "vocabulary"
+          ? {
+              sheetKind: "vocabulary" as const,
+              words: (s.options?.words ?? []).join("\n"),
+              wordsDone: (s.options?.words ?? []).length > 0,
+              wordExtras: orderedExtras(s.options?.word_extras ?? []),
+            }
+          : {}),
+  };
+}
+
+/**
+ * 「用同一篇做…」: 「Manna 幫我設計」 with this conversation's library article and the kind of worksheet
+ * already answered.
+ */
+export function sameArticleDraft(
+  s: PrepSession,
+  material: NonNullable<PrepSession["material"]>,
+  sheetKind: SheetKind,
+): HomeDraft {
+  const selected = s.options?.paragraph_ids;
+  return {
+    ...emptyHomeDraft(),
+    clicked: { tool: "worksheet" },
+    choice: {
+      way: "library",
+      picked: {
+        id: material.id,
+        title: material.title,
+        ...(typeof s.material_paragraphs === "number" ? { paragraph_count: s.material_paragraphs } : {}),
+      },
+      title: "",
+      text: "",
+    },
+    selection: selected && selected.length > 0 ? selected : null,
+    longOk: material.id,
+    sheetKind,
   };
 }
 

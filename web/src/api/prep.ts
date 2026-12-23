@@ -16,6 +16,8 @@ import type {
   SavePlanPartRequest,
   SavePrepRatingRequest,
   UpdatePrepSessionRequest,
+  WordSuggestionRequest,
+  WordSuggestionResult,
 } from "./types";
 import { del, download, downloadBlob, formOf, get, post, put, request } from "./http";
 
@@ -26,6 +28,8 @@ export const prepApi = {
   createPrepSession: (body: CreatePrepSessionRequest) => post<PrepSession>("/prep-sessions", body),
   /** 兩個目標都沒寫時，產生前先請 Manna 草擬（SIOP G2、G3） */
   draftObjectives: (body: ObjectiveDraftRequest) => post<ObjectiveDraftResult>("/objective-drafts", body),
+  /** 單字學習單：請 Manna 從文章挑要教的字 */
+  suggestWords: (body: WordSuggestionRequest) => post<WordSuggestionResult>("/word-suggestions", body),
   /** 草擬目標進行中的步驟（用送出時的 progress_id） */
   objectiveDraftProgress: (key: string) =>
     get<ObjectiveDraftProgress>(`/objective-drafts/progress/${encodeURIComponent(key)}`),

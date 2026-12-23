@@ -3,7 +3,7 @@ import type { AiContextItem } from "./ai";
 import type { JobStatus } from "./common";
 import type { SiopCheck } from "./siop";
 import type { LanguageCategory, ObjectiveKind } from "./sop";
-import type { Bloom, BloomCounts, WsPictureAsk } from "./worksheet";
+import type { Bloom, BloomCounts, WsPictureAsk, WsWordExtra } from "./worksheet";
 import type { RunProgress } from "./worksheetRequests";
 import type { PictureOutcome } from "./worksheetRevisions";
 import type { WsTemplateStatus } from "./worksheetTemplates";
@@ -12,6 +12,7 @@ import type { WsTemplateStatus } from "./worksheetTemplates";
 
 /**
  * comprehension／tiered：output 為閱讀理解題／差異化學習單的學習單（像 worksheet）。
+ * vocabulary：單字學習單（像 worksheet）。
  * kit：教學套件＝活動流程（result）＋差異化學習單（worksheet），兩者都好才 done。
  */
 export type PrepKind =
@@ -24,6 +25,7 @@ export type PrepKind =
   | "chat"
   | "comprehension"
   | "tiered"
+  | "vocabulary"
   | "kit";
 
 export type PrepPhase = "引起動機" | "發展活動" | "統整與評量";
@@ -320,6 +322,9 @@ export interface PrepSessionOptions {
   paragraph_ids?: string[];
   /** 需要配圖的位置；沒有要求時沒有這一欄 */
   pictures?: WsPictureAsk[];
+  /** 單字學習單要教的字與加選活動 */
+  words?: string[];
+  word_extras?: WsWordExtra[];
 }
 
 export interface PrepSession extends PrepSessionSummary {
@@ -382,6 +387,9 @@ export interface CreatePrepSessionRequest {
     paragraph_ids?: string[];
     /** 需要配圖的位置（見 `WorksheetSettings.pictures`） */
     pictures?: WsPictureAsk[];
+    /** 單字學習單（kind vocabulary） */
+    words?: string[];
+    word_extras?: WsWordExtra[];
   };
 }
 
@@ -473,4 +481,28 @@ export interface CreatePrepTurnRequest {
   worksheet_id?: number;
   /** 先用 POST /prep-sessions/:id/images 上傳；只用在 chat */
   image_ids?: number[];
+}
+
+// ---- 單字學習單：從文章挑字（#642）----
+
+/** POST /api/word-suggestions：欄位和規則同 objective-drafts */
+export type WordSuggestionRequest = Pick<
+  ObjectiveDraftRequest,
+  "material_id" | "material" | "paragraph_ids" | "class_id" | "request"
+>;
+
+export interface WordSuggestion {
+  word: string;
+  /** 大考中心單字表的級數；不在表上是 null */
+  level: number | null;
+  pos: string;
+  /** 文章裡有這個字的句子 */
+  sentence: string;
+  reason_zh: string;
+}
+
+export interface WordSuggestionResult {
+  status: "shown" | "blocked" | "timeout" | "error" | "disabled";
+  message: string | null;
+  words: WordSuggestion[];
 }
