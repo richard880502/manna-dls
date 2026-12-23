@@ -34,7 +34,7 @@ export function ProgressPanel({ jobs }: { jobs: WsJob[] }) {
         </ol>
       </div>
       <p className="why">
-        已經 {elapsed} 秒。每一步通常要 15 到 110 秒。{PROGRESS_WORDS.leaveBell}
+        已經 {elapsed} 秒。每一步通常要 15 到 110 秒。{PROGRESS_WORDS.leaveNote}
       </p>
     </div>
   );

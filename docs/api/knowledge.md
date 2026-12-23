@@ -968,7 +968,7 @@ interface PrepTurn {
 | `reflection_due` | 讀清單時：課堂已結束 ≥ 1 天（30 天內）且沒有課後補寫，每個 run 一則（`reflection_due:{run_id}`）；`created_at` 是寫入的時間（不往回填，鈴鐺依編號標已讀才不會漏掉）；補寫後就不再列出、不計入未讀 | `run_id`、`unit_id`、`unit_title`、`lesson_title` |
 | `cards_launched` | 只有一次：migration `0096` 上線時，替每位有作品用代號或「王老師」在牆上的老師寫一則（`dedupe_key = cards_launched`），告訴她這些作品從此會出現在名片上，可以在「我的分享」改顯示名稱或取消分享（#313 已決定 2）。點了開 `/community?tab=mine` | `{}` |
 | `share_names_changed` | 只有一次：migration `0098` 把用代號或姓氏分享的貼文改成公開名稱（她有的話）或匿名時，替每位這樣的老師寫一則（`dedupe_key = share_names_changed`）。點了開 `/community?tab=mine` | `public_name`（她的公開名稱或 `null`） |
-| `worksheet_ready` | 整份學習單產生完成（`save_generated`，三種產生路徑都經過；單區重新產生不算），而老師在最近 30 秒內沒有看這份學習單（學習單頁輪詢 `GET /api/worksheets/:id` 或 `…/jobs`、備課對話頁輪詢 `GET /api/prep-sessions/:id` 時記下「正在看」，`worksheet::watch`，只放記憶體，伺服器重啟後算沒在看）；每次產生一則（`dedupe_key = worksheet_ready:{學習單編號}:{run_no}`），寫入失敗只記 log、不影響產生（#547）。打開這份學習單（`GET /api/worksheets/:id`）就標為已讀；學習單刪掉後不列出。點了開那則備課對話（`/prep/{prep_session_id}`），沒有時開學習單 | `worksheet_id`、`title`（沒有標題時是檔名）、`prep_session_id`（或 `null`） |
+| `worksheet_ready` | 整份學習單產生完成（`save_generated`，三種產生路徑都經過；單區重新產生不算），老師有沒有在看都寫（#547、#631）；每次產生一則（`dedupe_key = worksheet_ready:{學習單編號}:{run_no}`），寫入失敗只記 log、不影響產生。打開這份學習單（`GET /api/worksheets/:id`）就標為已讀；學習單刪掉後不列出。點了開這份學習單（`/worksheets/{worksheet_id}`，會開那則備課對話並顯示這一份），沒有學習單編號時開 `/prep/{prep_session_id}` | `worksheet_id`、`title`（沒有標題時是檔名）、`prep_session_id`（或 `null`） |
 | `core_revision_due` | 讀清單時：單元的課前 CoRe 已完成、這個單元最近一次上課結束 ≥ 3 天（30 天內），且那次之後沒有完成單元後修訂；每個（單元, 那次上課）一則（`core_revision_due:{unit_id}:{run_id}`），同一單元又教了新的一堂時只顯示最新那則；`created_at` 是寫入的時間；`ended_at` 為 RFC 3339。點了開 `/units/{unit_id}/core?revise=1` | `unit_id`、`unit_title`、`run_id`、`ended_at` |
 | `announcement` | 主持人發布更新公告時（同一交易），替當下每個未刪除的帳號各寫一則（`dedupe_key = announcement:{公告編號}`）；之後才建立的帳號沒有，收回後重新發布也不再寫。改標題時這裡的 `title` 跟著改（見下「更新公告」） | `announcement_id`、`title` |
 
@@ -977,6 +977,7 @@ interface PrepTurn {
 
 程式在 `api/src/notifications.rs`（`notify(tx, teacher_id, kind, payload, dedupe_key)` 在事件自己的交易內寫入）；
 前端 `NotificationBell`（上方工具列）、`useNotifications`（鈴鐺和首頁最近動態共用一份資料）、`useActivityItems`（借用與貼紙，最多 2 則）。
+「學習單做好了」另有彈出通知（#631，`WorksheetNotices`、`lib/worksheetNotices.ts`）：清單裡出現比 `manna.noticeSeen`（localStorage，各分頁共用）新的 `worksheet_ready` 就跳出，最多 3 則、看得到時停留 20 秒（打開或按 × 就把那一則標為已讀，自己消失的維持未讀），點了開那份學習單（備課對話頁本來就有它時原地切換）；第一次使用不補跳舊的，剛開頁只跳未讀的，分頁隱藏時等回來再跳，課堂進行頁（`/runs/:id`）不顯示。清單平常每 2 分鐘讀一次，有學習單在產生時每 10 秒（最多 10 分鐘），做完立刻讀一次。
 
 ### 更新公告（Migration `0118_announcements.sql`）
 

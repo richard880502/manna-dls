@@ -2799,41 +2799,15 @@ async fn the_reading_text_is_attached_to_an_export_only_when_asked() {
     assert!(bundle.contains("[1] "));
 }
 
-#[tokio::test]
-async fn a_worksheet_watched_while_made_rings_no_bell() {
-    let app = test_app!();
-    let t = app.teacher("T-001", "general").await;
-    let id = direct(&app, &t, &passage("FAKE_WS")).await["id"]
-        .as_i64()
-        .unwrap();
-    app.generate_and_wait(&t, id).await;
-    let n: i64 =
-        sqlx::query_scalar("SELECT COUNT(*) FROM notifications WHERE kind = 'worksheet_ready'")
-            .fetch_one(&app.db)
-            .await
-            .unwrap();
-    assert_eq!(n, 0);
-}
-
-/// Issue #547: a worksheet that nobody watches while it is generated still rings the bell exactly once,
+/// Issues #547 and #631: a worksheet rings the bell exactly once, watched or not while it is made,
 /// and opening the worksheet afterwards marks that notification as read.
 #[tokio::test]
-async fn a_worksheet_left_while_made_rings_the_bell_once() {
+async fn a_watched_worksheet_rings_the_bell_once_and_opening_it_reads_it() {
     let app = test_app!();
     let t = app.teacher("T-001", "general").await;
-
-    sqlx::query("ALTER SEQUENCE worksheets_id_seq RESTART WITH 7300001")
-        .execute(&app.db)
-        .await
-        .unwrap();
-
     let id = direct(&app, &t, &passage("FAKE_WS")).await["id"]
         .as_i64()
         .unwrap();
-    assert!(
-        id >= 7_300_001,
-        "worksheet id {id} does not come from the restarted sequence"
-    );
 
     let (s, v) = app
         .post(
@@ -2844,24 +2818,20 @@ async fn a_worksheet_left_while_made_rings_the_bell_once() {
         .await;
     assert_eq!(s, StatusCode::ACCEPTED, "{v}");
 
-    let mut generated = 0i64;
+    // Watched as the page watches it: asking about the jobs, which does not open the worksheet.
+    let mut running = true;
     for _ in 0..300 {
-        generated = sqlx::query_scalar::<_, i64>(
-            "SELECT COUNT(*) FROM usage_logs WHERE event = 'worksheet_generated' AND (payload->>'worksheet_id')::bigint = $1",
-        )
-        .bind(id)
-        .fetch_one(&app.db)
-        .await
-        .unwrap();
-        if generated >= 1 {
+        let (s, v) = app
+            .get(&format!("/api/worksheets/{id}/jobs"), Some(&t))
+            .await;
+        assert_eq!(s, StatusCode::OK, "{v}");
+        running = v["running"] != json!(false);
+        if !running {
             break;
         }
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
     }
-    assert!(
-        generated >= 1,
-        "generation never finished: no worksheet_generated usage_log for worksheet {id}"
-    );
+    assert!(!running, "generation never finished for worksheet {id}");
 
     let (s, v) = app.get("/api/notifications", Some(&t)).await;
     assert_eq!(s, StatusCode::OK, "{v}");

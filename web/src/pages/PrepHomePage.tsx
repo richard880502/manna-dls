@@ -1,4 +1,6 @@
 import { useLocation } from "react-router";
+import { AboutDialog } from "../components/about/AboutDialog";
+import { useAboutDialog } from "../components/about/useAboutDialog";
 import { useApp } from "../context/AppContext";
 import { ActivityStrip } from "../components/home/ActivityStrip";
 import { GrowthCard } from "../components/home/GrowthCard";
@@ -29,6 +31,7 @@ export function PrepHomePage() {
   const wide = useMediaQuery(WIDE_QUERY);
   const shell = useShellHome();
   const home = shell?.data ?? null;
+  const about = useAboutDialog();
   return (
     <OncePerPage>
       <h1 className="sr-only">首頁</h1>
@@ -48,6 +51,7 @@ export function PrepHomePage() {
           </aside>
         )}
       </div>
+      {about.open && <AboutDialog onClose={about.close} />}
     </OncePerPage>
   );
 }

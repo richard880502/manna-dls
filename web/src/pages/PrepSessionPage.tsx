@@ -31,8 +31,10 @@ import { PrepImageThumbs } from "../components/prep/ImageAttach";
 import type { SheetFlush, SheetInfo } from "../components/prep/PrepSheetPane";
 import { MemorySuggestionCards, useMemorySuggestions } from "../components/memory/MemorySuggestions";
 import { useReadyTemplates } from "../components/template/TemplateSelect";
-import { ACTIVITY_FROM_WORKSHEET, AI_DISCLAIMER, KIND_LABEL, hasWorksheet, isWorksheetKind, sessionTitle, sheetToShow, sourceTurn, type SheetToShow } from "../lib/prep";
+import { ACTIVITY_FROM_WORKSHEET, AI_DISCLAIMER, KIND_LABEL, SOURCE_TURN_ID, hasWorksheet, isWorksheetKind, sessionTitle, sheetToShow, sourceTurn, type SheetToShow } from "../lib/prep";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
+import { useWorksheetWait } from "../lib/notifications";
+import { registerSheetOpener } from "../lib/worksheetNotices";
 import { useWorksheetActivity } from "../lib/useWorksheetActivity";
 import { PrepComposer, type PrepTarget } from "../components/prep/PrepComposer";
 import { PrepSessionHead } from "../components/prep/PrepSessionHead";
@@ -169,6 +171,13 @@ function PrepSessionView({ id, openedSheet }: { id: number; openedSheet: SheetTo
     return () => panel?.removeEventListener("keydown", onKeyDown);
   }, [textOpen]);
 
+  useWorksheetWait(
+    session?.turns.some((t) => isWorksheetKind(t.kind) && t.status === "running") ?? false,
+  );
+  // A pop-up for a worksheet of this conversation shows it here, so the typed words stay.
+  const openSheetRef = useRef<(worksheetId: number) => boolean>(() => false);
+  useEffect(() => registerSheetOpener((worksheetId) => openSheetRef.current(worksheetId)), []);
+
   // After every hook: a load that fails must not change how many hooks run.
   if (loadError && !session) {
     return (
@@ -290,6 +299,17 @@ function PrepSessionView({ id, openedSheet }: { id: number; openedSheet: SheetTo
     if (opener?.isConnected) setTimeout(() => opener.focus(), 0);
   }
   closeTextRef.current = closeText;
+
+  openSheetRef.current = (worksheetId) => {
+    const made = [...(session?.turns ?? [])].reverse().find((t) => isWorksheetKind(t.kind) && t.worksheet?.id === worksheetId);
+    const turnId = made?.id ?? (session?.source_worksheet?.id === worksheetId ? SOURCE_TURN_ID : null);
+    if (turnId === null) return false;
+    showSheet(turnId);
+    // Narrow, or with the conversation folded, 教材 lies over the worksheet; narrow, 課文 does too.
+    if (narrow || folded) setViewing(null);
+    if (narrow) setTextOpen(false);
+    return true;
+  };
 
   function onProposal(worksheetId: number) {
     setProposalsKey((prev) => ({ ...prev, [worksheetId]: (prev[worksheetId] ?? 0) + 1 }));

@@ -30,6 +30,11 @@ async fn shared_worksheet(app: &common::TestApp, owner: &str, title: &str) -> i6
         .await;
     assert_eq!(s, StatusCode::ACCEPTED, "{v}");
     app.wait_worksheet_jobs(owner, id).await;
+    // These tests are about what others do with the worksheet, not its own 「做好了」.
+    sqlx::query("DELETE FROM notifications WHERE kind = 'worksheet_ready'")
+        .execute(&app.db)
+        .await
+        .unwrap();
     let (s, v) = app
         .put(
             &format!("/api/worksheets/{id}"),

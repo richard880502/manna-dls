@@ -43,18 +43,18 @@ describe("waiting for a worksheet (#547)", () => {
     expect(within(details).getByText("Who opened the stand?")).toBeTruthy();
     expect(document.body.textContent).toContain("Who opened the stand?");
     expect(
-      screen.getByText(/通常大約 3 分鐘做好。你可以先離開這一頁；做好時，右上角的鈴鐺會通知你。/),
+      screen.getByText(/通常大約 3 分鐘做好。你可以先離開這一頁；做好時會跳出通知，點一下就能打開。/),
     ).toBeTruthy();
   });
 
   it("says nothing about waiting when there is no estimate and no leave note", () => {
     render(<RunProgressPanel progress={{ ...p, estimate_secs: undefined }} onClose={vi.fn()} />);
-    expect(screen.queryByText(/右上角的鈴鐺/)).toBeNull();
+    expect(screen.queryByText(/會跳出通知/)).toBeNull();
   });
 });
 
 describe("notificationLine for worksheet_ready", () => {
-  it("links to the prep session when there is one", () => {
+  it("links to the worksheet, not to whichever one its conversation shows", () => {
     expect(
       notificationLine({
         id: 1,
@@ -63,18 +63,18 @@ describe("notificationLine for worksheet_ready", () => {
         created_at: "2026-12-14T00:00:00Z",
         read_at: null,
       } as NotificationItem),
-    ).toEqual({ text: "〈The Umbrella Stand〉做好了", to: "/prep/3" });
+    ).toEqual({ text: "〈The Umbrella Stand〉做好了", to: "/worksheets/7" });
   });
 
-  it("falls back to the worksheet when there is no prep session", () => {
+  it("falls back to the prep session when there is no worksheet id", () => {
     expect(
       notificationLine({
         id: 2,
         kind: "worksheet_ready",
-        payload: { worksheet_id: 7, title: "The Umbrella Stand" },
+        payload: { title: "The Umbrella Stand", prep_session_id: 3 },
         created_at: "2026-12-14T00:00:00Z",
         read_at: null,
       } as NotificationItem),
-    ).toEqual({ text: "〈The Umbrella Stand〉做好了", to: "/worksheets/7" });
+    ).toEqual({ text: "〈The Umbrella Stand〉做好了", to: "/prep/3" });
   });
 });
