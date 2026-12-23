@@ -12,6 +12,8 @@ export const PANE_WIDTH_KEY = "manna_dls_material_pane_width";
 export const MY_WORK_VIEW_KEY = "manna.mywork.view";
 export const FIRST_CLASS_SKIPPED_KEY = "manna.firstClassSkipped";
 export const REMOTE_KEY = "manna_dls_remote";
+/** The newest notification a 「學習單做好了」 pop-up has been decided for, shared by the tabs. */
+export const NOTICE_SEEN_KEY = "manna.noticeSeen";
 /** Who is signed in on this device, and the lessons in progress as it last saw them (offline reopening). */
 export const TEACHER_STORAGE_KEY = "manna_dls_teacher";
 export const RUN_SNAPSHOT_PREFIX = "manna_dls_run:";

@@ -26,7 +26,7 @@ const DEFAULT_LIMIT: i64 = 30;
 pub enum Kind {
     Borrowed,
     Sticker,
-    /// A worksheet the teacher left while it was being made is done (issue #547).
+    /// A worksheet is done being made (issue #547).
     WorksheetReady,
 }
 

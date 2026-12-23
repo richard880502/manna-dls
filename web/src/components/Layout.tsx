@@ -13,6 +13,7 @@ import { DemoBanner, Loading } from "./common";
 import { ResumeRun } from "./record/ResumeRun";
 import { Sidebar } from "./shell/Sidebar";
 import { TopBar } from "./shell/TopBar";
+import { WorksheetNotices } from "./shell/WorksheetNotices";
 import type { Home } from "../api/types";
 import type { HomeLoad } from "./shell/useShellHome";
 
@@ -215,6 +216,8 @@ export function Layout() {
         跳到主要內容
       </a>
       <DemoBanner />
+      {/* Not on the in-class console: nothing there may invite a stray tap. */}
+      <WorksheetNotices hidden={RUN_CONSOLE_PATH.test(pathname)} />
       <div className={`shell${collapsed ? " is-collapsed" : ""}${drawerOpen ? " is-drawer-open" : ""}`}>
         <Sidebar
           id={SIDEBAR_ID}
