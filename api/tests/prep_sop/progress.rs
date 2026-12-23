@@ -13,6 +13,7 @@ use std::time::Duration;
 use axum::http::StatusCode;
 use serde_json::{json, Value};
 
+use common::fixtures::last_turn as last;
 use common::fixtures::passage;
 
 const POLL: Duration = Duration::from_millis(15);
@@ -312,10 +313,6 @@ async fn rows_from_before_progress_have_none() {
 }
 
 // ---------------------------------------------------------------- the prep conversation
-
-fn last(session: &Value) -> Value {
-    session["turns"].as_array().unwrap().last().unwrap().clone()
-}
 
 /// Polls the session until its last turn's progress is over (its SIOP 自我檢核 included),
 /// watching that progress.

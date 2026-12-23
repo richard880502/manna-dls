@@ -6,6 +6,7 @@ use crate::common;
 use axum::http::{Method, StatusCode};
 use serde_json::{json, Value};
 
+use common::fixtures::last_turn;
 use common::fixtures::passage;
 use common::{err_message, TestApp};
 
@@ -45,7 +46,7 @@ async fn made(app: &TestApp, t: &str, approach: &str, request: &str) -> Value {
     let (s, v) = start(app, t, json!({ "pattern": ask(approach) }), request).await;
     assert_eq!(s, StatusCode::CREATED, "{v}");
     let session = app.wait_session(t, v["id"].as_i64().unwrap()).await;
-    let turn = session["turns"].as_array().unwrap().last().unwrap().clone();
+    let turn = last_turn(&session);
     assert_eq!(turn["kind"], "pattern");
     assert_eq!(turn["status"], "done", "{turn}");
     app.wait_worksheet(t, turn["worksheet"]["id"].as_i64().unwrap())
@@ -581,7 +582,7 @@ async fn manna_may_not_tell_the_rule_when_changing_the_sheet() {
             .await;
         assert_eq!(s, StatusCode::ACCEPTED, "{v}");
         let done = app.wait_session(&t, session).await;
-        let turn = done["turns"].as_array().unwrap().last().unwrap().clone();
+        let turn = last_turn(&done);
         assert_eq!(turn["status"], "done", "{turn}");
         let (_, after) = app.get(&format!("/api/worksheets/{id}"), Some(&t)).await;
         let told = block(&after, "read").to_string().contains("S + V");

@@ -12,6 +12,7 @@ use manna_api::worksheet::images::ImageConfig;
 use serde_json::{json, Value};
 
 use common::db::usage;
+use common::fixtures::last_turn;
 use common::fixtures::{UMBRELLA_1, UMBRELLA_3, UMBRELLA_4};
 use common::storage::{fake_images, TempDir};
 
@@ -70,7 +71,7 @@ async fn chat(app: &common::TestApp, t: &str, id: i64, request: &str) -> Value {
     let (s, v) = chat_raw(app, t, id, request).await;
     assert_eq!(s, StatusCode::ACCEPTED, "{v}");
     let done = app.wait_session(t, id).await;
-    done["turns"].as_array().unwrap().last().unwrap().clone()
+    last_turn(&done)
 }
 
 async fn worksheet(app: &common::TestApp, t: &str, ws: i64) -> Value {
@@ -621,7 +622,7 @@ async fn a_worksheet_changed_during_the_turn_fails_the_turn_and_applies_nothing(
         .await;
     assert_eq!(s, StatusCode::OK, "{v}");
     let done = app.wait_session(&t, id).await;
-    let turn = done["turns"].as_array().unwrap().last().unwrap().clone();
+    let turn = last_turn(&done);
     assert_eq!(turn["status"], "failed", "{turn}");
     assert!(turn["error"].as_str().unwrap().contains("被改過"));
     let after = worksheet(&app, &t, ws).await;

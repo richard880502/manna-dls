@@ -481,6 +481,12 @@ impl TestApp {
         v["id"].as_i64().unwrap()
     }
 
+    pub async fn create_prep_session(&self, token: &str, body: Value) -> Value {
+        let (s, v) = self.post("/api/prep-sessions", Some(token), body).await;
+        assert_eq!(s, StatusCode::CREATED, "{v}");
+        v
+    }
+
     pub async fn create_lesson(&self, token: &str, unit_id: i64, title: &str) -> i64 {
         let (s, v) = self
             .post(

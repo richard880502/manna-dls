@@ -4,6 +4,7 @@
 use crate::common;
 
 use axum::http::{Method, StatusCode};
+use common::fixtures::last_turn;
 use common::fixtures::passage;
 use serde_json::{json, Value};
 
@@ -40,7 +41,7 @@ async fn activity(app: &common::TestApp, t: &str, profile: &str, marker: &str) -
     assert_eq!(s, StatusCode::CREATED, "{v}");
     let id = v["id"].as_i64().unwrap();
     let done = app.wait_session(t, id).await;
-    let turn = done["turns"].as_array().unwrap().last().unwrap().clone();
+    let turn = last_turn(&done);
     assert_eq!(turn["status"], "done", "{turn}");
     (id, turn)
 }

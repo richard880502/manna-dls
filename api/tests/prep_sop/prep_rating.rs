@@ -1,96 +1,16 @@
 //! 滿意度調查 (#616): a 1–5 satisfaction rating at the end of a compared, finished result.
 //!
 //! A turn is rateable when it belongs to the teacher, ran with a compared model, is `done`, and
-//! its kind is a result kind. The helpers mirror `blind_test.rs` (a round with `fake-a`, a
-//! worksheet session, `settled`, `last_turn`).
+//! its kind is a result kind. The set-up is `blind_test.rs`'s (a round with `fake-a`, a
+//! worksheet session, `settled`).
 
 use crate::common;
 
 use axum::http::StatusCode;
 use serde_json::{json, Value};
 
-use common::fixtures::UMBRELLA as P;
-
-/// A round with the given models (`(name, weight)`), made directly with SQL.
-async fn round(app: &common::TestApp, models: &[(&str, i32)]) -> (i64, Vec<i64>) {
-    let (_, pi) = app.account("PI-PR", "general", "pi").await;
-    let round_id: i64 =
-        sqlx::query_scalar("INSERT INTO blind_rounds (started_by) VALUES ($1) RETURNING id")
-            .bind(pi)
-            .fetch_one(&app.db)
-            .await
-            .expect("blind round");
-    let mut model_ids = Vec::new();
-    for (i, (name, weight)) in models.iter().enumerate() {
-        let settings = json!({
-            "provider": "fake",
-            "model": name,
-            "effort": "medium",
-            "timeout_secs": 60,
-            "thinking": false,
-        });
-        let test_id: i64 = sqlx::query_scalar(
-            "INSERT INTO blind_model_tests (actor_id, settings, ok, latency_ms)
-             VALUES ($1, $2, true, 100) RETURNING id",
-        )
-        .bind(pi)
-        .bind(&settings)
-        .fetch_one(&app.db)
-        .await
-        .expect("blind model test");
-        let model_id: i64 = sqlx::query_scalar(
-            "INSERT INTO blind_round_models
-                (round_id, position, settings, provider, model, weight, test_id)
-             VALUES ($1, $2, $3, 'fake', $4, $5, $6) RETURNING id",
-        )
-        .bind(round_id)
-        .bind(i as i32)
-        .bind(&settings)
-        .bind(name)
-        .bind(weight)
-        .bind(test_id)
-        .fetch_one(&app.db)
-        .await
-        .expect("blind round model");
-        model_ids.push(model_id);
-    }
-    (round_id, model_ids)
-}
-
-fn session_body() -> Value {
-    json!({
-        "kind": "worksheet",
-        "material": {"title": "The Umbrella Stand", "text": P.join("\n\n")},
-    })
-}
-
-async fn create_session(app: &common::TestApp, t: &str) -> Value {
-    let (s, v) = app
-        .post("/api/prep-sessions", Some(t), session_body())
-        .await;
-    assert_eq!(s, StatusCode::CREATED, "{v}");
-    v
-}
-
-fn last_turn(session: &Value) -> Value {
-    session["turns"].as_array().unwrap().last().unwrap().clone()
-}
-
-/// Waits until the session's last turn is done and its SIOP self-check is no longer running.
-async fn settled(app: &common::TestApp, t: &str, id: i64) -> Value {
-    app.poll_until(
-        &format!("/api/prep-sessions/{id}"),
-        t,
-        |v| {
-            let turns = v["turns"].as_array().expect("turns");
-            let last = turns.last().expect("at least one turn");
-            v["running"] == false
-                && !matches!(last["siop_check"]["status"].as_str(), Some("running"))
-        },
-        "prep session and its self-check",
-    )
-    .await
-}
+use super::blind_test::{create_session, round, settled};
+use common::fixtures::last_turn;
 
 /// A compared, finished worksheet turn: a round with `fake-a`, then a settled worksheet session.
 /// Returns the session JSON and the turn; the turn is rateable and carries no rating yet.

@@ -9,40 +9,11 @@ use crate::common;
 use axum::http::{Method, StatusCode};
 use serde_json::{json, Value};
 
-use common::fixtures::passage;
+use super::prep_sessions::post_turn;
+use common::fixtures::{last_turn as last, passage, session_id as sid};
 
 fn material(marker: &str) -> Value {
     json!({ "title": "The Umbrella Stand", "text": passage(marker) })
-}
-
-async fn create(app: &common::TestApp, t: &str, body: Value) -> Value {
-    let (s, v) = app.post("/api/prep-sessions", Some(t), body).await;
-    assert_eq!(s, StatusCode::CREATED, "{v}");
-    v
-}
-
-async fn post_turn(app: &common::TestApp, t: &str, id: i64, body: Value) -> (StatusCode, Value) {
-    app.post(&format!("/api/prep-sessions/{id}/turns"), Some(t), body)
-        .await
-}
-
-async fn patch(app: &common::TestApp, t: &str, id: i64, body: Value) -> (StatusCode, Value) {
-    app.send(
-        Method::PATCH,
-        &format!("/api/prep-sessions/{id}"),
-        Some(t),
-        Some("application/json"),
-        body.to_string().into_bytes(),
-    )
-    .await
-}
-
-fn last(session: &Value) -> Value {
-    session["turns"].as_array().unwrap().last().unwrap().clone()
-}
-
-fn sid(session: &Value) -> i64 {
-    session["id"].as_i64().unwrap()
 }
 
 async fn worksheet(app: &common::TestApp, t: &str, turn: &Value) -> Value {
@@ -177,21 +148,21 @@ async fn comprehension_turns_carry_the_options_and_the_request() {
     let template_id = ready_template(&app, &t).await;
     let request = "多出一點關於鄰居想法改變的題目";
     let objective = "能說出鄰居對雨傘架的想法怎麼改變";
-    let started = create(
-        &app,
-        &t,
-        json!({
-            "kind": "comprehension", "request": request, "material": material(""),
-            "template_id": template_id,
-            "options": {
-                "bloom": ["evaluate", "remember", "analyze", "remember"],
-                "question_count": 5,
-                "answer_formats": ["簡答題", "選擇題"],
-                "content_objective": format!("  {objective}  "),
-            },
-        }),
-    )
-    .await;
+    let started = app
+        .create_prep_session(
+            &t,
+            json!({
+                "kind": "comprehension", "request": request, "material": material(""),
+                "template_id": template_id,
+                "options": {
+                    "bloom": ["evaluate", "remember", "analyze", "remember"],
+                    "question_count": 5,
+                    "answer_formats": ["簡答題", "選擇題"],
+                    "content_objective": format!("  {objective}  "),
+                },
+            }),
+        )
+        .await;
     let id = sid(&started);
     // Echoed in their order, without the keys that are not set.
     assert_eq!(
@@ -290,12 +261,12 @@ async fn a_bare_label_is_no_request() {
     let app = test_app!();
     let t = app.teacher("T-PB-2", "general").await;
     // The home page sends its chip label when nothing was typed.
-    let session = create(
-        &app,
-        &t,
-        json!({ "kind": "kit", "request": "分層練習", "material": material("") }),
-    )
-    .await;
+    let session = app
+        .create_prep_session(
+            &t,
+            json!({ "kind": "kit", "request": "分層練習", "material": material("") }),
+        )
+        .await;
     assert_eq!(session["options"], json!({}));
     let done = app.wait_session(&t, sid(&session)).await;
     let turn = last(&done);
@@ -314,12 +285,12 @@ async fn a_bare_label_is_no_request() {
     assert_eq!(n, 6);
 
     // The new name is a bare label too.
-    let session = create(
-        &app,
-        &t,
-        json!({ "kind": "kit", "request": "差異化學習單", "material": material("") }),
-    )
-    .await;
+    let session = app
+        .create_prep_session(
+            &t,
+            json!({ "kind": "kit", "request": "差異化學習單", "material": material("") }),
+        )
+        .await;
     let done = app.wait_session(&t, sid(&session)).await;
     let ws = worksheet(&app, &t, &last(&done)).await;
     assert_eq!(ws["request"], "");
@@ -385,62 +356,83 @@ async fn options_are_validated_echoed_and_patched() {
     assert_eq!(count("materials").await, 0, "nothing stored on a 400");
 
     // Explicit `null`s are the same as leaving the keys out.
-    let session = create(
-        &app,
-        &t,
-        json!({ "kind": "resources", "topic": "trust",
+    let session = app
+        .create_prep_session(
+            &t,
+            json!({ "kind": "resources", "topic": "trust",
                 "options": { "bloom": null, "question_count": null, "content_objective": "" } }),
-    )
-    .await;
+        )
+        .await;
     let id = sid(&session);
     assert_eq!(session["options"], json!({}));
     app.wait_session(&t, id).await;
 
-    let (s, v) = patch(&app, &t, id, json!({ "options": { "question_count": 6 } })).await;
+    let (s, v) = app
+        .patch(
+            &format!("/api/prep-sessions/{id}"),
+            Some(&t),
+            json!({ "options": { "question_count": 6 } }),
+        )
+        .await;
     assert_eq!(s, StatusCode::OK, "{v}");
     assert_eq!(v["options"], json!({ "question_count": 6 }));
-    let (_, v) = patch(&app, &t, id, json!({ "title": "信任" })).await;
+    let (_, v) = app
+        .patch(
+            &format!("/api/prep-sessions/{id}"),
+            Some(&t),
+            json!({ "title": "信任" }),
+        )
+        .await;
     assert_eq!(v["options"], json!({ "question_count": 6 }), "absent: kept");
-    let (s, v) = patch(
-        &app,
-        &t,
-        id,
-        json!({ "options": { "bloom_counts": { "apply": 3, "remember": 0 } } }),
-    )
-    .await;
+    let (s, v) = app
+        .patch(
+            &format!("/api/prep-sessions/{id}"),
+            Some(&t),
+            json!({ "options": { "bloom_counts": { "apply": 3, "remember": 0 } } }),
+        )
+        .await;
     assert_eq!(s, StatusCode::OK, "{v}");
     assert_eq!(
         v["options"],
         json!({ "bloom_counts": { "remember": 0, "apply": 3 } }),
         "replaced as a whole"
     );
-    let (s, v) = patch(&app, &t, id, json!({ "options": { "question_count": 99 } })).await;
+    let (s, v) = app
+        .patch(
+            &format!("/api/prep-sessions/{id}"),
+            Some(&t),
+            json!({ "options": { "question_count": 99 } }),
+        )
+        .await;
     assert_eq!(s, StatusCode::BAD_REQUEST, "{v}");
     let (_, v) = app.get(&format!("/api/prep-sessions/{id}"), Some(&t)).await;
     assert_eq!(
         v["options"],
         json!({ "bloom_counts": { "remember": 0, "apply": 3 } })
     );
-    let (s, v) = patch(&app, &t, id, json!({ "options": null })).await;
+    let (s, v) = app
+        .patch(
+            &format!("/api/prep-sessions/{id}"),
+            Some(&t),
+            json!({ "options": null }),
+        )
+        .await;
     assert_eq!(s, StatusCode::OK, "{v}");
     assert_eq!(v["options"], json!({}));
 
     // Options patched in go into the next worksheet.
-    let session = create(
-        &app,
-        &t,
-        json!({ "kind": "activity", "material": material("") }),
-    )
-    .await;
+    let session = app
+        .create_prep_session(&t, json!({ "kind": "activity", "material": material("") }))
+        .await;
     let id = sid(&session);
     app.wait_session(&t, id).await;
-    let (s, _) = patch(
-        &app,
-        &t,
-        id,
-        json!({ "options": { "bloom_counts": { "apply": 3 }, "answer_formats": ["填空題"] } }),
-    )
-    .await;
+    let (s, _) = app
+        .patch(
+            &format!("/api/prep-sessions/{id}"),
+            Some(&t),
+            json!({ "options": { "bloom_counts": { "apply": 3 }, "answer_formats": ["填空題"] } }),
+        )
+        .await;
     assert_eq!(s, StatusCode::OK);
     let (s, _) = post_turn(&app, &t, id, json!({ "kind": "comprehension" })).await;
     assert_eq!(s, StatusCode::ACCEPTED);
@@ -461,13 +453,13 @@ async fn the_activity_plan_tags_its_steps_with_bloom_levels() {
     let t = app.teacher("T-PB-4", "general").await;
     let objective = "能用 trust 說出自己的經驗";
     let request = "活動要有小組討論";
-    let session = create(
-        &app,
-        &t,
-        json!({ "kind": "activity", "request": request, "material": material(""),
+    let session = app
+        .create_prep_session(
+            &t,
+            json!({ "kind": "activity", "request": request, "material": material(""),
                 "options": { "content_objective": objective } }),
-    )
-    .await;
+        )
+        .await;
     let id = sid(&session);
     let done = app.wait_session(&t, id).await;
     let turn = last(&done);
@@ -521,12 +513,12 @@ async fn the_activity_plan_tags_its_steps_with_bloom_levels() {
     assert!(!snapshot.to_string().contains("umbrella stand outside"));
 
     // A later chip: the session's request; nothing set reads 「（沒有）」.
-    let plain = create(
-        &app,
-        &t,
-        json!({ "kind": "activity", "request": "課堂活動", "material": material("") }),
-    )
-    .await;
+    let plain = app
+        .create_prep_session(
+            &t,
+            json!({ "kind": "activity", "request": "課堂活動", "material": material("") }),
+        )
+        .await;
     app.wait_session(&t, sid(&plain)).await;
     let rows = calls(&app, "prep_activity").await;
     assert_eq!(rows[1].2["inputs"]["teacher_objective"], "（沒有）");
@@ -538,12 +530,12 @@ async fn an_activity_downloads_as_its_teaching_flow() {
     let app = test_app!();
     let t = app.teacher("T-PB-11", "general").await;
     let other = app.teacher("T-PB-12", "general").await;
-    let session = create(
-        &app,
-        &t,
-        json!({ "kind": "activity", "request": "課堂活動", "material": material("") }),
-    )
-    .await;
+    let session = app
+        .create_prep_session(
+            &t,
+            json!({ "kind": "activity", "request": "課堂活動", "material": material("") }),
+        )
+        .await;
     let id = sid(&session);
     let done = app.wait_session(&t, id).await;
     let turn = last(&done);
@@ -629,12 +621,12 @@ async fn an_activity_downloads_as_its_teaching_flow() {
     assert_eq!(r.status, StatusCode::BAD_REQUEST);
 
     // A failed 課堂活動 has no plan: nothing to download.
-    let failed = create(
-        &app,
-        &t,
-        json!({ "kind": "activity", "material": material("FAKE_PREP_NO_PLAN") }),
-    )
-    .await;
+    let failed = app
+        .create_prep_session(
+            &t,
+            json!({ "kind": "activity", "material": material("FAKE_PREP_NO_PLAN") }),
+        )
+        .await;
     let failed_id = sid(&failed);
     let turn = last(&app.wait_session(&t, failed_id).await);
     assert_eq!(turn["status"], "failed", "{turn}");
@@ -644,12 +636,12 @@ async fn an_activity_downloads_as_its_teaching_flow() {
     assert!(message(&v).contains("沒有完成"), "{v}");
 
     // While it runs: 409.
-    let slow = create(
-        &app,
-        &t,
-        json!({ "kind": "activity", "request": "慢一點 FAKE_SLOW", "material": material("") }),
-    )
-    .await;
+    let slow = app
+        .create_prep_session(
+            &t,
+            json!({ "kind": "activity", "request": "慢一點 FAKE_SLOW", "material": material("") }),
+        )
+        .await;
     let turn = last(&slow);
     assert_eq!(turn["status"], "running");
     let r = activity_raw(&app, &t, sid(&slow), turn["id"].as_i64().unwrap(), "").await;
@@ -676,12 +668,8 @@ async fn a_kit_makes_a_plan_and_a_tiered_worksheet_and_exports_them() {
     let app = test_app!();
     let t = app.teacher("T-PB-5", "general").await;
     let other = app.teacher("T-PB-6", "general").await;
-    let session = create(
-        &app,
-        &t,
-        json!({ "kind": "kit", "request": "教學套件", "material": material(""),
-                "options": { "bloom_counts": { "remember": 2, "understand": 1, "analyze": 1, "create": 1 } } }),
-    )
+    let session = app.create_prep_session(&t, json!({ "kind": "kit", "request": "教學套件", "material": material(""),
+                "options": { "bloom_counts": { "remember": 2, "understand": 1, "analyze": 1, "create": 1 } } }))
     .await;
     let id = sid(&session);
     let first = last(&session);
@@ -865,13 +853,13 @@ async fn a_running_kit_cannot_be_downloaded() {
     let app = test_app!();
     let t = app.teacher("T-PB-7", "general").await;
     // Every call waits: the kit stays running for a while.
-    let session = create(
-        &app,
-        &t,
-        json!({ "kind": "kit", "request": "慢一點 FAKE_SLOW", "material": material(""),
+    let session = app
+        .create_prep_session(
+            &t,
+            json!({ "kind": "kit", "request": "慢一點 FAKE_SLOW", "material": material(""),
                 "options": { "bloom_counts": { "remember": 3 } } }),
-    )
-    .await;
+        )
+        .await;
     let id = sid(&session);
     let turn = last(&session);
     assert_eq!(turn["status"], "running");
@@ -893,12 +881,12 @@ async fn a_kit_with_a_failed_part_keeps_the_other() {
     let long: Vec<String> = (1..=41)
         .map(|i| format!("Paragraph number {i} says something about umbrellas."))
         .collect();
-    let session = create(
-        &app,
-        &t,
-        json!({ "kind": "kit", "material": { "title": "Long", "text": long.join("\n\n") } }),
-    )
-    .await;
+    let session = app
+        .create_prep_session(
+            &t,
+            json!({ "kind": "kit", "material": { "title": "Long", "text": long.join("\n\n") } }),
+        )
+        .await;
     let id = sid(&session);
     let done = app.wait_session(&t, id).await;
     let turn = last(&done);
@@ -906,12 +894,12 @@ async fn a_kit_with_a_failed_part_keeps_the_other() {
     assert_eq!(turn["result"]["steps"].as_array().unwrap().len(), 3);
 
     // The plan fails: the worksheet is kept.
-    let session = create(
-        &app,
-        &t,
-        json!({ "kind": "kit", "material": material("FAKE_PREP_NO_PLAN") }),
-    )
-    .await;
+    let session = app
+        .create_prep_session(
+            &t,
+            json!({ "kind": "kit", "material": material("FAKE_PREP_NO_PLAN") }),
+        )
+        .await;
     let id = sid(&session);
     let done = app.wait_session(&t, id).await;
     let turn = last(&done);
@@ -931,12 +919,12 @@ async fn a_kit_with_a_failed_part_keeps_the_other() {
     assert_eq!(done["next"], json!([]));
 
     // Both fail: one message for both, nothing to download.
-    let session = create(
-        &app,
-        &t,
-        json!({ "kind": "kit", "material": material("FAKE_BLOCK") }),
-    )
-    .await;
+    let session = app
+        .create_prep_session(
+            &t,
+            json!({ "kind": "kit", "material": material("FAKE_BLOCK") }),
+        )
+        .await;
     let id = sid(&session);
     let done = app.wait_session(&t, id).await;
     let turn = last(&done);
@@ -976,7 +964,9 @@ fn item_levels(ws: &Value) -> Vec<Vec<(String, Value, Value)>> {
 async fn a_chat_edit_keeps_the_tiers_of_a_tiered_worksheet() {
     let app = test_app!();
     let t = app.teacher("T-PB-9", "general").await;
-    let session = create(&app, &t, json!({ "kind": "kit", "material": material("") })).await;
+    let session = app
+        .create_prep_session(&t, json!({ "kind": "kit", "material": material("") }))
+        .await;
     let id = sid(&session);
     let done = app.wait_session(&t, id).await;
     let ws_turn = last(&done);
@@ -1075,17 +1065,17 @@ async fn a_worksheet_turn_makes_exactly_the_core_questions_asked() {
     let app = test_app!();
     let t = app.teacher("T-PB-288a", "general").await;
     for count in [3usize, 6usize] {
-        let started = create(
-            &app,
-            &t,
-            json!({
-                "kind": "worksheet",
-                "request": "",
-                "material": material(""),
-                "options": { "question_count": count },
-            }),
-        )
-        .await;
+        let started = app
+            .create_prep_session(
+                &t,
+                json!({
+                    "kind": "worksheet",
+                    "request": "",
+                    "material": material(""),
+                    "options": { "question_count": count },
+                }),
+            )
+            .await;
         let id = sid(&started);
         let done = app.wait_session(&t, id).await;
         let turn = last(&done);
@@ -1129,16 +1119,16 @@ async fn a_worksheet_turn_makes_exactly_the_core_questions_asked() {
 async fn a_worksheet_turn_without_a_count_keeps_two_per_paragraph() {
     let app = test_app!();
     let t = app.teacher("T-PB-288b", "general").await;
-    let started = create(
-        &app,
-        &t,
-        json!({
-            "kind": "worksheet",
-            "request": "",
-            "material": material(""),
-        }),
-    )
-    .await;
+    let started = app
+        .create_prep_session(
+            &t,
+            json!({
+                "kind": "worksheet",
+                "request": "",
+                "material": material(""),
+            }),
+        )
+        .await;
     let id = sid(&started);
     let done = app.wait_session(&t, id).await;
     let turn = last(&done);
@@ -1166,18 +1156,18 @@ async fn a_worksheet_turn_without_a_count_keeps_two_per_paragraph() {
 async fn the_sessions_picture_asks_reach_its_worksheet() {
     let app = test_app!();
     let t = app.teacher("T-PB-PIC", "general").await;
-    let started = create(
-        &app,
-        &t,
-        json!({
-            "kind": "comprehension", "material": material(""),
-            "options": { "pictures": [
-                { "place": "exit_ticket", "what": "" },
-                { "place": "tasks", "what": "  一把   雨傘 " },
-            ] },
-        }),
-    )
-    .await;
+    let started = app
+        .create_prep_session(
+            &t,
+            json!({
+                "kind": "comprehension", "material": material(""),
+                "options": { "pictures": [
+                    { "place": "exit_ticket", "what": "" },
+                    { "place": "tasks", "what": "  一把   雨傘 " },
+                ] },
+            }),
+        )
+        .await;
     let asks = json!([
         { "place": "tasks", "what": "一把 雨傘" },
         { "place": "exit_ticket", "what": "" },
@@ -1191,13 +1181,13 @@ async fn the_sessions_picture_asks_reach_its_worksheet() {
         .iter()
         .any(|b| b["image_slots"][0]["prompt_en"] == "一把 雨傘"));
 
-    let (s, v) = patch(
-        &app,
-        &t,
-        sid(&started),
-        json!({ "options": { "pictures": [{ "place": "tasks" }, { "place": "tasks" }] } }),
-    )
-    .await;
+    let (s, v) = app
+        .patch(
+            &format!("/api/prep-sessions/{}", sid(&started)),
+            Some(&t),
+            json!({ "options": { "pictures": [{ "place": "tasks" }, { "place": "tasks" }] } }),
+        )
+        .await;
     assert_eq!(s, StatusCode::BAD_REQUEST, "{v}");
     assert_eq!(message(&v), "同一個位置只能指定一張圖。");
 }

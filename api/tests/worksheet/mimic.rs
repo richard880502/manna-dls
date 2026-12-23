@@ -14,6 +14,7 @@ use common::db::count;
 use common::db::usage;
 use common::err_message;
 use common::fixtures::passage;
+use common::fixtures::{last_turn as last, session_id as sid};
 use common::storage::TempDir;
 use common::Part;
 
@@ -40,20 +41,6 @@ fn worksheet_text(marker: &str) -> String {
     )
 }
 
-async fn create(app: &common::TestApp, t: &str, body: Value) -> Value {
-    let (s, v) = app.post("/api/prep-sessions", Some(t), body).await;
-    assert_eq!(s, StatusCode::CREATED, "{v}");
-    v
-}
-
-fn last(session: &Value) -> Value {
-    session["turns"].as_array().unwrap().last().unwrap().clone()
-}
-
-fn sid(session: &Value) -> i64 {
-    session["id"].as_i64().unwrap()
-}
-
 // ---------------------------------------------------------------- one step from a sample
 
 #[tokio::test]
@@ -66,16 +53,16 @@ async fn a_sample_becomes_a_template_and_the_first_turn_follows_it() {
     let sample_id = sample["id"].as_i64().unwrap();
     assert_eq!(sample["looks_like_worksheet"], true);
 
-    let started = create(
-        &app,
-        &t,
-        json!({
-            "kind": "worksheet",
-            "material": { "title": "The Umbrella Stand", "text": passage("") },
-            "template_material_id": sample_id,
-        }),
-    )
-    .await;
+    let started = app
+        .create_prep_session(
+            &t,
+            json!({
+                "kind": "worksheet",
+                "material": { "title": "The Umbrella Stand", "text": passage("") },
+                "template_material_id": sample_id,
+            }),
+        )
+        .await;
     let id = sid(&started);
     // A new template, the session's template from the start.
     let template_id = started["template"]["id"]
@@ -223,15 +210,11 @@ async fn a_ready_template_of_the_sample_is_reused() {
 
     // The article carries FAKE_TPL_BAD_BLOOM: the first item of each block gets a level outside
     // the six, which the server drops.
-    let started = create(
-        &app,
-        &t,
-        json!({
+    let started = app.create_prep_session(&t, json!({
             "kind": "worksheet",
             "material": { "title": "The Umbrella Stand", "text": passage("FAKE_TPL_BAD_BLOOM") },
             "template_material_id": sample_id,
-        }),
-    )
+        }))
     .await;
     assert_eq!(started["template"]["id"], template_id);
     assert_eq!(started["template"]["title"], "我的閱讀學習單");
@@ -273,17 +256,17 @@ async fn a_ready_template_of_the_sample_is_reused() {
     // `template_id` wins: the sample is then ignored (even one that could not be used).
     let other = app.teacher("T-MIMIC-3", "general").await;
     let theirs = app.paste(&other, "Theirs", &worksheet_text("")).await;
-    let s2 = create(
-        &app,
-        &t,
-        json!({
-            "kind": "worksheet",
-            "material_id": done["material"]["id"],
-            "template_id": template_id,
-            "template_material_id": theirs["id"],
-        }),
-    )
-    .await;
+    let s2 = app
+        .create_prep_session(
+            &t,
+            json!({
+                "kind": "worksheet",
+                "material_id": done["material"]["id"],
+                "template_id": template_id,
+                "template_material_id": theirs["id"],
+            }),
+        )
+        .await;
     assert_eq!(s2["template"]["id"], template_id);
     app.wait_session(&t, sid(&s2)).await;
     assert_eq!(
@@ -301,16 +284,16 @@ async fn a_failed_extraction_fails_the_turn_and_try_again_extracts_again() {
         .paste(&t, "Broken Worksheet", &worksheet_text("FAKE_BLOCK"))
         .await;
     let sample_id = sample["id"].as_i64().unwrap();
-    let started = create(
-        &app,
-        &t,
-        json!({
-            "kind": "worksheet",
-            "material": { "title": "The Umbrella Stand", "text": passage("") },
-            "template_material_id": sample_id,
-        }),
-    )
-    .await;
+    let started = app
+        .create_prep_session(
+            &t,
+            json!({
+                "kind": "worksheet",
+                "material": { "title": "The Umbrella Stand", "text": passage("") },
+                "template_material_id": sample_id,
+            }),
+        )
+        .await;
     let id = sid(&started);
     let template_id = started["template"]["id"].as_i64().unwrap();
     let failed = app.wait_session(&t, id).await;
@@ -573,11 +556,7 @@ async fn a_long_worksheet_like_text_is_no_longer_refused() {
 
     // 46 paragraphs: no 40-paragraph refusal, whatever the text looks like. (The web app says
     // "looks like a worksheet" before generating, from the material's own flag.)
-    let s1 = create(
-        &app,
-        &t,
-        json!({ "kind": "worksheet", "material": { "title": "L3 Worksheet", "text": long_worksheet() } }),
-    )
+    let s1 = app.create_prep_session(&t, json!({ "kind": "worksheet", "material": { "title": "L3 Worksheet", "text": long_worksheet() } }))
     .await;
     assert!(s1["material"]["id"].is_i64());
     let done = app.wait_session(&t, sid(&s1)).await;
@@ -587,11 +566,7 @@ async fn a_long_worksheet_like_text_is_no_longer_refused() {
         .to_string();
     assert!(!error.contains("超過"), "{error}");
 
-    let s2 = create(
-        &app,
-        &t,
-        json!({ "kind": "worksheet", "material": { "title": "Harbor", "text": long_passage() } }),
-    )
+    let s2 = app.create_prep_session(&t, json!({ "kind": "worksheet", "material": { "title": "Harbor", "text": long_passage() } }))
     .await;
     let done = app.wait_session(&t, sid(&s2)).await;
     let error = last(&done)["error"]

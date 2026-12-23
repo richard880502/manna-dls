@@ -6,6 +6,7 @@ use crate::common;
 use axum::http::{Method, StatusCode};
 use serde_json::{json, Value};
 
+use common::fixtures::last_turn;
 use common::fixtures::passage;
 use common::{err_message, TestApp};
 
@@ -31,7 +32,7 @@ async fn made(app: &TestApp, t: &str, options: Value, request: &str) -> Value {
     let (s, v) = start(app, t, options, request).await;
     assert_eq!(s, StatusCode::CREATED, "{v}");
     let session = app.wait_session(t, v["id"].as_i64().unwrap()).await;
-    let turn = session["turns"].as_array().unwrap().last().unwrap().clone();
+    let turn = last_turn(&session);
     assert_eq!(turn["kind"], "vocabulary");
     assert_eq!(turn["status"], "done", "{turn}");
     app.wait_worksheet(t, turn["worksheet"]["id"].as_i64().unwrap())

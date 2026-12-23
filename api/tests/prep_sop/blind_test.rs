@@ -9,12 +9,13 @@ use crate::common;
 use axum::http::StatusCode;
 use serde_json::{json, Value};
 
+use common::fixtures::last_turn;
 use common::fixtures::UMBRELLA as P;
 
 /// A round with the given models (`(name, weight)`), made directly with SQL: a passing
 /// `blind_model_tests` row per model, one `blind_rounds` row and the `blind_round_models` rows.
 /// Returns the round id and the model ids (in the order given).
-async fn round(app: &common::TestApp, models: &[(&str, i32)]) -> (i64, Vec<i64>) {
+pub(super) async fn round(app: &common::TestApp, models: &[(&str, i32)]) -> (i64, Vec<i64>) {
     let (_, pi) = app.account("PI-BT", "general", "pi").await;
     let round_id: i64 =
         sqlx::query_scalar("INSERT INTO blind_rounds (started_by) VALUES ($1) RETURNING id")
@@ -59,27 +60,19 @@ async fn round(app: &common::TestApp, models: &[(&str, i32)]) -> (i64, Vec<i64>)
     (round_id, model_ids)
 }
 
-fn session_body() -> Value {
+pub(super) fn session_body() -> Value {
     json!({
         "kind": "worksheet",
         "material": {"title": "The Umbrella Stand", "text": P.join("\n\n")},
     })
 }
 
-async fn create_session(app: &common::TestApp, t: &str) -> Value {
-    let (s, v) = app
-        .post("/api/prep-sessions", Some(t), session_body())
-        .await;
-    assert_eq!(s, StatusCode::CREATED, "{v}");
-    v
-}
-
-fn last_turn(session: &Value) -> Value {
-    session["turns"].as_array().unwrap().last().unwrap().clone()
+pub(super) async fn create_session(app: &common::TestApp, t: &str) -> Value {
+    app.create_prep_session(t, session_body()).await
 }
 
 /// Waits until the session's last turn is done and its SIOP self-check is no longer running.
-async fn settled(app: &common::TestApp, t: &str, id: i64) -> Value {
+pub(super) async fn settled(app: &common::TestApp, t: &str, id: i64) -> Value {
     app.poll_until(
         &format!("/api/prep-sessions/{id}"),
         t,

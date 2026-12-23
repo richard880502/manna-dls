@@ -7,6 +7,7 @@ use crate::common;
 use std::time::Duration;
 
 use axum::http::StatusCode;
+use common::fixtures::last_turn;
 use serde_json::{json, Value};
 
 const PASSAGE: &str = "Mrs. Lin put an umbrella stand outside her shop on a rainy Monday.\n\nHer neighbors laughed at the idea. They were sure every umbrella would be gone within a week.\n\nIn the first month, twelve of the thirty umbrellas did disappear. However, something unexpected followed.\n\nToday the stand holds more umbrellas than it did at the start.";
@@ -57,7 +58,7 @@ async fn chat(app: &common::TestApp, t: &str, id: i64, body: Value) -> Value {
         .await;
     assert_eq!(s, StatusCode::ACCEPTED, "{v}");
     let done = app.wait_session(t, id).await;
-    let turn = done["turns"].as_array().unwrap().last().unwrap().clone();
+    let turn = last_turn(&done);
     assert_eq!(turn["status"], "done", "{turn}");
     turn
 }

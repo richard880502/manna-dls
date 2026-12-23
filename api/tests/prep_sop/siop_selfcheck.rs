@@ -9,6 +9,7 @@ use crate::common;
 use axum::http::StatusCode;
 use serde_json::{json, Value};
 
+use common::fixtures::last_turn as last;
 use common::fixtures::UMBRELLA as P;
 
 const CLASSROOM: [&str; 4] = ["10", "18", "25", "26"];
@@ -30,10 +31,6 @@ async fn create(app: &common::TestApp, t: &str, kind: &str, marker: &str) -> Val
         .await;
     assert_eq!(s, StatusCode::CREATED, "{v}");
     v
-}
-
-fn last(session: &Value) -> Value {
-    session["turns"].as_array().unwrap().last().unwrap().clone()
 }
 
 fn check_path(session: i64, turn: i64) -> String {

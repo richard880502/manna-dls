@@ -4,49 +4,14 @@
 
 use crate::common;
 
-use axum::http::{Method, StatusCode};
+use axum::http::StatusCode;
 use serde_json::{json, Value};
 
 use common::db::usage;
-use common::fixtures::passage;
+use common::fixtures::{last_turn as last, session_id as sid};
 
 const NEW_TITLE: &str = "Rainy day: talking about the umbrella stand";
 const NEW_REVIEW: &str = "兩分鐘的同桌討論";
-
-async fn create(app: &common::TestApp, t: &str, body: Value) -> Value {
-    let (s, v) = app.post("/api/prep-sessions", Some(t), body).await;
-    assert_eq!(s, StatusCode::CREATED, "{v}");
-    v
-}
-
-/// A session from pasted material, first turn `kind`.
-async fn pasted(app: &common::TestApp, t: &str, kind: &str, marker: &str) -> Value {
-    create(
-        app,
-        t,
-        json!({ "kind": kind, "material": { "title": "The Umbrella Stand", "text": passage(marker) } }),
-    )
-    .await
-}
-
-async fn put(app: &common::TestApp, path: &str, t: &str, body: Value) -> (StatusCode, Value) {
-    app.send(
-        Method::PUT,
-        path,
-        Some(t),
-        Some("application/json"),
-        body.to_string().into_bytes(),
-    )
-    .await
-}
-
-fn last(session: &Value) -> Value {
-    session["turns"].as_array().unwrap().last().unwrap().clone()
-}
-
-fn sid(session: &Value) -> i64 {
-    session["id"].as_i64().unwrap()
-}
 
 /// A copy of the stored `step` with another `title`.
 fn with_title(step: &Value, title: &str) -> Value {
@@ -59,7 +24,7 @@ fn with_title(step: &Value, title: &str) -> Value {
 async fn a_part_is_saved_and_recorded() {
     let app = test_app!();
     let t = app.teacher("T-PREP-EDIT", "general").await;
-    let session = pasted(&app, &t, "activity", "").await;
+    let session = app.pasted_session(&t, "activity", "").await;
     let id = sid(&session);
     let done = app.wait_session(&t, id).await;
     let turn = last(&done);
@@ -73,13 +38,13 @@ async fn a_part_is_saved_and_recorded() {
     let mut step = plan["steps"][0].clone();
     step["title"] = json!(NEW_TITLE);
     step["minutes"] = json!(15);
-    let (s, answered) = put(
-        &app,
-        &url,
-        &t,
-        json!({ "part": "step", "index": 0, "before": plan["steps"][0], "after": step }),
-    )
-    .await;
+    let (s, answered) = app
+        .put(
+            &url,
+            Some(&t),
+            json!({ "part": "step", "index": 0, "before": plan["steps"][0], "after": step }),
+        )
+        .await;
     assert_eq!(s, StatusCode::OK, "{answered}");
     assert_eq!(answered["result"]["steps"][0]["title"], NEW_TITLE);
     assert_eq!(answered["result"]["steps"][0]["minutes"], 15);
@@ -93,13 +58,13 @@ async fn a_part_is_saved_and_recorded() {
     let review = json!({ "review": plan["review"], "assessment": plan["assessment"] });
     let mut edited_review = review.clone();
     edited_review["review"] = json!(NEW_REVIEW);
-    let (s, answered) = put(
-        &app,
-        &url,
-        &t,
-        json!({ "part": "review", "before": review, "after": edited_review }),
-    )
-    .await;
+    let (s, answered) = app
+        .put(
+            &url,
+            Some(&t),
+            json!({ "part": "review", "before": review, "after": edited_review }),
+        )
+        .await;
     assert_eq!(s, StatusCode::OK, "{answered}");
     assert_eq!(answered["result"]["review"], NEW_REVIEW);
     assert_eq!(answered["result"]["assessment"], plan["assessment"]);
@@ -141,7 +106,7 @@ async fn what_cannot_be_saved() {
     let app = test_app!();
     let t = app.teacher("T-PREP-EDIT-2", "general").await;
     let other = app.teacher("T-PREP-EDIT-3", "general").await;
-    let session = pasted(&app, &t, "activity", "").await;
+    let session = app.pasted_session(&t, "activity", "").await;
     let id = sid(&session);
     let done = app.wait_session(&t, id).await;
     let turn = last(&done);
@@ -188,7 +153,7 @@ async fn what_cannot_be_saved() {
         ),
     ];
     for (name, who, body, want, message) in cases {
-        let (s, v) = put(&app, &url, who, body).await;
+        let (s, v) = app.put(&url, Some(who), body).await;
         assert_eq!(s, want, "{name}: {v}");
         if let Some(message) = message {
             assert_eq!(v["error"]["message"], message, "{name}: {v}");

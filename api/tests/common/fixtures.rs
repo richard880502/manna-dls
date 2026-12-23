@@ -197,7 +197,24 @@ pub fn slots_of(state: &Value) -> Vec<(String, Value)> {
         .collect()
 }
 
+pub fn last_turn(session: &Value) -> Value {
+    session["turns"].as_array().unwrap().last().unwrap().clone()
+}
+
+pub fn session_id(session: &Value) -> i64 {
+    session["id"].as_i64().unwrap()
+}
+
 impl TestApp {
+    /// A session from pasted material, first turn `kind`.
+    pub async fn pasted_session(&self, token: &str, kind: &str, marker: &str) -> Value {
+        self.create_prep_session(
+            token,
+            json!({ "kind": kind, "material": { "title": "The Umbrella Stand", "text": passage(marker) } }),
+        )
+        .await
+    }
+
     pub async fn paste(&self, token: &str, title: &str, text: &str) -> Value {
         self.paste_with_note(token, title, text, "").await
     }
@@ -221,12 +238,12 @@ impl TestApp {
     }
 
     pub async fn session_with_worksheet(&self, token: &str) -> i64 {
-        let (status, body) = self.post(
-            "/api/prep-sessions",
-            Some(token),
-            json!({"kind": "worksheet", "material": {"title": "The Umbrella Stand", "text": passage("")}}),
-        ).await;
-        assert_eq!(status, StatusCode::CREATED, "{body}");
+        let body = self
+            .create_prep_session(
+                token,
+                json!({"kind": "worksheet", "material": {"title": "The Umbrella Stand", "text": passage("")}}),
+            )
+            .await;
         let id = body["id"].as_i64().expect("prep session id");
         let session = self.wait_session(token, id).await;
         let worksheet = session["turns"][0]["worksheet"]["id"]

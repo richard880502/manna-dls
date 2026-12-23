@@ -44,8 +44,7 @@ fn has_poppler() -> bool {
 
 /// A session from pasted material whose first turn is `kind`, finished.
 async fn session(app: &common::TestApp, t: &str, body: Value) -> Value {
-    let (s, v) = app.post("/api/prep-sessions", Some(t), body).await;
-    assert_eq!(s, StatusCode::CREATED, "{v}");
+    let v = app.create_prep_session(t, body).await;
     app.wait_session(t, v["id"].as_i64().unwrap()).await
 }
 

@@ -9,6 +9,7 @@ use serde_json::{json, Value};
 
 use common::db::usage;
 use common::fixtures::passage;
+use common::fixtures::{last_turn as last, session_id as sid};
 
 const CURRICULUM_CSV: &str = "item_code,category,school_track,title,content,source_doc,\
 source_version,source_page,official_code,item_kind,strand,strand_name,stage,subject,advanced,\
@@ -27,44 +28,14 @@ async fn import_curriculum(app: &common::TestApp) {
     assert_eq!(s, StatusCode::OK, "{v}");
 }
 
-async fn patch(app: &common::TestApp, path: &str, t: &str, body: Value) -> (StatusCode, Value) {
-    app.send(
-        Method::PATCH,
-        path,
-        Some(t),
-        Some("application/json"),
-        body.to_string().into_bytes(),
-    )
-    .await
-}
-
-async fn create(app: &common::TestApp, t: &str, body: Value) -> Value {
-    let (s, v) = app.post("/api/prep-sessions", Some(t), body).await;
-    assert_eq!(s, StatusCode::CREATED, "{v}");
-    v
-}
-
-/// A session from pasted material, first turn `kind`.
-async fn pasted(app: &common::TestApp, t: &str, kind: &str, marker: &str) -> Value {
-    create(
-        app,
-        t,
-        json!({ "kind": kind, "material": { "title": "The Umbrella Stand", "text": passage(marker) } }),
-    )
-    .await
-}
-
-async fn post_turn(app: &common::TestApp, t: &str, id: i64, body: Value) -> (StatusCode, Value) {
+pub(super) async fn post_turn(
+    app: &common::TestApp,
+    t: &str,
+    id: i64,
+    body: Value,
+) -> (StatusCode, Value) {
     app.post(&format!("/api/prep-sessions/{id}/turns"), Some(t), body)
         .await
-}
-
-fn last(session: &Value) -> Value {
-    session["turns"].as_array().unwrap().last().unwrap().clone()
-}
-
-fn sid(session: &Value) -> i64 {
-    session["id"].as_i64().unwrap()
 }
 
 async fn interactions(app: &common::TestApp, module: &str) -> Vec<(i32, String, Value)> {
@@ -83,7 +54,7 @@ async fn interactions(app: &common::TestApp, module: &str) -> Vec<(i32, String, 
 async fn a_worksheet_turn_makes_an_ordinary_worksheet_and_waits_for_it() {
     let app = test_app!();
     let t = app.teacher("T-PREP-1", "general").await;
-    let started = pasted(&app, &t, "worksheet", "").await;
+    let started = app.pasted_session(&t, "worksheet", "").await;
     let id = sid(&started);
     assert_eq!(started["title"], "The Umbrella Stand");
     assert_eq!(started["topic"], Value::Null);
@@ -139,20 +110,15 @@ async fn the_usage_log_records_which_page_started_a_session() {
     let material = json!({ "title": "The Umbrella Stand", "text": passage("") });
     // An unknown entry is ignored, never an error.
     for entry in [json!("home"), json!("create"), json!("elsewhere"), json!(7)] {
-        create(
-            &app,
+        app.create_prep_session(
             &t,
             json!({ "kind": "comprehension", "material": material, "entry": entry }),
         )
         .await;
     }
     // An old client sends no entry at all.
-    create(
-        &app,
-        &t,
-        json!({ "kind": "comprehension", "material": material }),
-    )
-    .await;
+    app.create_prep_session(&t, json!({ "kind": "comprehension", "material": material }))
+        .await;
     let logged: Vec<(Value, Value)> = usage(&app, "prep_session_created")
         .await
         .iter()
@@ -174,7 +140,7 @@ async fn the_usage_log_records_which_page_started_a_session() {
 async fn an_assessment_has_its_own_title_and_settings() {
     let app = test_app!();
     let t = app.teacher("T-PREP-2", "general").await;
-    let session = pasted(&app, &t, "assessment", "").await;
+    let session = app.pasted_session(&t, "assessment", "").await;
     let ws_id = last(&session)["worksheet"]["id"].as_i64().unwrap();
     let done = app.wait_session(&t, sid(&session)).await;
     assert_eq!(last(&done)["status"], "done");
@@ -213,11 +179,7 @@ async fn a_long_material_is_not_refused_and_nothing_is_dropped() {
     let long: Vec<String> = (1..=45)
         .map(|i| format!("Paragraph number {i} says something about umbrellas."))
         .collect();
-    let session = create(
-        &app,
-        &t,
-        json!({ "kind": "worksheet", "material": { "title": "Long", "text": long.join("\n\n") } }),
-    )
+    let session = app.create_prep_session(&t, json!({ "kind": "worksheet", "material": { "title": "Long", "text": long.join("\n\n") } }))
     .await;
     assert_eq!(session["material_paragraphs"], 45);
     assert_eq!(session["material_selected"], Value::Null);
@@ -270,13 +232,13 @@ async fn only_the_selected_paragraphs_are_used_and_the_material_is_unchanged() {
         .map(|p| p["id"].as_str().unwrap().to_string())
         .collect();
     // A selection at creation: the worksheet snapshot holds just those paragraphs.
-    let session = create(
-        &app,
-        &t,
-        json!({ "kind": "worksheet", "material_id": mat["id"],
+    let session = app
+        .create_prep_session(
+            &t,
+            json!({ "kind": "worksheet", "material_id": mat["id"],
                 "options": { "paragraph_ids": ids } }),
-    )
-    .await;
+        )
+        .await;
     assert_eq!(session["material_paragraphs"], 45);
     assert_eq!(session["material_selected"], 3);
     let done = app.wait_session(&t, sid(&session)).await;
@@ -350,7 +312,7 @@ async fn an_unknown_selection_is_refused_and_a_patch_keeps_the_stored_one() {
         )
         .await;
     assert_eq!(s, StatusCode::BAD_REQUEST, "{v}");
-    let session = pasted(&app, &t, "worksheet", "").await;
+    let session = app.pasted_session(&t, "worksheet", "").await;
     let id = sid(&session);
     let _ = app.wait_session(&t, id).await;
     let path = format!("/api/prep-sessions/{id}/material-selection");
@@ -358,13 +320,13 @@ async fn an_unknown_selection_is_refused_and_a_patch_keeps_the_stored_one() {
         .put(&path, Some(&t), json!({ "paragraph_ids": ["p1", "p2"] }))
         .await;
     assert_eq!(s, StatusCode::OK, "{v}");
-    let (s, v) = patch(
-        &app,
-        &format!("/api/prep-sessions/{id}"),
-        &t,
-        json!({ "options": { "question_count": 6 } }),
-    )
-    .await;
+    let (s, v) = app
+        .patch(
+            &format!("/api/prep-sessions/{id}"),
+            Some(&t),
+            json!({ "options": { "question_count": 6 } }),
+        )
+        .await;
     assert_eq!(s, StatusCode::OK, "{v}");
     assert_eq!(v["options"]["paragraph_ids"], json!(["p1", "p2"]));
     assert_eq!(v["options"]["question_count"], 6);
@@ -379,7 +341,7 @@ async fn an_activity_plan_is_checked_and_feeds_the_warm_up() {
     let t = app.teacher("T-PREP-4", "general").await;
     // FAKE_SLOW: the fake call waits 3 s, so the 201 reliably shows the turn still running
     // (without it the fake run could finish before the answer was read; main CI failed on it).
-    let session = pasted(&app, &t, "activity", "FAKE_SLOW").await;
+    let session = app.pasted_session(&t, "activity", "FAKE_SLOW").await;
     let id = sid(&session);
     assert_eq!(last(&session)["status"], "running");
     assert_eq!(last(&session)["request"], "規劃教學活動");
@@ -562,7 +524,7 @@ async fn turn_req(app: &common::TestApp, t: &str, id: i64, kind: &str) -> (Statu
 async fn an_activity_is_retried_once_and_fails_honestly() {
     let app = test_app!();
     let t = app.teacher("T-PREP-5", "general").await;
-    let once = pasted(&app, &t, "activity", "FAKE_BLOCK_ONCE").await;
+    let once = app.pasted_session(&t, "activity", "FAKE_BLOCK_ONCE").await;
     let done = app.wait_session(&t, sid(&once)).await;
     assert_eq!(last(&done)["status"], "done", "{done}");
     let rows = interactions(&app, "prep_activity").await;
@@ -583,7 +545,7 @@ async fn an_activity_is_retried_once_and_fails_honestly() {
         .unwrap()
         .ends_with(note));
 
-    let blocked = pasted(&app, &t, "activity", "FAKE_BLOCK").await;
+    let blocked = app.pasted_session(&t, "activity", "FAKE_BLOCK").await;
     let done = app.wait_session(&t, sid(&blocked)).await;
     let turn = last(&done);
     assert_eq!(turn["status"], "failed");
@@ -595,12 +557,12 @@ async fn an_activity_is_retried_once_and_fails_honestly() {
     // Activity remains available by request, but is not a worksheet follow-up.
     assert_eq!(done["next"], json!([]));
 
-    let runaway = pasted(&app, &t, "activity", "FAKE_RUNAWAY").await;
+    let runaway = app.pasted_session(&t, "activity", "FAKE_RUNAWAY").await;
     assert_eq!(
         last(&app.wait_session(&t, sid(&runaway)).await)["status"],
         "done"
     );
-    let timeout = pasted(&app, &t, "activity", "FAKE_TIMEOUT").await;
+    let timeout = app.pasted_session(&t, "activity", "FAKE_TIMEOUT").await;
     let turn = last(&app.wait_session(&t, sid(&timeout)).await);
     assert_eq!(turn["status"], "failed");
     assert!(turn["error"].as_str().unwrap().contains("AI 目前沒有回應"));
@@ -695,7 +657,9 @@ async fn a_missing_goal_group_is_asked_for_again() {
     let app = test_app!();
     let t = app.teacher("T-PREP-5G", "general").await;
     // The first call has no 語言目標: the retry is asked for them and has both groups.
-    let once = pasted(&app, &t, "activity", "FAKE_PREP_ONE_GROUP_ONCE").await;
+    let once = app
+        .pasted_session(&t, "activity", "FAKE_PREP_ONE_GROUP_ONCE")
+        .await;
     let turn = last(&app.wait_session(&t, sid(&once)).await);
     assert_eq!(turn["status"], "done", "{turn}");
     assert_eq!(
@@ -710,7 +674,9 @@ async fn a_missing_goal_group_is_asked_for_again() {
     assert!(user.contains("language_goals 沒有可用的語言目標"), "{user}");
 
     // Never any 語言目標: the retry's plan is still shown, with its 內容目標 only.
-    let always = pasted(&app, &t, "activity", "FAKE_PREP_ONE_GROUP").await;
+    let always = app
+        .pasted_session(&t, "activity", "FAKE_PREP_ONE_GROUP")
+        .await;
     let turn = last(&app.wait_session(&t, sid(&always)).await);
     assert_eq!(turn["status"], "done", "{turn}");
     assert_eq!(goal_kinds(&turn), ["content", "content"]);
@@ -726,7 +692,9 @@ async fn a_lesson_without_groupings_or_skills_is_asked_for_again() {
     let t = app.teacher("T-PREP-5F", "general").await;
     // The first call has the whole class only, and reading only: the retry is asked for at
     // least two groupings and all four skills, and has them.
-    let once = pasted(&app, &t, "activity", "FAKE_PREP_FLAT_ONCE").await;
+    let once = app
+        .pasted_session(&t, "activity", "FAKE_PREP_FLAT_ONCE")
+        .await;
     let turn = last(&app.wait_session(&t, sid(&once)).await);
     assert_eq!(turn["status"], "done", "{turn}");
     let groupings: Vec<&str> = turn["result"]["steps"]
@@ -745,7 +713,7 @@ async fn a_lesson_without_groupings_or_skills_is_asked_for_again() {
     assert!(user.contains("這次沒有用到：聽、說、寫"), "{user}");
 
     // Never: the retry's plan is still shown as it is.
-    let always = pasted(&app, &t, "activity", "FAKE_PREP_FLAT").await;
+    let always = app.pasted_session(&t, "activity", "FAKE_PREP_FLAT").await;
     let turn = last(&app.wait_session(&t, sid(&always)).await);
     assert_eq!(turn["status"], "done", "{turn}");
     assert!(turn["result"]["steps"]
@@ -787,7 +755,7 @@ async fn resources_list_curriculum_and_own_materials_without_a_model() {
             .await;
         assert_eq!(s, StatusCode::OK, "{v}");
     }
-    let session = pasted(&app, &t, "resources", "").await;
+    let session = app.pasted_session(&t, "resources", "").await;
     let done = app.wait_session(&t, sid(&session)).await;
     let turn = last(&done);
     assert_eq!(turn["status"], "done", "{turn}");
@@ -813,12 +781,9 @@ async fn resources_list_curriculum_and_own_materials_without_a_model() {
     assert!(interactions(&app, "prep_ask").await.is_empty());
 
     // A topic only: nothing found.
-    let topic = create(
-        &app,
-        &t,
-        json!({ "kind": "resources", "topic": "量子力學" }),
-    )
-    .await;
+    let topic = app
+        .create_prep_session(&t, json!({ "kind": "resources", "topic": "量子力學" }))
+        .await;
     assert_eq!(topic["title"], "量子力學");
     assert_eq!(topic["material"], Value::Null);
     let done = app.wait_session(&t, sid(&topic)).await;
@@ -836,7 +801,7 @@ async fn resources_list_curriculum_and_own_materials_without_a_model() {
 // ---------------------------------------------------------------- a finished worksheet session
 
 async fn worksheet_session(app: &common::TestApp, t: &str) -> (i64, i64, Value) {
-    let session = pasted(app, t, "worksheet", "").await;
+    let session = app.pasted_session(t, "worksheet", "").await;
     let id = sid(&session);
     let ws_id = last(&session)["worksheet"]["id"].as_i64().unwrap();
     let done = app.wait_session(t, id).await;
@@ -934,7 +899,9 @@ async fn needs_rules_are_enforced() {
     );
 
     // Turns of a topic-only session.
-    let topic = create(&app, &t, json!({ "kind": "resources", "topic": "trust" })).await;
+    let topic = app
+        .create_prep_session(&t, json!({ "kind": "resources", "topic": "trust" }))
+        .await;
     let id = sid(&topic);
     app.wait_session(&t, id).await;
     for kind in [
@@ -969,7 +936,9 @@ async fn one_turn_runs_at_a_time() {
     // surely still running when the second one is asked for.
     let app = test_app!(|c: &mut manna_api::config::Config| c.fake_latency_ms = 1500);
     let t = app.teacher("T-PREP-11", "general").await;
-    let session = create(&app, &t, json!({ "kind": "chat", "request": "慢一點" })).await;
+    let session = app
+        .create_prep_session(&t, json!({ "kind": "chat", "request": "慢一點" }))
+        .await;
     let id = sid(&session);
     assert_eq!(session["running"], true);
     let (s, v) = post_turn(
@@ -985,7 +954,7 @@ async fn one_turn_runs_at_a_time() {
     assert_eq!(done["turns"].as_array().unwrap().len(), 1);
 
     // A worksheet still generating keeps its session busy too.
-    let slow = pasted(&app, &t, "worksheet", "FAKE_SLOW").await;
+    let slow = app.pasted_session(&t, "worksheet", "FAKE_SLOW").await;
     let (s, v) = post_turn(
         &app,
         &t,
@@ -1001,7 +970,9 @@ async fn one_turn_runs_at_a_time() {
 async fn a_turn_that_outlived_a_restart_fails_on_the_next_read() {
     let app = test_app!();
     let t = app.teacher("T-PREP-12", "general").await;
-    let session = create(&app, &t, json!({ "kind": "resources", "topic": "trust" })).await;
+    let session = app
+        .create_prep_session(&t, json!({ "kind": "resources", "topic": "trust" }))
+        .await;
     let id = sid(&session);
     app.wait_session(&t, id).await;
     // A turn left running by a server that died.
@@ -1025,7 +996,7 @@ async fn a_worksheet_turn_opened_late_ends_as_its_run_did() {
     let app = test_app!();
     let t = app.teacher("T-PREP-LATE", "general").await;
     for (made, status) in [(true, "done"), (false, "failed")] {
-        let session = pasted(&app, &t, "worksheet", "").await;
+        let session = app.pasted_session(&t, "worksheet", "").await;
         let id = sid(&session);
         let worksheet_id = session["turns"][0]["worksheet"]["id"].as_i64().unwrap();
         app.wait_worksheet_jobs(&t, worksheet_id).await;
@@ -1090,13 +1061,17 @@ async fn sessions_belong_to_their_teacher() {
     let app = test_app!();
     let t = app.teacher("T-PREP-13", "general").await;
     let other = app.teacher("T-PREP-14", "general").await;
-    let session = create(&app, &t, json!({ "kind": "resources", "topic": "trust" })).await;
+    let session = app
+        .create_prep_session(&t, json!({ "kind": "resources", "topic": "trust" }))
+        .await;
     let id = sid(&session);
     app.wait_session(&t, id).await;
     let path = format!("/api/prep-sessions/{id}");
     let (s, _) = app.get(&path, Some(&other)).await;
     assert_eq!(s, StatusCode::NOT_FOUND);
-    let (s, _) = patch(&app, &path, &other, json!({ "title": "x" })).await;
+    let (s, _) = app
+        .patch(&path, Some(&other), json!({ "title": "x" }))
+        .await;
     assert_eq!(s, StatusCode::NOT_FOUND);
     let (s, _) = post_turn(&app, &other, id, json!({ "kind": "resources" })).await;
     assert_eq!(s, StatusCode::NOT_FOUND);
@@ -1134,7 +1109,9 @@ async fn sessions_belong_to_their_teacher() {
         )
         .await;
     assert_eq!(s, StatusCode::NOT_FOUND);
-    let (s, _) = patch(&app, &path, &t, json!({ "class_id": class["id"] })).await;
+    let (s, _) = app
+        .patch(&path, Some(&t), json!({ "class_id": class["id"] }))
+        .await;
     assert_eq!(s, StatusCode::NOT_FOUND);
 }
 
@@ -1150,15 +1127,17 @@ async fn patch_changes_the_context_and_the_list_is_newest_first() {
         )
         .await;
     let class_id = class["id"].as_i64().unwrap();
-    let a = create(
-        &app,
-        &t,
-        json!({ "kind": "resources", "topic": "trust", "class_id": class_id }),
-    )
-    .await;
+    let a = app
+        .create_prep_session(
+            &t,
+            json!({ "kind": "resources", "topic": "trust", "class_id": class_id }),
+        )
+        .await;
     assert_eq!(a["class"], json!({ "id": class_id, "name": "二年三班" }));
     app.wait_session(&t, sid(&a)).await;
-    let b = create(&app, &t, json!({ "kind": "resources", "topic": "rain" })).await;
+    let b = app
+        .create_prep_session(&t, json!({ "kind": "resources", "topic": "rain" }))
+        .await;
     app.wait_session(&t, sid(&b)).await;
     let (_, list) = app.get("/api/prep-sessions", Some(&t)).await;
     let ids: Vec<i64> = list["sessions"]
@@ -1173,24 +1152,28 @@ async fn patch_changes_the_context_and_the_list_is_newest_first() {
     assert!(list["sessions"][0].get("turns").is_none());
 
     let path = format!("/api/prep-sessions/{}", sid(&a));
-    let (s, v) = patch(
-        &app,
-        &path,
-        &t,
-        json!({ "title": "  信任  ", "class_id": null, "template_id": null }),
-    )
-    .await;
+    let (s, v) = app
+        .patch(
+            &path,
+            Some(&t),
+            json!({ "title": "  信任  ", "class_id": null, "template_id": null }),
+        )
+        .await;
     assert_eq!(s, StatusCode::OK, "{v}");
     assert_eq!(v["title"], "信任");
     assert_eq!(v["class"], Value::Null);
     assert_eq!(v["topic"], "trust");
-    let (s, v) = patch(&app, &path, &t, json!({ "class_id": class_id })).await;
+    let (s, v) = app
+        .patch(&path, Some(&t), json!({ "class_id": class_id }))
+        .await;
     assert_eq!(s, StatusCode::OK, "{v}");
     assert_eq!(v["class"]["id"], class_id);
     assert_eq!(v["title"], "信任", "absent fields stay");
-    let (s, _) = patch(&app, &path, &t, json!({ "title": " " })).await;
+    let (s, _) = app.patch(&path, Some(&t), json!({ "title": " " })).await;
     assert_eq!(s, StatusCode::BAD_REQUEST);
-    let (s, _) = patch(&app, &path, &t, json!({ "template_id": 999999 })).await;
+    let (s, _) = app
+        .patch(&path, Some(&t), json!({ "template_id": 999999 }))
+        .await;
     assert_eq!(s, StatusCode::BAD_REQUEST);
     let (_, list) = app.get("/api/prep-sessions", Some(&t)).await;
     assert_eq!(list["sessions"][0]["id"], sid(&a), "patched is newest");
@@ -1241,7 +1224,7 @@ async fn deleting_a_session_hides_it_with_its_worksheets() {
     )
     .await;
     assert_eq!(s, StatusCode::NOT_FOUND);
-    let (s, _) = patch(&app, &path, &t, json!({ "title": "x" })).await;
+    let (s, _) = app.patch(&path, Some(&t), json!({ "title": "x" })).await;
     assert_eq!(s, StatusCode::NOT_FOUND);
     let (s, _) = app.delete(&path, Some(&t)).await;
     assert_eq!(s, StatusCode::NOT_FOUND, "a second delete finds nothing");
