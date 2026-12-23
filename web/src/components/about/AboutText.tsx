@@ -1,8 +1,12 @@
 import type { ReactNode } from "react";
 import { CONTACT_EMAIL, CONTACT_PERSON } from "../../lib/contact";
 
-const ABOUT_GREETING =
-  "In Lak'ech Ala K'in! 歡迎你來到蔓娜（Manna）世界。「Manna」 源自聖經，代表無窮資源陪你走一段教學的路；「蔓娜」象徵我們如藤蔓般連結、延伸與共生。";
+// In three parts so the wide pop-up can break the greeting between its sentences only; joined with nothing.
+const ABOUT_GREETING_PARTS = [
+  "In Lak'ech Ala K'in! 歡迎你來到蔓娜（Manna）世界。",
+  "「Manna」 源自聖經，代表無窮資源陪你走一段教學的路；",
+  "「蔓娜」象徵我們如藤蔓般連結、延伸與共生。",
+];
 
 const ABOUT_POINTS = [
   "在這裡，你可以依據 SIOP 歷程備課，並產生（差異化）學習單。",
@@ -19,7 +23,9 @@ const ABOUT_POINTS = [
 export function AboutText({ greetingId, mark }: { greetingId?: string; mark?: ReactNode }) {
   const greeting = (
     <p className="about-greeting" id={greetingId} tabIndex={greetingId ? -1 : undefined}>
-      {ABOUT_GREETING}
+      {ABOUT_GREETING_PARTS.map((part) => (
+        <span key={part}>{part}</span>
+      ))}
     </p>
   );
   return (

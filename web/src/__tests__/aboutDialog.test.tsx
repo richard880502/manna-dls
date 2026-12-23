@@ -11,6 +11,9 @@ const loginRoutes = () => ({
   "GET /api/auth/config": { google: true, registration_open: true },
 });
 
+const GREETING =
+  "In Lak'ech Ala K'in! 歡迎你來到蔓娜（Manna）世界。「Manna」 源自聖經，代表無窮資源陪你走一段教學的路；「蔓娜」象徵我們如藤蔓般連結、延伸與共生。";
+
 const POINTS = [
   "在這裡，你可以依據 SIOP 歷程備課，並產生（差異化）學習單。",
   "在這裡，你可以記錄自己的課堂，記下「有好事」或「有問題」的瞬間。",
@@ -34,9 +37,8 @@ describe("the first visit", () => {
     mockApi(loginRoutes());
     renderApp("/login");
     const box = within(await findDialog());
-    const greeting = box.getByText(/In Lak'ech Ala K'in!/);
-    expect(greeting).toHaveFocus();
-    expect(await findDialog()).toHaveAccessibleDescription(greeting.textContent ?? "");
+    expect(box.getByText(/In Lak'ech Ala K'in!/).closest("p")).toHaveFocus();
+    expect(await findDialog()).toHaveAccessibleDescription(GREETING);
     for (const point of POINTS) expect(box.getByText(point)).toBeInTheDocument();
     expect(box.getByText("本平台由國科會研究計畫支持。")).toBeInTheDocument();
     expect(box.getByRole("link", { name: "jochi@gm.ntpu.edu.tw" })).toBeInTheDocument();

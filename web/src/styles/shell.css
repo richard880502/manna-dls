@@ -919,6 +919,17 @@
   margin-top: var(--space-xs);
 }
 
+/* Wider than the other dialogs, so that on a computer no line of the introduction wraps. */
+.dialog.about-dialog {
+  width: min(52rem, 100%);
+}
+
+@media (width > 40rem) {
+  .about-dialog .about-greeting span {
+    display: block;
+  }
+}
+
 .about-head {
   display: flex;
   align-items: flex-start;
