@@ -2,6 +2,7 @@ import { fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 import type { DraftDecision, DraftReview, MaterialDetail, MaterialOcr, UploadedMaterial } from "../api/types";
+import { GAP_SENTENCE } from "../components/draftReview/CheckResults";
 import { ocrConfig } from "../lib/ocr";
 import { draftEditKey, readStored } from "../lib/storage";
 import { baseRoutes, mockApi, renderApp, respond, signIn, type MockCall } from "../test/mockApi";
@@ -222,7 +223,17 @@ it("shows on the draft's blocks where each open item suggests a change, and open
   expect(draft.getAllByRole("textbox")).toHaveLength(2);
 });
 
-it("words item 19's gap as its own sentence, also for a check saved with the old label", async () => {
+const MOTHER_TONGUE = "學習單在需要提供母語支持的地方，仍缺少中文說明或提示。";
+
+it.each([
+  ["15", "各版本都有高層次問題", "學習單有些版本仍缺少分析、評鑑或創造這類高層次問題。"],
+  ["23-24", "流程對應內容目標", "學習單的教學流程仍缺少對應內容目標的環節。"],
+  ["23-24", "流程對應語言目標", "學習單的教學流程仍缺少對應語言目標的環節。"],
+  ["30", "評量對應內容目標", "學習單結尾的評量仍缺少對應內容目標的題目或任務。"],
+  ["30", "評量對應語言目標", "學習單結尾的評量仍缺少對應語言目標的題目或任務。"],
+  ["19", "中文說明或提示", MOTHER_TONGUE],
+  ["19", "需要處的母語說明或提示", MOTHER_TONGUE],
+])("words item %s's gap 「%s」 as its own sentence", async (id, gap, sentence) => {
   signIn();
   const review: DraftReview = {
     id: 7, title: "Pet worksheet", passage_title: "My pet", unit_id: null, source_material_id: null,
@@ -234,23 +245,32 @@ it("words item 19's gap as its own sentence, also for a check saved with the old
       id: 31, version_no: 1, status: "done", core_used: false, error: null,
       items: [
         { id: "4", rating: "partial", gap: "與任務搭配的輔助教材", fix_at: null, evidence: [] },
-        {
-          id: "19", rating: "partial", gap: "需要處的母語說明或提示", fix_at: null,
-          evidence: [{ block: "A", line: 1, page: null, quote: BEFORE }],
-        },
+        { id, rating: "partial", gap, fix_at: null, evidence: [] },
       ],
     },
     decisions: [],
     items: [
       { id: "4", name: "補充教材", question: "是否有輔助教材？", scope: "page", note: "" },
-      { id: "19", name: "母語支持", question: "是否提供母語支持？", scope: "page", note: "" },
+      { id, name: "另一項", question: "是否做到？", scope: "page", note: "" },
     ],
   };
   mockApi({ ...baseRoutes(), [`GET ${REVIEW}`]: review });
   renderApp("/draft-reviews/7");
-  expect(await screen.findByText("學習單在需要提供母語支持的地方，仍缺少中文說明或提示。")).toBeInTheDocument();
-  expect(screen.queryByText(/需要處的母語說明或提示/)).not.toBeInTheDocument();
+  expect(await screen.findByText(sentence)).toBeInTheDocument();
+  expect(screen.queryByText(`書面依據仍缺少「${gap}」。`)).not.toBeInTheDocument();
   expect(screen.getByText("書面依據仍缺少「與任務搭配的輔助教材」。")).toBeInTheDocument();
+});
+
+it("keys the gap sentences by labels the server still uses", async () => {
+  // node:fs, typed for the call made here (the web package has no Node types).
+  const fs = (await import("node:fs" as string)) as { readFileSync(file: URL, encoding: "utf8"): string };
+  // Through a variable: Vite rewrites `new URL("…", import.meta.url)` into an asset URL.
+  const here = import.meta.url;
+  const server = fs.readFileSync(
+    new URL("../../../api/src/prep/draft_review/check/directions.rs", here), "utf8");
+  // The old label of item 19 lives on only in saved checks.
+  const labels = Object.keys(GAP_SENTENCE).filter((label) => label !== "需要處的母語說明或提示");
+  expect(labels.filter((label) => !server.includes(`"${label}"`))).toEqual([]);
 });
 
 it("tells the teacher that an uploaded draft is cut by task, a table staying whole", async () => {
