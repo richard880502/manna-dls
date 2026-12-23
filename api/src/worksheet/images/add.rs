@@ -3,7 +3,7 @@
 //! 重畫 / 換成我的圖 / 拿掉 only work on a slot the text model already wrote. Here the teacher
 //! adds one to a block that still has room (at most `MAX_SLOTS_PER_BLOCK`): a picture Manna
 //! draws ([`NewPicture::Draw`], queued and drawn by `job`), or the teacher's own upload
-//! ([`NewPicture::Upload`], checked and stored here the way 換成我的圖 does it).
+//! ([`NewPicture::Upload`], checked and stored by the same functions as 換成我的圖).
 //!
 //! Everything happens in one transaction after `store::lock_latest`: the picture row, a new
 //! version whose source is `Pictures { action: "add", .. }`, and a `worksheet_block_history`
@@ -19,9 +19,8 @@ use sqlx::types::Json;
 use super::job;
 use super::undo::{self, PictureUndo, SlotChange};
 use super::{
-    clip, names_a_resource, normalize_blocking, storage_key, ImageSlot, SlotKind, ALT_CHARS,
-    CAPTION_CHARS, MAX_SLOTS_PER_BLOCK, MIME, MSG_DISABLED, MSG_NOT_AN_IMAGE, MSG_NO_STORAGE,
-    MSG_UNREADABLE, PROMPT_CHARS, PURPOSE_CHARS,
+    clip, names_a_resource, ImageSlot, SlotKind, ALT_CHARS, CAPTION_CHARS, MAX_SLOTS_PER_BLOCK,
+    MSG_DISABLED, PROMPT_CHARS, PURPOSE_CHARS,
 };
 use crate::audit::log_usage;
 use crate::error::{AppError, AppResult};
@@ -107,17 +106,7 @@ pub async fn add_picture(
     // An upload is checked and re-encoded before anything is written, like 換成我的圖.
     let upload = match &picture {
         NewPicture::Upload { filename, data, .. } => {
-            let file_type = crate::materials::file_type_for_name(filename)
-                .filter(|t| t.kind == crate::materials::Kind::Image)
-                .ok_or_else(|| AppError::bad_request(MSG_NOT_AN_IMAGE))?;
-            if !crate::materials::content_matches(file_type, data) {
-                return Err(AppError::bad_request(MSG_UNREADABLE));
-            }
-            let original_bytes = data.len();
-            let normalized = normalize_blocking(data.to_vec())
-                .await?
-                .map_err(AppError::bad_request)?;
-            Some((original_bytes, normalized))
+            Some(super::teacher::checked_upload(filename, data).await?)
         }
         NewPicture::Draw { .. } => None,
     };
@@ -172,43 +161,9 @@ pub async fn add_picture(
     // 1. The picture row.
     let (image_id, started_at) = match &upload {
         Some((_, normalized)) => {
-            let id: i64 = sqlx::query_scalar(
-                "INSERT INTO worksheet_images
-                   (worksheet_id, teacher_id, block_id, slot_id, source, status, current)
-                 VALUES ($1, $2, $3, $4, 'upload', 'queued', FALSE) RETURNING id",
+            let id = super::teacher::store_upload(
+                &mut tx, &*storage, ws, block_id, &slot_id, normalized,
             )
-            .bind(ws.id)
-            .bind(ws.teacher_id)
-            .bind(block_id)
-            .bind(&slot_id)
-            .fetch_one(&mut *tx)
-            .await?;
-            let key = storage_key(ws.id, id);
-            storage
-                .put(&key, MIME, normalized.bytes.clone().into())
-                .await
-                .map_err(|e| {
-                    tracing::error!(
-                        worksheet_id = ws.id,
-                        error = %e,
-                        "storing an uploaded picture failed"
-                    );
-                    AppError::Unavailable(MSG_NO_STORAGE.into())
-                })?;
-            sqlx::query(
-                "UPDATE worksheet_images
-                    SET status = 'done', current = TRUE, storage_key = $2, content_type = $3,
-                        bytes = $4, width = $5, height = $6, sha256 = $7, finished_at = now()
-                  WHERE id = $1",
-            )
-            .bind(id)
-            .bind(&key)
-            .bind(MIME)
-            .bind(normalized.bytes.len() as i32)
-            .bind(normalized.width as i32)
-            .bind(normalized.height as i32)
-            .bind(crate::auth::sha256_hex(&normalized.bytes))
-            .execute(&mut *tx)
             .await?;
             (id, None)
         }

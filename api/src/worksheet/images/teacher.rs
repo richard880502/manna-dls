@@ -1,4 +1,6 @@
 use super::*;
+use crate::storage::Storage;
+use sqlx::{Postgres, Transaction};
 
 // ---------------------------------------------------------------- teacher actions
 
@@ -31,6 +33,68 @@ pub(super) async fn retire_current(
     .execute(&mut **tx)
     .await?;
     Ok(())
+}
+
+/// The teacher's upload, checked as an image and re-encoded: its original size and the JPEG.
+pub(super) async fn checked_upload(filename: &str, data: &Bytes) -> AppResult<(usize, Normalized)> {
+    let file_type = crate::materials::file_type_for_name(filename)
+        .filter(|t| t.kind == crate::materials::Kind::Image)
+        .ok_or_else(|| AppError::bad_request(MSG_NOT_AN_IMAGE))?;
+    if !crate::materials::content_matches(file_type, data) {
+        return Err(AppError::bad_request(MSG_UNREADABLE));
+    }
+    let original_bytes = data.len();
+    let picture = normalize_blocking(data.to_vec())
+        .await?
+        .map_err(AppError::bad_request)?;
+    Ok((original_bytes, picture))
+}
+
+/// Writes an uploaded picture as the slot's current row and puts it in storage; returns the
+/// row id.
+pub(super) async fn store_upload(
+    tx: &mut Transaction<'_, Postgres>,
+    storage: &dyn Storage,
+    ws: &Worksheet,
+    block_id: &str,
+    slot_id: &str,
+    picture: &Normalized,
+) -> AppResult<i64> {
+    let id: i64 = sqlx::query_scalar(
+        "INSERT INTO worksheet_images
+           (worksheet_id, teacher_id, block_id, slot_id, source, status, current)
+         VALUES ($1, $2, $3, $4, 'upload', 'queued', FALSE) RETURNING id",
+    )
+    .bind(ws.id)
+    .bind(ws.teacher_id)
+    .bind(block_id)
+    .bind(slot_id)
+    .fetch_one(&mut **tx)
+    .await?;
+    let key = storage_key(ws.id, id);
+    storage
+        .put(&key, MIME, picture.bytes.clone().into())
+        .await
+        .map_err(|e| {
+            tracing::error!(worksheet_id = ws.id, error = %e, "storing an uploaded picture failed");
+            AppError::Unavailable(MSG_NO_STORAGE.into())
+        })?;
+    sqlx::query(
+        "UPDATE worksheet_images
+            SET status = 'done', current = TRUE, storage_key = $2, content_type = $3,
+                bytes = $4, width = $5, height = $6, sha256 = $7, finished_at = now()
+          WHERE id = $1",
+    )
+    .bind(id)
+    .bind(&key)
+    .bind(MIME)
+    .bind(picture.bytes.len() as i32)
+    .bind(picture.width as i32)
+    .bind(picture.height as i32)
+    .bind(crate::auth::sha256_hex(&picture.bytes))
+    .execute(&mut **tx)
+    .await?;
+    Ok(id)
 }
 
 /// The teacher's note for a 重畫, trimmed; too long or with a web address is a 400.
@@ -124,53 +188,11 @@ pub async fn replace_with_upload(
 ) -> AppResult<SlotState> {
     let storage = state.storage()?;
     let (block_id, _) = slot_of(&state.db, ws.id, slot_id).await?;
-    let file_type = crate::materials::file_type_for_name(filename)
-        .filter(|t| t.kind == crate::materials::Kind::Image)
-        .ok_or_else(|| AppError::bad_request(MSG_NOT_AN_IMAGE))?;
-    if !crate::materials::content_matches(file_type, &data) {
-        return Err(AppError::bad_request(MSG_UNREADABLE));
-    }
-    let original_bytes = data.len();
-    let picture = normalize_blocking(data.to_vec())
-        .await?
-        .map_err(AppError::bad_request)?;
+    let (original_bytes, picture) = checked_upload(filename, &data).await?;
     let mut tx = state.db.begin().await?;
     super::store::lock(&mut tx, ws.id).await?;
     retire_current(&mut tx, ws.id, slot_id).await?;
-    let id: i64 = sqlx::query_scalar(
-        "INSERT INTO worksheet_images
-           (worksheet_id, teacher_id, block_id, slot_id, source, status, current)
-         VALUES ($1, $2, $3, $4, 'upload', 'queued', FALSE) RETURNING id",
-    )
-    .bind(ws.id)
-    .bind(ws.teacher_id)
-    .bind(&block_id)
-    .bind(slot_id)
-    .fetch_one(&mut *tx)
-    .await?;
-    let key = storage_key(ws.id, id);
-    storage
-        .put(&key, MIME, picture.bytes.clone().into())
-        .await
-        .map_err(|e| {
-            tracing::error!(worksheet_id = ws.id, error = %e, "storing an uploaded picture failed");
-            AppError::Unavailable(MSG_NO_STORAGE.into())
-        })?;
-    sqlx::query(
-        "UPDATE worksheet_images
-            SET status = 'done', current = TRUE, storage_key = $2, content_type = $3,
-                bytes = $4, width = $5, height = $6, sha256 = $7, finished_at = now()
-          WHERE id = $1",
-    )
-    .bind(id)
-    .bind(&key)
-    .bind(MIME)
-    .bind(picture.bytes.len() as i32)
-    .bind(picture.width as i32)
-    .bind(picture.height as i32)
-    .bind(crate::auth::sha256_hex(&picture.bytes))
-    .execute(&mut *tx)
-    .await?;
+    store_upload(&mut tx, &*storage, ws, &block_id, slot_id, &picture).await?;
     log_usage(
         &mut *tx,
         ws.teacher_id,
