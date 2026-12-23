@@ -440,6 +440,29 @@ fn a_run_lists_eight_and_counts_the_rest() {
     assert_eq!(none.message.as_deref(), Some(MSG_NO_PAPERS));
 }
 
+#[test]
+fn a_pattern_stays_inside_one_sentence_of_a_question() {
+    let options = "(A) Did it rain? (B) I like tea. (C) At noon. (D) By bus.";
+    let list = [
+        format!("1. Amy: Your kitten is so tiny! Ben: ____________ Amy: That's good to hear. {options}"),
+        format!("2. Amy: The soup is so hot Ben: ____________ Amy: That is why I waited. {options}"),
+        "3. Mr. Lin's coat was so thick and ____ that he wore it to bed. (A) warm (B) late (C) loud (D) rare".to_string(),
+        "4. We ran home. The rain was so heavy that the ____ closed. (A) shop (B) song (C) snow (D) spoon".to_string(),
+    ];
+    let list: Vec<&str> = list.iter().map(String::as_str).collect();
+    let papers = paper(1, "114 統測試題", &list);
+    let found = pattern(&papers, "so + adj. + that + S + V");
+    let numbers: Vec<&str> = found.iter().map(|f| f.no.as_str()).collect();
+    assert_eq!(numbers, ["第 3 題", "第 4 題"]);
+    let marked: Vec<_> = matching::parts(&found[1].text, &found[1].ranges)
+        .into_iter()
+        .filter(|p| p.hit)
+        .map(|p| p.text)
+        .collect();
+    assert_eq!(marked, ["so", "that"]);
+    assert_eq!(pattern(&papers, "tiny … good").len(), 0);
+}
+
 /// A 統測 Word paper as it is stored: underlined gaps as underscores, a number alone before its
 /// options, 「ˉ」 after each question, 題組 marked with a triangle.
 fn group_word() -> Vec<Paragraph> {
