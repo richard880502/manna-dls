@@ -1,4 +1,4 @@
-import type { PrepSession, PrepTurn, SaveWorksheetRequest, WorksheetState, WsAudience } from "../../api/types";
+import type { ActivityPlan, ActivityStep, PrepSession, PrepTurn, SaveWorksheetRequest, WorksheetState, WsAudience } from "../../api/types";
 import { mockApi, type MockCall } from "../mockApi";
 import { versionedPrepSheet, versionedPrepWorksheet } from "./worksheet";
 
@@ -55,6 +55,79 @@ export function prepSession(
     material_selected: null,
     ...overrides,
   };
+}
+
+/** A small version 4 plan: one goal of each kind, two steps, 課前準備 and 複習與評量. */
+export const activityPlan: ActivityPlan = {
+  title: "The Umbrella Stand：一節課的活動",
+  goals: [
+    {
+      kind: "content",
+      zh: "學生能說出林太太設置傘架的原因",
+      en: "Students can tell why Mrs. Lin set up the umbrella stand.",
+      curriculum_codes: ["5-IV-2"],
+    },
+    {
+      kind: "language",
+      zh: "學生能用 because 說明原因",
+      en: "Students can use because to give a reason.",
+      curriculum_codes: [],
+      supports: 1,
+      relation: "學生要用 because 說明原因，才能說出林太太設置傘架的原因",
+    },
+  ],
+  steps: [
+    {
+      phase: "引起動機",
+      title: "雨天經驗",
+      minutes: 5,
+      idea: "從學生自己的雨天經驗帶入。",
+      options: [{ title: "看圖猜", idea: "展示一張傘架照片。", script: [], minutes: 3 }],
+      script: [],
+      stuck_tip: "",
+    },
+    {
+      phase: "發展活動",
+      title: "逐段找原因",
+      minutes: 25,
+      idea: "每段找一個原因。",
+      options: [],
+      script: [],
+      stuck_tip: "",
+    },
+  ],
+  curriculum: [{ code: "5-IV-2", text: "能讀懂簡易故事的主要內容" }],
+  key_vocabulary: [{ word: "trust", zh: "信任" }],
+  review: "用字卡複習 trust。",
+  assessment: "exit ticket 寫出一個原因。",
+};
+
+export const activityTurn = (result: ActivityPlan = activityPlan): PrepTurn =>
+  prepTurn({ id: 101, kind: "activity", request: "規劃教學活動", result });
+
+/** The plan the server has after a save: `after` replaces that one part. */
+export function activityAfterSave(body: Record<string, unknown>): ActivityPlan {
+  const next = structuredClone(activityPlan) as unknown as Record<string, unknown>;
+  const after = body.after as Record<string, unknown>;
+  if (body.part === "goals") {
+    const goals = after as unknown as Array<Record<string, string>>;
+    next.goals = (activityPlan.goals as unknown as Array<Record<string, unknown>>).map((g, i) => ({
+      ...g,
+      zh: goals[i]?.zh ?? g.zh,
+      en: goals[i]?.en ?? g.en,
+    }));
+  } else if (body.part === "prepare") {
+    next.key_vocabulary = after.key_vocabulary;
+    next.materials = after.materials;
+    next.higher_order_questions = after.higher_order_questions;
+    next.background = after.background;
+  } else if (body.part === "review") {
+    next.review = after.review;
+    next.assessment = after.assessment;
+  } else {
+    (next.steps as ActivityStep[])[Number(body.index)] = after as unknown as ActivityStep;
+  }
+  return next as unknown as ActivityPlan;
 }
 
 /** Worksheet editor tests supply worksheet routes. Open each fixture in its own conversation. */

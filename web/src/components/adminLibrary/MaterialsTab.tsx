@@ -8,9 +8,9 @@ import { formatBytes } from "../../lib/materials";
 import { ocrBadge, ocrFailed, ocrFailedLine, ocrOpen } from "../../lib/ocr";
 import { BulkUpload } from "./BulkUpload";
 import { PLATFORM_MATERIAL_DELETE_NOTE } from "../library/PlatformDeleteDialog";
+import { REFERENCE_CATEGORIES } from "../library/labels";
 import { LibraryList, useAdminList, type ListFilters } from "./LibraryList";
 import {
-  MATERIAL_CATEGORIES,
   MATERIAL_EXTENSIONS,
   guessMaterialCategory,
   guessTags,
@@ -99,35 +99,15 @@ export function MaterialsTab({ onBusy }: { onBusy?: (busy: boolean) => void }) {
   });
   const { busy } = queue;
   useEffect(() => onBusy?.(busy), [onBusy, busy]);
-  const { patch } = list;
-  const { patchResults } = queue;
-
-  /** Materials the server reported again: the upload rows and the list take their OCR progress. */
-  const apply = useCallback(
-    (items: AdminLibraryMaterial[]) => {
-      const byId = new Map(items.map((m) => [m.id, m]));
-      patch((x) => {
-        const n = byId.get(x.id);
-        return n && ocrChanged(n, x) ? { ...x, ...n } : x;
-      });
-      patchResults((r) => {
-        const n = byId.get(r.id);
-        return n && ocrChanged(n, r) ? { ...r, ...n } : r;
-      });
-    },
-    [patch, patchResults],
-  );
   // While Manna reads a scanned upload, the list is asked for again every few seconds.
-  const reading =
-    (list.items ?? []).some((m) => ocrOpen(m.ocr)) || queue.rows.some((r) => ocrOpen(r.result?.ocr));
-  useListPoll(reading, adminLibraryApi.listMaterials, apply);
+  useListPoll(list, queue, adminLibraryApi.listMaterials, (m) => ocrOpen(m.ocr), ocrChanged);
 
   return (
     <>
       <BulkUpload
         queue={queue}
         label="知識庫教材"
-        categories={MATERIAL_CATEGORIES}
+        categories={REFERENCE_CATEGORIES}
         categoryRequired
         extensions={MATERIAL_EXTENSIONS}
         hint="文件（.txt、.docx、.pdf）、圖片與影音。標題、類別與標籤會依檔名和資料夾名稱先填好（例如「學測英文/114/…試題」→ 學測英文、114、試題），上傳前都可以改。"
@@ -135,7 +115,7 @@ export function MaterialsTab({ onBusy }: { onBusy?: (busy: boolean) => void }) {
       />
       <LibraryList<AdminLibraryMaterialRow>
         label="知識庫教材"
-        categories={MATERIAL_CATEGORIES}
+        categories={REFERENCE_CATEGORIES}
         allowAuto={false}
         list={list}
         filters={filters}

@@ -6,9 +6,9 @@ import { adminLibraryApi, errorMessage } from "../../api/client";
 import type { AdminLibraryTemplate, AdminLibraryTemplateRow } from "../../api/types";
 import { BulkUpload } from "./BulkUpload";
 import { PLATFORM_TEMPLATE_DELETE_NOTE } from "../library/PlatformDeleteDialog";
+import { SAMPLE_CATEGORIES } from "../library/labels";
 import { LibraryList, useAdminList, type ListFilters } from "./LibraryList";
 import {
-  SAMPLE_CATEGORIES,
   TEMPLATE_EXTENSIONS,
   guessTags,
   parseTags,
@@ -92,30 +92,8 @@ export function TemplatesTab({ onBusy }: { onBusy?: (busy: boolean) => void }) {
   });
   const { busy } = queue;
   useEffect(() => onBusy?.(busy), [onBusy, busy]);
-  const { patch } = list;
-  const { patchResults } = queue;
-
-  /** Templates the server reported: the upload rows and the list take their news. */
-  const apply = useCallback(
-    (items: AdminLibraryTemplate[]) => {
-      const byId = new Map(items.map((t) => [t.id, t]));
-      patch((x) => {
-        const n = byId.get(x.id);
-        return n && isNewer(n, x) ? { ...x, ...n } : x;
-      });
-      patchResults((r) => {
-        const n = byId.get(r.id);
-        return n && isNewer(n, r) ? { ...r, ...n } : r;
-      });
-    },
-    [patch, patchResults],
-  );
-
-  const extracting =
-    (list.items ?? []).some((t) => t.status === "extracting") ||
-    queue.rows.some((r) => r.result?.status === "extracting");
   // While any template is being read, the list is asked for again every few seconds.
-  useListPoll(extracting, adminLibraryApi.listTemplates, apply);
+  const apply = useListPoll(list, queue, adminLibraryApi.listTemplates, (t) => t.status === "extracting", isNewer);
 
   async function retry(t: AdminLibraryTemplate) {
     setRetrying(t.id);

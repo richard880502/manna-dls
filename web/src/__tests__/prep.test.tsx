@@ -38,7 +38,7 @@ import {
 import { prepSession, prepTurn } from "../test/fixtures/prep";
 import { worksheetContent as contentFixture, worksheetState, wsBlock as blockFixture, wsItem as itemFixture, wsSheet } from "../test/fixtures/worksheet";
 import {
-  NO_OCR, baseRoutes,
+  baseRoutes,
   cardOf,
   emptyLibrary,
   materialBrowse,
@@ -48,6 +48,7 @@ import {
   schoolClass,
   signIn,
   type MockCall,
+  material,
 } from "../test/mockApi";
 import { openBarPopover } from "../test/menus";
 
@@ -67,39 +68,6 @@ beforeEach(() => {
 });
 
 // ---------------------------------------------------------------- fixtures
-
-const material = (overrides: Partial<Material> = {}): Material => ({
-  looks_like_worksheet: false,
-  scope: "personal",
-  purpose: "material",
-  category: "",
-  tags: [],
-  ocr: NO_OCR,
-  text_source: "file",
-  id: 5,
-  kind: "document",
-  origin: "upload",
-  title: "The Umbrella Stand",
-  source_note: "",
-  url: null,
-  filename: "umbrella.docx",
-  content_type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-  size_bytes: 2048,
-  sha256: "ab".repeat(32),
-  has_file: true,
-  text_status: "ready",
-  text_truncated: false,
-  page_count: 1,
-  paragraph_count: 4,
-  word_count: 300,
-  revision: 1,
-  created_at: "2026-11-14T08:00:00Z",
-  updated_at: "2026-11-14T08:00:00Z",
-  lessons: [],
-  worksheet_count: 0,
-  annotation_count: 0,
-  ...overrides,
-});
 
 const library = (materials: Material[] = [material()]): MaterialLibrary => ({ ...emptyLibrary(), materials });
 /** The library's materials, as 從教材挑選 lists them. */

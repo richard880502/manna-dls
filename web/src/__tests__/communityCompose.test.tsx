@@ -3,12 +3,12 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it } from "vitest";
-import type { CommunityCard, CommunityMine, CommunityPreview, Material } from "../api/types";
+import type { CommunityCard, CommunityMine, CommunityPreview } from "../api/types";
 import { resetBasketMemory } from "../components/community/useBasket";
 import { wsBlock, worksheetContent, worksheetState, wsSheet } from "../test/fixtures/worksheet";
 import { mockWorksheetApi as mockApi } from "../test/fixtures/prep";
 import { chooseRemix } from "../test/menus";
-import { NO_OCR, baseRoutes, emptyLibrary, renderApp, respond, signIn } from "../test/mockApi";
+import { baseRoutes, emptyLibrary, renderApp, respond, signIn, material } from "../test/mockApi";
 
 const BASKET_PREFIX = "manna.community.basket:";
 
@@ -202,37 +202,19 @@ describe("社群: 挑大題", () => {
   });
 });
 
-const libraryMaterial: Material = {
-  looks_like_worksheet: false,
-  scope: "personal",
-  purpose: "material",
-  category: "",
-  tags: [],
-  ocr: NO_OCR,
-  text_source: "file",
-  id: 5,
+const libraryMaterial = material({
   kind: "text",
   origin: "paste",
   title: "新的課文",
-  source_note: "",
-  url: null,
   filename: null,
   content_type: null,
   size_bytes: 300,
   sha256: null,
   has_file: false,
-  text_status: "ready",
-  text_truncated: false,
   page_count: null,
   paragraph_count: 3,
   word_count: 120,
-  revision: 1,
-  created_at: "2026-11-14T08:00:00Z",
-  updated_at: "2026-11-14T08:00:00Z",
-  lessons: [],
-  worksheet_count: 0,
-  annotation_count: 0,
-};
+});
 
 async function openBasket(user: ReturnType<typeof userEvent.setup>) {
   renderApp("/community");

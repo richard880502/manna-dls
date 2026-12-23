@@ -11,7 +11,7 @@ interface PagedList<T> {
 /**
  * 顯示更多 for a paged list: the next page from `offset` = the items so far. Only items not
  * already in the list are added and the total is updated; if the query changed (`key`) meanwhile,
- * the page is dropped.
+ * the page is dropped. `patch` changes one item of the list in place, or takes it out (`null`).
  */
 export function useLoadMore<T extends { id: number }, L extends PagedList<T>>(
   current: L | null,
@@ -44,5 +44,23 @@ export function useLoadMore<T extends { id: number }, L extends PagedList<T>>(
     }
   }, [current, key, fetchPage, setLoaded]);
 
-  return { loadMore, loadingMore, moreError };
+  /** Changes one item in place (a save toggled), or takes it out (`null`: no longer there). */
+  const patch = useCallback(
+    (id: number, change: Partial<T> | null) => {
+      setLoaded((now) =>
+        now === null
+          ? now
+          : {
+              ...now,
+              items:
+                change === null
+                  ? now.items.filter((c) => c.id !== id)
+                  : now.items.map((c) => (c.id === id ? { ...c, ...change } : c)),
+            },
+      );
+    },
+    [setLoaded],
+  );
+
+  return { loadMore, loadingMore, moreError, patch };
 }

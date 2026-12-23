@@ -8,10 +8,9 @@ import { render, screen, within } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { describe, expect, it } from "vitest";
 import { BloomPicker } from "../components/bloom/BloomPicker";
-import { emptyCounts } from "../components/bloom/presets";
 import { BloomChip, BloomDistribution, BloomSelect } from "../components/worksheet/Bloom";
 import { BloomSettings } from "../components/worksheet/BloomSettings";
-import { planFor, tally } from "../lib/bloom";
+import { planFor, tally, zeroCounts } from "../lib/bloom";
 
 // node:fs, typed for the two calls made here (the web package has no Node types).
 interface Fs {
@@ -44,8 +43,8 @@ function bloomClasses(...uis: ReactElement[]): Set<string> {
 
 const pickerClasses = () =>
   bloomClasses(
-    <BloomPicker preset="balanced" custom={emptyCounts()} onPreset={noop} onCustom={noop} />,
-    <BloomPicker preset="custom" custom={{ ...emptyCounts(), remember: 2, apply: 1 }} onPreset={noop} onCustom={noop} />,
+    <BloomPicker preset="balanced" custom={zeroCounts()} onPreset={noop} onCustom={noop} />,
+    <BloomPicker preset="custom" custom={{ ...zeroCounts(), remember: 2, apply: 1 }} onPreset={noop} onCustom={noop} />,
   );
 
 const worksheetClasses = () =>

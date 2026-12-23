@@ -10,9 +10,6 @@ import { beforeEach, describe, expect, it } from "vitest";
 import type {
   SaveWorksheetRequest,
   WorksheetContent,
-  WorksheetState,
-  WsBlock,
-  WsItem,
   WsItemTier,
   WsLevel,
 } from "../api/types";
@@ -27,8 +24,8 @@ import {
   tableOf,
   withAnswerFormat,
 } from "../lib/worksheet";
-import { worksheetContent, worksheetState, wsBlock, wsItem } from "../test/fixtures/worksheet";
-import { worksheetServer } from "../test/fixtures/worksheetServer";
+import { worksheetContent, editorBlock, editorItem, editorState } from "../test/fixtures/worksheet";
+import { worksheetServer, settleWorksheet } from "../test/fixtures/worksheetServer";
 import { renderApp, signIn } from "../test/mockApi";
 import { clickBlockMore } from "../test/menus";
 
@@ -39,55 +36,17 @@ beforeEach(() => {
 });
 // ---------------------------------------------------------------- fixtures
 
-const item = (id: string, prompt: string, extra: Partial<WsItem> = {}): WsItem => wsItem(id, prompt, {
-  answer_format: "簡答題",
-  answer: `Answer to ${id}`,
-  levels: ["basic", "standard"],
-  bloom: null,
-  hint: "",
-  ...extra,
-});
-
-const block = (id: string, title: string, items: WsItem[], extra: Partial<WsBlock> = {}): WsBlock => wsBlock(id, {
-  title,
-  items,
-  ...extra,
-});
-
-function state(content: WorksheetContent, extra: Partial<WorksheetState> = {}): WorksheetState {
-  return worksheetState({
-    id: 5,
-    title: "The Umbrella Stand",
-    filename: "The Umbrella Stand_學習單",
-    generated: true,
-    levels: content.levels,
-    version_no: 2,
-    created_at: "2026-11-18T08:00:00Z",
-    updated_at: "2026-11-18T08:00:00Z",
-    material: {
-      title: "The Umbrella Stand",
-      paragraphs: [{ id: "p1", text: "Mrs. Lin put an umbrella stand outside her shop." }],
-      source: { kind: "pasted", lesson_id: null, material_version_no: null, note: "" },
-    },
-    versions_count: 1,
-    saved_at: "2026-11-18T08:00:00Z",
-    content,
-    request: "",
-    ...extra,
-  });
-}
-
 const plain = (): WorksheetContent => worksheetContent([
-  block("b1", "Find the Facts", [
-    item("q1", "Who put the umbrella stand outside?", { bloom: "remember" }),
-    item("q2", "Which sentence comes from paragraph 1?", {
+  editorBlock("b1", "Find the Facts", [
+    editorItem("q1", "Who put the umbrella stand outside?", { bloom: "remember" }),
+    editorItem("q2", "Which sentence comes from paragraph 1?", {
       answer_format: "選擇題",
       options: ["Mrs. Lin put a stand outside.", "Nobody laughed.", "It never rained.", "The shop closed."],
       bloom: "remember",
     }),
   ]),
-  block("b2", "Look Closer", [item("q3", "Why did the neighbors laugh?", { bloom: "analyze" })]),
-  block("b3", "Think Further", [item("q4", "What would you do?", { bloom: "analyze" })]),
+  editorBlock("b2", "Look Closer", [editorItem("q3", "Why did the neighbors laugh?", { bloom: "analyze" })]),
+  editorBlock("b3", "Think Further", [editorItem("q4", "What would you do?", { bloom: "analyze" })]),
 ], {
   show_objectives: false,
   levels: ["basic", "standard"],
@@ -107,8 +66,8 @@ const tier = (level: WsLevel, extra: Partial<WsItemTier>): WsItemTier => ({
 /** The question of the second report: 基礎版 has a frame cut from its model sentence, 一般版 a
  * starter written without one. */
 const tieredContent = (): WorksheetContent => worksheetContent([
-  block("t1", "Understand the Text", [
-    item("q1", "What did the neighbors think would happen?", {
+  editorBlock("t1", "Understand the Text", [
+    editorItem("q1", "What did the neighbors think would happen?", {
       levels: ["basic", "standard", "advanced"],
       bloom: "understand",
       tiers: [
@@ -132,11 +91,6 @@ const tieredContent = (): WorksheetContent => worksheetContent([
 ], {
   levels: ["basic", "standard", "advanced"],
 });
-
-async function settle() {
-  window.dispatchEvent(new Event("blur"));
-  await screen.findByText(/^已自動儲存 \d\d:\d\d/);
-}
 
 const question = (no: number) => {
   const prompt = screen.getByRole("textbox", { name: `題目 ${no}` });
@@ -175,7 +129,7 @@ describe("answer formats: the rules the editor shares with the server", () => {
   });
 
   it("switching formats keeps what fits and sets aside what does not, so switching back restores it", () => {
-    const choice = item("x", "Which one?", { answer_format: "選擇題", options: ["A1", "B1", "C1", "D1"] });
+    const choice = editorItem("x", "Which one?", { answer_format: "選擇題", options: ["A1", "B1", "C1", "D1"] });
     const tf = withAnswerFormat(choice, "是非題");
     expect(tf.options).toEqual(["True", "False"]);
     expect(tf.kept_options).toEqual(["A1", "B1", "C1", "D1"]);
@@ -184,8 +138,8 @@ describe("answer formats: the rules the editor shares with the server", () => {
     expect(back.kept_options).toEqual([]);
     // An open format keeps the choices (unprinted); a new 選擇題 gets four to fill in.
     expect(withAnswerFormat(choice, "簡答題").options).toEqual(choice.options);
-    expect(withAnswerFormat(item("y", "Q"), "選擇題").options).toEqual(["", "", "", ""]);
-    expect(withAnswerFormat(item("y", "Q"), "配對題").options).toHaveLength(3);
+    expect(withAnswerFormat(editorItem("y", "Q"), "選擇題").options).toEqual(["", "", "", ""]);
+    expect(withAnswerFormat(editorItem("y", "Q"), "配對題").options).toHaveLength(3);
     // Nothing else is touched.
     const table = withAnswerFormat({ ...choice, hint: "h", table: { columns: ["A"], rows: 2 } }, "表格整理");
     expect(table).toMatchObject({ prompt: "Which one?", answer: "Answer to x", hint: "h", table: { columns: ["A"], rows: 2 } });
@@ -250,7 +204,7 @@ describe("answer formats: the rules the editor shares with the server", () => {
 
 describe("report 1: choosing an answer format changes the sheet", { timeout: 20_000 }, () => {
   it("a new question turned into 表格整理 shows a table, its headings edit and save, and it survives a reload", async () => {
-    const srv = worksheetServer(state(plain()));
+    const srv = worksheetServer(editorState(plain()));
     const user = userEvent.setup();
     const view = renderApp("/worksheets/5");
     const blockA = within(await screen.findByRole("region", { name: "區塊 A" }));
@@ -279,7 +233,7 @@ describe("report 1: choosing an answer format changes the sheet", { timeout: 20_
     await user.clear(screen.getByRole("textbox", { name: "欄名 3（題目 3）" }));
     await user.type(screen.getByRole("textbox", { name: "欄名 3（題目 3）" }), "What happened next?");
     await user.click(screen.getByRole("button", { name: "加一列（題目 3）" }));
-    await settle();
+    await settleWorksheet();
     const saved = srv.saves[srv.saves.length - 1];
     expect(saved?.base_version_no).toBeTypeOf("number");
     expect(saved?.content?.blocks[0]?.items[2]).toMatchObject({
@@ -297,7 +251,7 @@ describe("report 1: choosing an answer format changes the sheet", { timeout: 20_
   });
 
   it("選擇題 shows editable choices, 是非題 True／False, 簡答／段落寫作 lines — and switching back brings the choices back", async () => {
-    const srv = worksheetServer(state(plain()));
+    const srv = worksheetServer(editorState(plain()));
     const user = userEvent.setup();
     const view = renderApp("/worksheets/5");
     const select = await screen.findByRole("combobox", { name: "作答方式 1" });
@@ -330,7 +284,7 @@ describe("report 1: choosing an answer format changes the sheet", { timeout: 20_
     await user.selectOptions(select, "選擇題");
     expect(screen.getByRole("textbox", { name: "選項 A（題目 1）" })).toHaveValue("Mrs. Lin");
     expect(screen.getByRole("textbox", { name: "選項 B（題目 1）" })).toHaveValue("Her neighbors");
-    await settle();
+    await settleWorksheet();
     view.unmount();
     renderApp("/worksheets/5");
     expect(await screen.findByRole("combobox", { name: "作答方式 1" })).toHaveValue("選擇題");
@@ -342,7 +296,7 @@ describe("report 1: choosing an answer format changes the sheet", { timeout: 20_
   });
 
   it("a format that does not use choices keeps them, says so, and the teacher can drop them; 圖像組織 draws a chart", async () => {
-    worksheetServer(state(plain()));
+    worksheetServer(editorState(plain()));
     const user = userEvent.setup();
     renderApp("/worksheets/5");
     const select = await screen.findByRole("combobox", { name: "作答方式 2" });
@@ -366,7 +320,7 @@ describe("report 1: choosing an answer format changes the sheet", { timeout: 20_
 
 describe("report 2: choosing a version's support form changes the support", { timeout: 20_000 }, () => {
   it("makes the support of each form from the model sentence, brings the earlier lines back, saves and survives a reload", async () => {
-    const srv = worksheetServer(state(tieredContent(), { settings: { ...emptySettings(), output: "tiered" } }));
+    const srv = worksheetServer(editorState(tieredContent(), { settings: { ...emptySettings(), output: "tiered" } }));
     const user = userEvent.setup();
     const view = renderApp("/worksheets/5");
     await user.click(await screen.findByRole("tab", { name: "基礎版（A）" }));
@@ -390,7 +344,7 @@ describe("report 2: choosing a version's support form changes the support", { ti
     expect(lines()).toHaveValue("___ thought ___ would be ___.");
     // Still editable by hand.
     await user.type(lines(), " Why?");
-    await settle();
+    await settleWorksheet();
     const basic = (s: SaveWorksheetRequest | undefined) =>
       s?.content?.blocks[0]?.items[0]?.tiers?.find((t) => t.level === "basic");
     expect(basic(srv.saves[srv.saves.length - 1])).toMatchObject({
@@ -409,7 +363,7 @@ describe("report 2: choosing a version's support form changes the support", { ti
   });
 
   it("a version without a model sentence says so and keeps its lines; once one is written, the form is made from it", async () => {
-    worksheetServer(state(tieredContent(), { settings: { ...emptySettings(), output: "tiered" } }));
+    worksheetServer(editorState(tieredContent(), { settings: { ...emptySettings(), output: "tiered" } }));
     const user = userEvent.setup();
     renderApp("/worksheets/5");
     await user.click(within(await screen.findByRole("tablist", { name: "版本" })).getByRole("tab", { name: "一般版（B）" }));
@@ -432,7 +386,7 @@ describe("report 2: choosing a version's support form changes the support", { ti
   });
 
   it("a question added to a 差異化學習單 gets a support for each version and only the open formats", async () => {
-    worksheetServer(state(tieredContent(), { settings: { ...emptySettings(), output: "tiered" } }));
+    worksheetServer(editorState(tieredContent(), { settings: { ...emptySettings(), output: "tiered" } }));
     const user = userEvent.setup();
     renderApp("/worksheets/5");
     await user.click(await screen.findByRole("button", { name: "加一題" }));
@@ -451,7 +405,7 @@ describe("report 2: choosing a version's support form changes the support", { ti
 
 describe("the other controls", { timeout: 20_000 }, () => {
   it("the last version of a question cannot be unticked (it would vanish from every tab)", async () => {
-    const srv = worksheetServer(state(plain()));
+    const srv = worksheetServer(editorState(plain()));
     const user = userEvent.setup();
     renderApp("/worksheets/5");
     // On 基礎版: unticking 一般版 must not take the question off the tab being looked at.
@@ -459,12 +413,12 @@ describe("the other controls", { timeout: 20_000 }, () => {
     const versions = within(screen.getByRole("group", { name: "題目 1 出現的版本" }));
     await user.click(versions.getByRole("checkbox", { name: "題目 1 出現在一般版" }));
     expect(versions.getByRole("checkbox", { name: "題目 1 出現在基礎版" })).toBeDisabled();
-    await settle();
+    await settleWorksheet();
     expect(srv.now().content.blocks[0]?.items[0]?.levels).toEqual(["basic"]);
   });
 
   it("while filtering by Bloom level, 上移 moves past the block shown and 加一個區塊 stays in view", async () => {
-    const srv = worksheetServer(state(plain()));
+    const srv = worksheetServer(editorState(plain()));
     const user = userEvent.setup();
     renderApp("/worksheets/5");
     const dist = within(await screen.findByRole("group", { name: "Bloom 層次分布" }));
@@ -473,13 +427,13 @@ describe("the other controls", { timeout: 20_000 }, () => {
     expect(screen.queryByRole("region", { name: "區塊 A" })).not.toBeInTheDocument();
     const c = within(screen.getByRole("region", { name: "區塊 C" }));
     await clickBlockMore(user, c, "上移");
-    await settle();
+    await settleWorksheet();
     expect(srv.now().content.blocks.map((b) => b.id)).toEqual(["b1", "b3", "b2"]);
     expect(screen.getByRole("textbox", { name: "區塊標題 B" })).toHaveValue("Think Further");
 
     await user.click(screen.getByRole("button", { name: "加一個區塊" }));
     await waitFor(() => expect(screen.getByRole("region", { name: "區塊 D" })).toBeInTheDocument());
-    await settle();
+    await settleWorksheet();
     expect(srv.now().content.blocks[3]?.items[0]?.bloom).toBe("analyze");
   });
 });

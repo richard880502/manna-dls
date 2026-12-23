@@ -225,6 +225,34 @@ describe("step 3: 換一個 and 幫我修英文", () => {
     expect(screen.getByText("學生能比較預期和結果")).toBeInTheDocument();
   });
 
+  it("再試一次 after a 換一個 that was blocked asks for the same suggestion again", async () => {
+    signIn();
+    const whole = job("objectives", output, {}, 91);
+    const { started, done } = redoPair(
+      "objectives",
+      whole,
+      `${whole.id}:1`,
+      { status: "blocked", message: "這一項暫時想不到別的。" },
+      92,
+    );
+    const api = mockApi(
+      routes(sopState({ ...emptyContent(), objectives: [] }, { objectives: whole }), {
+        [`POST ${SOP}/objectives`]: started,
+        [`GET /api/sop-jobs/${started.id}`]: done,
+        "POST /api/ai/91/decision": { ok: true },
+      }),
+    );
+    const user = userEvent.setup();
+    await open();
+    await goToStep(user, /內容目標與語言目標/);
+    await user.click(within(screen.getByRole("group", { name: "Manna 建議：語言目標" })).getByRole("button", { name: "換一個" }));
+    await user.click(await screen.findByRole("button", { name: "再試一次" }));
+    const asked = { parent_job_id: whole.id, item_index: 1 };
+    await waitFor(() =>
+      expect(api.callsTo("POST", `${SOP}/objectives`).map((c) => c.body)).toEqual([asked, asked]),
+    );
+  });
+
   async function openForm(api: ReturnType<typeof mockApi>, user: ReturnType<typeof userEvent.setup>) {
     void api;
     await open();

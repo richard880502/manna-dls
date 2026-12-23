@@ -16,13 +16,14 @@ import { prepConfig } from "../lib/prep";
 import { prepSession, prepTurn } from "../test/fixtures/prep";
 import { worksheetState } from "../test/fixtures/worksheet";
 import {
-  NO_OCR, baseRoutes,
+  baseRoutes,
   cardOf,
   emptyLibrary,
   materialBrowse,
   renderApp,
   respond,
   signIn,
+  material as materialFixture,
 } from "../test/mockApi";
 import { mockWorksheetApi as mockApi } from "../test/fixtures/prep";
 
@@ -32,38 +33,8 @@ const NOTE = "還有要交代 Manna 的嗎？（可以不寫）";
 const S7 = `${SESSIONS}/7`;
 const LONG_MESSAGE = "Manna 沒有做完：輸出太長被截斷了。";
 
-const material = (overrides: Partial<Material> = {}): Material => ({
-  looks_like_worksheet: false,
-  scope: "personal",
-  purpose: "material",
-  category: "",
-  tags: [],
-  ocr: NO_OCR,
-  text_source: "file",
-  id: 5,
-  kind: "document",
-  origin: "upload",
-  title: "The Umbrella Stand",
-  source_note: "",
-  url: null,
-  filename: "umbrella.docx",
-  content_type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-  size_bytes: 2048,
-  sha256: "ab".repeat(32),
-  has_file: true,
-  text_status: "ready",
-  text_truncated: false,
-  page_count: 1,
-  paragraph_count: 52,
-  word_count: 3000,
-  revision: 1,
-  created_at: "2026-11-14T08:00:00Z",
-  updated_at: "2026-11-14T08:00:00Z",
-  lessons: [],
-  worksheet_count: 0,
-  annotation_count: 0,
-  ...overrides,
-});
+const material = (overrides: Partial<Material> = {}): Material =>
+  materialFixture({ paragraph_count: 52, word_count: 3000, ...overrides });
 
 const detail = (n: number, overrides: Partial<MaterialDetail> = {}): MaterialDetail => ({
   ...material({ paragraph_count: n, origin: "paste", kind: "text", filename: null, has_file: false }),

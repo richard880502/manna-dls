@@ -142,6 +142,11 @@ export const BLOOM_PRESETS: readonly BloomPreset[] = [
   { id: "custom", label: "自訂", percent: null },
 ];
 
+/** A preset with percentages: every one but 自訂. */
+export type FixedPreset = BloomPreset & { id: FixedPresetId; percent: FullCounts };
+
+export const FIXED_PRESETS: readonly FixedPreset[] = BLOOM_PRESETS.filter((p): p is FixedPreset => p.percent !== null);
+
 export const DEFAULT_PRESET: FixedPresetId = "balanced";
 
 export function presetById(id: BloomPresetId): BloomPreset {

@@ -18,7 +18,6 @@ import type {
   WsAudience,
   WsBlock,
   WsItem,
-  WsJob,
   WsLevel,
   WsOutput,
   WsSheet,
@@ -42,11 +41,12 @@ import { prepConfig } from "../lib/prep";
 import { autosaveConfig } from "../lib/useAutosave";
 import { emptySettings } from "../lib/worksheet";
 import { prepSession, prepTurn } from "../test/fixtures/prep";
-import { worksheetContent, worksheetState, wsBlock, wsItem, wsSheet } from "../test/fixtures/worksheet";
+import { worksheetContent, worksheetState, wsBlock, wsItem, wsSheet, wsJob } from "../test/fixtures/worksheet";
 import { mockWorksheetApi as mockApi } from "../test/fixtures/prep";
 import { baseRoutes, renderApp, signIn, type MockCall } from "../test/mockApi";
 import { openBarPopover } from "../test/menus";
 import { itemTexts } from "../test/metaList";
+import { settleWorksheet } from "../test/fixtures/worksheetServer";
 
 const WS = "/api/worksheets/5";
 
@@ -125,29 +125,7 @@ const routes = (state: WorksheetState, extra: Record<string, unknown> = {}) => (
   ...extra,
 });
 
-async function settle() {
-  window.dispatchEvent(new Event("blur"));
-  await screen.findByText(/^已自動儲存 \d\d:\d\d/);
-}
-
 const lastSave = (api: ReturnType<typeof mockApi>) => api.lastBody("PUT", WS) as SaveWorksheetRequest;
-
-const job = (id: number, step: WsJob["step"], extra: Partial<WsJob> = {}): WsJob => ({
-  id,
-  worksheet_id: 5,
-  run_no: 1,
-  step,
-  block_id: null,
-  status: "queued",
-  outcome: null,
-  phase: "",
-  message: null,
-  interaction_id: null,
-  context: [],
-  started_at: null,
-  finished_at: null,
-  ...extra,
-});
 
 // ---------------------------------------------------------------- lib/bloom
 
@@ -274,7 +252,7 @@ describe("worksheet editor: Bloom chip, distribution and hint", () => {
     await user.selectOptions(first, "evaluate");
     expect(dot(first)).toHaveClass("is-evaluate");
     await user.selectOptions(screen.getByRole("combobox", { name: "Bloom 層次 3" }), "");
-    await settle();
+    await settleWorksheet();
     const body = lastSave(api);
     expect(body.content?.blocks[0]?.items[0]).toMatchObject({ bloom: "evaluate", origin: "ai_edited" });
     expect(body.content?.blocks[1]?.items[0]).toMatchObject({ bloom: null, origin: "ai_edited" });
@@ -359,7 +337,7 @@ describe("worksheet editor: Bloom chip, distribution and hint", () => {
     const hint = await screen.findByRole("textbox", { name: "提示（只印在基礎版） 1" });
     expect(screen.getAllByText("提示（只印在基礎版）")).toHaveLength(4);
     await user.type(hint, "Look at the first sentence.");
-    await settle();
+    await settleWorksheet();
     expect(lastSave(api).content?.blocks[0]?.items[0]).toMatchObject({
       hint: "Look at the first sentence.",
       origin: "ai_edited",
@@ -449,7 +427,7 @@ describe("settings view: 要做什麼, Bloom presets, 題數, 學習目標, 給 
     await user.click(total.getByRole("button", { name: "題數多一題" }));
     expect(total.getByText("10")).toBeInTheDocument();
     expect(planItems()).toEqual(["10 題", "理解 2、應用 2、分析 3、評鑑 2、創造 1", "約 25 分鐘"]);
-    await settle();
+    await settleWorksheet();
     expect(lastSave(api).settings).toMatchObject({
       output: "comprehension",
       bloom_counts: { understand: 2, apply: 2, analyze: 3, evaluate: 2, create: 1 },
@@ -478,7 +456,7 @@ describe("settings view: 要做什麼, Bloom presets, 題數, 學習目標, 給 
     await user.click(levels.getByRole("button", { name: "創造多一題" }));
     await user.click(levels.getByRole("button", { name: "創造多一題" }));
     await user.click(levels.getByRole("button", { name: "記憶少一題" }));
-    await settle();
+    await settleWorksheet();
     expect(lastSave(api).settings).toMatchObject({
       bloom_counts: { understand: 1, analyze: 1, create: 2 },
       bloom: ["understand", "analyze", "create"],
@@ -488,7 +466,7 @@ describe("settings view: 要做什麼, Bloom presets, 題數, 學習目標, 給 
 
     // Back to a preset: its counts at (about) the same total.
     await user.click(presets.getByRole("radio", { name: /基礎鞏固/ }));
-    await settle();
+    await settleWorksheet();
     expect(lastSave(api).settings?.bloom_counts).toEqual({ remember: 2, understand: 1, apply: 1 });
   });
 
@@ -497,8 +475,8 @@ describe("settings view: 要做什麼, Bloom presets, 題數, 學習目標, 給 
       settings: { ...emptySettings(), output: "tiered" },
       running: true,
       jobs: [
-        job(1, "bloom", { status: "running", phase: "正在出『分析』層次的題目", started_at: new Date().toISOString() }),
-        job(2, "bloom_check"),
+        wsJob(1, "bloom", { status: "running", phase: "正在出『分析』層次的題目", started_at: new Date().toISOString() }),
+        wsJob(2, "bloom_check"),
       ],
     });
     const api = mockApi(
@@ -539,7 +517,7 @@ describe("settings view: 要做什麼, Bloom presets, 題數, 學習目標, 給 
     expect(ask).toHaveAttribute("maxLength", "2000");
     await user.type(ask, "B1 程度");
     expect(screen.getByText("選填：5/2000")).toBeInTheDocument();
-    await settle();
+    await settleWorksheet();
     const body = lastSave(api);
     expect(body.settings?.content_objective).toBe("I can explain why.");
     expect(body.settings?.language_objective).toBe("I can use because.");
@@ -553,7 +531,7 @@ describe("settings view: 要做什麼, Bloom presets, 題數, 學習目標, 給 
     expect(body.request).toBe("B1 程度");
     // Emptied, an objective is null again.
     await user.clear(goals.getByRole("textbox", { name: "內容目標（選填）" }));
-    await settle();
+    await settleWorksheet();
     expect(lastSave(api).settings?.content_objective).toBeNull();
     expect(lastSave(api).settings?.language_objective).toBe("I can use because.");
   });

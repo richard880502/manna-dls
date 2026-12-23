@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ApiError, api, errorMessage } from "../../api/client";
+import { api, errorMessage } from "../../api/client";
 import type { ResourceCard, ResourceQuery } from "../../api/types";
-import { announceSaved, dismissSaved } from "../../lib/savedNotice";
+import { toggleSaved } from "./useCardActions";
 import { useLoadMore } from "./useLoadMore";
 
 interface Loaded {
@@ -53,41 +53,10 @@ export function useResourceList(kind: "explore" | "saved" | "teacher", query: Re
   const current = loaded !== null && loaded.key === key ? loaded : null;
 
   const fetchPage = useCallback((offset: number) => fetcher({ q, sort, offset }), [fetcher, q, sort]);
-  const { loadMore, loadingMore, moreError } = useLoadMore(current, key, fetchPage, setLoaded);
-
-  /** Changes one card in place, or takes it out (`null`: no longer there). */
-  const patch = useCallback((id: number, change: Partial<ResourceCard> | null) => {
-    setLoaded((now) =>
-      now === null
-        ? now
-        : {
-            ...now,
-            items:
-              change === null
-                ? now.items.filter((c) => c.id !== id)
-                : now.items.map((c) => (c.id === id ? { ...c, ...change } : c)),
-          },
-    );
-  }, []);
+  const { loadMore, loadingMore, moreError, patch } = useLoadMore(current, key, fetchPage, setLoaded);
 
   const toggleSave = useCallback(
-    async (card: ResourceCard) => {
-      const saving = !card.saved;
-      setBusyId(card.id);
-      setActionError(null);
-      patch(card.id, { saved: saving, saves: saving ? card.saves + 1 : Math.max(0, card.saves - 1) });
-      try {
-        await (saving ? api.community.resources.save(card.id) : api.community.resources.unsave(card.id));
-        if (saving) announceSaved();
-        else dismissSaved();
-      } catch (err) {
-        if (err instanceof ApiError && err.status === 404) patch(card.id, null);
-        else patch(card.id, { saved: card.saved, saves: card.saves });
-        setActionError(errorMessage(err));
-      } finally {
-        setBusyId(null);
-      }
-    },
+    (card: ResourceCard) => toggleSaved(card, api.community.resources, patch, setBusyId, setActionError),
     [patch],
   );
 

@@ -407,6 +407,40 @@ export const materialCard = (overrides: Partial<MaterialCard> = {}): MaterialCar
   ...overrides,
 });
 
+/** A library material: the teacher's own document of four paragraphs. */
+export const material = (overrides: Partial<Material> = {}): Material => ({
+  looks_like_worksheet: false,
+  scope: "personal",
+  purpose: "material",
+  category: "",
+  tags: [],
+  ocr: NO_OCR,
+  text_source: "file",
+  id: 5,
+  kind: "document",
+  origin: "upload",
+  title: "The Umbrella Stand",
+  source_note: "",
+  url: null,
+  filename: "umbrella.docx",
+  content_type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  size_bytes: 2048,
+  sha256: "ab".repeat(32),
+  has_file: true,
+  text_status: "ready",
+  text_truncated: false,
+  page_count: 1,
+  paragraph_count: 4,
+  word_count: 300,
+  revision: 1,
+  created_at: "2026-11-14T08:00:00Z",
+  updated_at: "2026-11-14T08:00:00Z",
+  lessons: [],
+  worksheet_count: 0,
+  annotation_count: 0,
+  ...overrides,
+});
+
 /** A library material (GET /api/materials) as its card. */
 export const cardOf = (m: Material, overrides: Partial<MaterialCard> = {}): MaterialCard =>
   materialCard({

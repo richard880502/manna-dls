@@ -1,7 +1,5 @@
 import {
 type SopGoalSuggestion,
-type SopGoalsSuggestion,
-type SopJob,
 type SopParagraph,
 type SopParagraphGoal
 } from "../../api/types";
@@ -10,43 +8,20 @@ import {
 objectiveLabels
 } from "../../lib/sop";
 import { AskManna,MannaWell,NoMaterialNote,Quote,RedoPending } from "./parts";
-import { redoFor,type SopController } from "./useSop";
+import { paragraphOffer,stageOffers,type ParagraphOffer } from "./useSop";
 
 import { union,type StageProps } from "./manualShared";
 
 // ---------------------------------------------------------------- step 4
 
-type GoalOffer =
-  | { kind: "pending"; job: SopJob }
-  | { kind: "entry"; job: SopJob<SopGoalsSuggestion>; entry: SopGoalSuggestion };
-
-/**
- * The suggestion a paragraph shows now: the newest of the whole run and of 這一段再建議一次, as long
- * as the teacher has not decided on it.
- */
-function goalOffer(sop: SopController, paragraph: SopParagraph): GoalOffer | null {
-  const whole = sop.jobs.goals;
-  const redo = redoFor(sop.jobs, "goals", null, `p:${paragraph.id}`) as SopJob<SopGoalsSuggestion> | null;
-  const source = redo && (!whole || redo.id > whole.id) ? redo : whole;
-  if (!source) return null;
-  if (source.status === "running" || source.result?.status !== "shown") {
-    return source === redo ? { kind: "pending", job: source } : null;
-  }
-  const entry = source.result.output?.paragraphs.find((g) => g.paragraph_id === paragraph.id);
-  if (!entry) return null;
-  if (source.decided.includes(entry.paragraph_no)) return null;
-  return { kind: "entry", job: source, entry };
-}
-
 /** Step 4, 逐段整合目標: which objectives each paragraph serves, and a note on how. */
 export function StageIntegrate({ sop, onGoToStage }: StageProps) {
-  const { material, content, update, decide } = sop;
+  const { material, content, update } = sop;
   const paragraphs = material?.paragraphs ?? [];
   const labels = objectiveLabels(content.objectives);
   const objectives = content.objectives.filter((o) => o.text.trim());
   const goals = new Map(content.paragraph_goals.map((g) => [g.paragraph_id, g]));
-  const whole = sop.jobs.goals;
-  const wholeShown = whole?.status === "done" && whole.result?.status === "shown" ? whole.result.output : null;
+  const { job: whole, suggestion: wholeShown, decideOn, dismiss } = stageOffers(sop, "goals");
 
   const setGoal = (paragraphId: string, patch: Partial<SopParagraphGoal>) =>
     update((c) => {
@@ -63,7 +38,7 @@ export function StageIntegrate({ sop, onGoToStage }: StageProps) {
     });
 
   /** What a paragraph's goal becomes when a suggestion is taken: what the teacher chose or wrote stays. */
-  function take(p: SopParagraph, offer: Extract<GoalOffer, { kind: "entry" }>, edit: boolean) {
+  function take(p: SopParagraph, offer: Extract<ParagraphOffer<SopGoalSuggestion>, { kind: "entry" }>, edit: boolean) {
     const existing = goals.get(p.id);
     const had = !!existing && (existing.objective_ids.length > 0 || !blank(existing.note));
     setGoal(p.id, {
@@ -71,20 +46,12 @@ export function StageIntegrate({ sop, onGoToStage }: StageProps) {
       note: blank(existing?.note) ? offer.entry.note : (existing?.note ?? ""),
       origin: !had && !edit ? "ai_adopted" : "ai_edited",
     });
-    decide(
-      "goals",
-      offer.entry.paragraph_no,
-      edit ? "revise" : "adopt",
-      edit ? offer.entry.note : undefined,
-      offer.job.id === whole?.id ? undefined : offer.job.id,
-    );
+    decideOn(offer.entry.paragraph_no, edit ? "revise" : "adopt", offer.job, edit ? offer.entry.note : undefined);
     if (edit) setTimeout(() => document.getElementById(`goal-note-${p.id}`)?.focus(), 0);
   }
 
-  function again(p: SopParagraph, offer: GoalOffer | null) {
-    if (offer?.kind === "entry") {
-      decide("goals", offer.entry.paragraph_no, "reject", undefined, offer.job.id === whole?.id ? undefined : offer.job.id);
-    }
+  function again(p: SopParagraph, offer: ParagraphOffer<SopGoalSuggestion> | null) {
+    if (offer?.kind === "entry") dismiss(offer.entry.paragraph_no, offer.job);
     void sop.startJob("goals", { paragraph_id: p.id, parent_job_id: whole?.id });
   }
 
@@ -119,7 +86,7 @@ export function StageIntegrate({ sop, onGoToStage }: StageProps) {
       {paragraphs.map((p) => {
         const goal = goals.get(p.id);
         const chosen = goal?.objective_ids ?? [];
-        const offer = goalOffer(sop, p);
+        const offer = paragraphOffer(sop.jobs, "goals", sop.jobs.goals, p.id);
         return (
           <section key={p.id} className="sop-para" aria-label={`第 ${p.no} 段`}>
             <Quote paragraphs={[p]} />
@@ -168,15 +135,7 @@ export function StageIntegrate({ sop, onGoToStage }: StageProps) {
                 label={`第 ${p.no} 段`}
                 onAdopt={() => take(p, offer, false)}
                 onEdit={() => take(p, offer, true)}
-                onDismiss={() =>
-                  decide(
-                    "goals",
-                    offer.entry.paragraph_no,
-                    "reject",
-                    undefined,
-                    offer.job.id === whole?.id ? undefined : offer.job.id,
-                  )
-                }
+                onDismiss={() => dismiss(offer.entry.paragraph_no, offer.job)}
                 onAgain={() => again(p, offer)}
                 againLabel="這一段再建議一次"
               >

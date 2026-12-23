@@ -531,50 +531,36 @@ export function OptionsView({
           />
         )}
 
-      {running ? null : fullWorksheet ? (
+      {!running && (
         <div className="ws-gen-bar">
-          <label className="ws-time" htmlFor={`${ids}-minutes`}>
-            預計完成時間（分鐘）
-            <input
-              id={`${ids}-minutes`}
-              type="text"
-              inputMode="numeric"
-              value={settings.minutes === null ? "" : String(settings.minutes)}
-              aria-describedby={`${ids}-minutes-hint`}
-              disabled={locked}
-              onChange={(e) => {
-                const digits = e.target.value.replace(/\D/g, "").slice(0, 3);
-                ws.setSettings((s) => ({ ...s, minutes: digits === "" ? null : Number(digits) }));
-              }}
-            />
-          </label>
-          <span className="quiet-note" id={`${ids}-minutes-hint`}>
-            不填也可以
-          </span>
-          <span className="ws-grow" />
-          {onBack && !running && (
-            <button type="button" className="ghost-button" onClick={onBack}>
-              不改了，回到學習單
-            </button>
-          )}
-          <button
-            type="button"
-            className="primary-button big-button"
-            disabled={cannotSend}
-            aria-describedby={blocked ? `${ids}-blocked` : undefined}
-            onClick={() => void generate()}
-          >
-            {ws.busy ? "送出中…" : GENERATE_LABEL.worksheet}
-          </button>
-          {blocked}
-        </div>
-      ) : (
-        <div className="ws-gen-bar">
-          {!ownFields && (
-            <MetaList className="ws-summary" role="status" aria-label="這次會出" items={planSummary(plan.counts)} />
+          {fullWorksheet ? (
+            <>
+              <label className="ws-time" htmlFor={`${ids}-minutes`}>
+                預計完成時間（分鐘）
+                <input
+                  id={`${ids}-minutes`}
+                  type="text"
+                  inputMode="numeric"
+                  value={settings.minutes === null ? "" : String(settings.minutes)}
+                  aria-describedby={`${ids}-minutes-hint`}
+                  disabled={locked}
+                  onChange={(e) => {
+                    const digits = e.target.value.replace(/\D/g, "").slice(0, 3);
+                    ws.setSettings((s) => ({ ...s, minutes: digits === "" ? null : Number(digits) }));
+                  }}
+                />
+              </label>
+              <span className="quiet-note" id={`${ids}-minutes-hint`}>
+                不填也可以
+              </span>
+            </>
+          ) : (
+            !ownFields && (
+              <MetaList className="ws-summary" role="status" aria-label="這次會出" items={planSummary(plan.counts)} />
+            )
           )}
           <span className="ws-grow" />
-          {onBack && !running && (
+          {onBack && (
             <button type="button" className="ghost-button" onClick={onBack}>
               不改了，回到學習單
             </button>
