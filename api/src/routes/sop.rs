@@ -171,11 +171,8 @@ pub async fn put_material(
             crate::materials::store::check_pasted(&req.text)?;
             max_chars_400("教材標題", &title, MAX_TITLE_CHARS)?;
             max_chars_400("來源說明", &source_note, MAX_FIELD_CHARS)?;
-            let version =
-                store::save_material(&state.db, teacher.id(), id, &title, &source_note, &req.text)
-                    .await?;
-            crate::kb_embeddings::spawn_sync(&state, "edit", None, false);
-            version
+            store::save_material(&state.db, teacher.id(), id, &title, &source_note, &req.text)
+                .await?
         }
     };
     Ok(Json(state_of(&state, id, version, true).await?))

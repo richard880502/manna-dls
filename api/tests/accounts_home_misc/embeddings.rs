@@ -870,6 +870,7 @@ async fn materials_are_embedded_in_chunks_and_kept_current() {
         .map(|i| format!("第{i}段：") + &"這是一段測試用的長文，內容很多。".repeat(8))
         .collect::<Vec<_>>()
         .join("\n");
+    app.paste(&teacher, "我的筆記", &long).await;
     let big = upload_material(&app, &pi, "長篇測試教材", &long).await;
     let small = upload_material(
         &app,
@@ -879,7 +880,6 @@ async fn materials_are_embedded_in_chunks_and_kept_current() {
     )
     .await;
     let tiny = upload_material(&app, &pi, "極短測試教材", "太短了").await;
-    app.paste(&teacher, "我的筆記", &long).await;
 
     let v = materials_indexed(&app, &pi, 4).await;
     assert_eq!(v["materials"]["job"]["trigger"], "edit");
@@ -1093,7 +1093,14 @@ async fn own_materials_are_found_by_similarity_only_by_their_owner() {
 
     let mine = app.paste_id(&first, "我的停車筆記", &long_text).await;
     let theirs = app.paste_id(&second, "別人的停車筆記", &long_text).await;
+    let third = app.teacher("T-003", "general").await;
+    app.paste(&third, "停用帳號的筆記", &long_text).await;
+    sqlx::query("UPDATE teachers SET disabled_at = now() WHERE research_id = 'T-003'")
+        .execute(&app.db)
+        .await
+        .unwrap();
     let platform = upload_material(&app, &pi, "停車須知", &long_text).await;
+    // The disabled account's material is not indexed: three, not four.
     materials_indexed(&app, &pi, 3).await;
 
     let query = fake_embedding(QUERY, dims);

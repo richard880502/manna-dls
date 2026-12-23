@@ -214,7 +214,6 @@ pub async fn create(
         }
     };
     link_new(&state, teacher.id(), row.id, req.lesson_id).await?;
-    crate::kb_embeddings::spawn_sync(&state, "edit", None, false);
     Ok(Json(store::detail(&state.db, row, teacher.id()).await?))
 }
 
@@ -291,7 +290,6 @@ pub async fn upload(
     // A reused file's run (if any) already has its job.
     if !uploaded.reused || opened {
         ocr::spawn_for(&state, &row);
-        crate::kb_embeddings::spawn_sync(&state, "edit", None, false);
     }
     // The same file she already had (for this purpose): that one again, said so.
     Ok(Json(Uploaded {
@@ -389,7 +387,6 @@ pub async fn update(
         )
         .await?;
     }
-    crate::kb_embeddings::spawn_sync(&state, "edit", None, false);
     Ok(Json(store::detail(&state.db, row, teacher.id()).await?))
 }
 

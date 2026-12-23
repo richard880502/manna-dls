@@ -321,6 +321,25 @@ pub fn spawn_sync(
     true
 }
 
+/// Interval between background index runs.
+const SYNC_EVERY: Duration = Duration::from_secs(600);
+
+/// Starts a run now and then one every [`SYNC_EVERY`]: teachers' materials are saved in many
+/// places (library, prep chat, worksheets, lessons, OCR), and a run with nothing to do sends
+/// nothing and leaves no job row.
+pub fn spawn_schedule(state: AppState) {
+    if !state.embedder.enabled() {
+        return;
+    }
+    spawn_sync(&state, "startup", None, false);
+    tokio::spawn(async move {
+        loop {
+            tokio::time::sleep(SYNC_EVERY).await;
+            spawn_sync(&state, "edit", None, false);
+        }
+    });
+}
+
 #[derive(Serialize, sqlx::FromRow)]
 pub struct JobRow {
     pub id: i64,
