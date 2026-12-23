@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useId, type Ref } from "react";
 import type { CommunityPreviewBlock, WsLevel } from "../../api/types";
 import { MAX_BASKET_BLOCKS, useBasket, type BasketBlock } from "./useBasket";
 
@@ -16,9 +16,18 @@ export interface PickSource {
 /**
  * 「挑大題」: the blocks of one worksheet (the preview's shown version, or the student sheet of
  * the teacher's own), each with a checkbox that puts it in (or takes it out of) the 組合籃. The
- * caller decides whether the worksheet may be taken from at all.
+ * caller decides whether the worksheet may be taken from at all, and gives a `ref` to move the
+ * focus here (without one a click beside a checkbox must not focus the group).
  */
-export function BlockPicker({ worksheetId, title, ownerName, ownerKey, levels, blocks }: PickSource) {
+export function BlockPicker({
+  worksheetId,
+  title,
+  ownerName,
+  ownerKey,
+  levels,
+  blocks,
+  ref,
+}: PickSource & { ref?: Ref<HTMLFieldSetElement> }) {
   const ids = useId();
   const basket = useBasket();
   if (blocks.length === 0) return null;
@@ -45,7 +54,7 @@ export function BlockPicker({ worksheetId, title, ownerName, ownerKey, levels, b
       : basket.add(blocks.slice(0, Math.max(0, MAX_BASKET_BLOCKS - basket.blocks.length + picked.length)).map(entry));
 
   return (
-    <fieldset className="com-pick" aria-describedby={`${ids}-hint`}>
+    <fieldset className="com-pick" aria-describedby={`${ids}-hint`} ref={ref} tabIndex={ref ? -1 : undefined}>
       <legend>挑大題</legend>
       <label className="check-row">
         <input type="checkbox" checked={all} onChange={toggleAll} />

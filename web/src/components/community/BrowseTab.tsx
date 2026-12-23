@@ -53,6 +53,12 @@ export function BrowseTab({
   const navigate = useNavigate();
   // 本週熱門 on the home page hands over the share it shows; history state is untyped, so check its shape.
   const [open, setOpen] = useState<CommunityMeta | null>(() => (kind === "explore" ? sharedFrom(location.state) : null));
+  // Opened by a tile's 挑大題: the preview goes to its picker.
+  const [picking, setPicking] = useState(false);
+  const show = (card: CommunityMeta, pick: boolean) => {
+    setPicking(pick);
+    setOpen(card);
+  };
   const closePreview = () => {
     setOpen(null);
     // A reload must not open it again.
@@ -146,7 +152,8 @@ export function BrowseTab({
               card={card}
               q={search.q}
               busy={actions.busyId === card.id}
-              onOpen={setOpen}
+              onOpen={(c) => show(c, false)}
+              onPick={(c) => show(c, true)}
               onToggleSave={(c) => void actions.toggleSave(c)}
               onRemix={(c) => void actions.remix(c)}
             />
@@ -163,6 +170,7 @@ export function BrowseTab({
       {open && (
         <PreviewOverlay
           card={open}
+          pick={picking}
           busy={actions.busyId === open.id}
           onClose={closePreview}
           onToggleSave={(c) => void actions.toggleSave(c)}

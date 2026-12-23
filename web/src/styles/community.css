@@ -115,14 +115,17 @@
   z-index: 1;
   display: flex;
   justify-content: flex-end;
-  gap: var(--space-xs);
+  flex-wrap: wrap;
+  gap: var(--space-2xs);
 }
 
 .com-hover-acts:empty {
   display: none;
 }
 
+/* Three of them have to fit the narrowest tile. */
 .com-hover-acts button {
+  padding-inline: var(--space-sm);
   box-shadow: var(--shadow-float);
 }
 
@@ -896,6 +899,14 @@
   border-radius: var(--radius-card);
 }
 
+/* Focused from a tile's 挑大題, by a click too, so not only :focus-visible. Drawn inside: the side
+   column scrolls and would cut off what is outside. */
+.com-pick:focus,
+.com-pick-none:focus {
+  outline: var(--focus-ring);
+  outline-offset: calc(-1 * var(--focus-offset));
+}
+
 .com-pick legend {
   padding: 0 var(--space-xs);
   font-weight: 600;
@@ -1343,4 +1354,46 @@
 
 .tcard-page h2 {
   margin-top: var(--space-lg);
+}
+
+/* ---------------------------------------------------------------- 已收藏 (#646) */
+/* Above dialogs, since 收藏 is also pressed inside them, and never in the way of a click. */
+.com-saved {
+  position: fixed;
+  bottom: var(--space-lg);
+  left: 50%;
+  z-index: calc(var(--z-overlay) + 10);
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+
+.com-saved p {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  margin: 0;
+  padding: var(--space-xs) var(--space-md);
+  border: var(--rule-hair) solid var(--color-rule);
+  border-radius: var(--radius-card);
+  background: var(--color-paper);
+  box-shadow: var(--shadow-float);
+  color: var(--color-ink);
+  white-space: nowrap;
+}
+
+.com-saved .ui-icon {
+  color: var(--color-accent);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .com-saved p {
+    animation: com-saved-in var(--dur-short) var(--ease-out);
+  }
+}
+
+@keyframes com-saved-in {
+  from {
+    opacity: 0;
+    transform: translateY(0.5rem);
+  }
 }

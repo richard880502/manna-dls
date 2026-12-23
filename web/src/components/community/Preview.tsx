@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, errorMessage } from "../../api/client";
 import type { CommunityMeta, CommunityPreview, WsLevel } from "../../api/types";
 import { LEVEL_LABEL } from "../../lib/worksheet";
@@ -28,6 +28,7 @@ export function PreviewOverlay({
   onRemix,
   onSticker,
   review,
+  pick,
 }: {
   card: CommunityMeta;
   busy: boolean;
@@ -38,6 +39,8 @@ export function PreviewOverlay({
   onSticker?: (card: CommunityMeta, sticker: string | null) => void;
   /** The PI looking at a reported post: no save, remix, block picking or report. */
   review?: boolean;
+  /** Opened to pick blocks: go to 挑大題 once the worksheet is there. */
+  pick?: boolean;
 }) {
   const [level, setLevel] = useState<WsLevel | null>(null);
   const [loaded, setLoaded] = useState<{ key: string; preview: CommunityPreview | null; error: string | null } | null>(
@@ -57,6 +60,16 @@ export function PreviewOverlay({
   const current = loaded?.key === key ? loaded : null;
   const preview = current?.preview ?? null;
   const load = useCallback((imageId: number) => api.community.picture(card.id, imageId), [card.id]);
+  const pickRef = useRef<HTMLFieldSetElement | HTMLParagraphElement | null>(null);
+  // Once: another 版本 loads the picker again and must leave the focus where the teacher is.
+  const toPick = useRef(pick);
+  useEffect(() => {
+    if (!toPick.current || !preview) return;
+    toPick.current = false;
+    // The author's note and resources come before it, so it can be below the fold.
+    pickRef.current?.scrollIntoView?.({ block: "nearest" });
+    pickRef.current?.focus({ preventScroll: true });
+  }, [preview]);
   const levels = card.levels;
   const kind = outputLabel(card.output);
 
@@ -110,6 +123,13 @@ export function PreviewOverlay({
           )}
           {preview && !review && (card.allow_remix || card.is_mine) && (
             <BlockPicker
+              ref={
+                pick
+                  ? (el) => {
+                      pickRef.current = el;
+                    }
+                  : undefined
+              }
               worksheetId={card.id}
               title={card.title}
               ownerName={card.is_mine ? `${card.owner_name}（你）` : card.owner_name}
@@ -117,6 +137,17 @@ export function PreviewOverlay({
               levels={card.levels}
               blocks={preview.blocks}
             />
+          )}
+          {pick && preview && preview.blocks.length === 0 && (
+            <p
+              className="field-hint com-pick-none"
+              tabIndex={-1}
+              ref={(el) => {
+                pickRef.current = el;
+              }}
+            >
+              這份學習單沒有可以挑的大題。
+            </p>
           )}
           {review ? null : card.is_mine ? (
             <p className="field-hint">這是你分享的學習單，其他老師看到的就是這個樣子。</p>

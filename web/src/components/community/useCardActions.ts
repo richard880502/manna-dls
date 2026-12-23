@@ -2,6 +2,7 @@ import { useCallback, useState } from "react";
 import { useNavigate } from "react-router";
 import { ApiError, api, errorMessage } from "../../api/client";
 import type { CommunityMeta } from "../../api/types";
+import { announceSaved, dismissSaved } from "../../lib/savedNotice";
 
 /** A remix just made: the copy to open, and the card it came from (for the sticker offer). */
 export interface RemixOffer {
@@ -47,6 +48,8 @@ export function useCardActions(onChange: (id: number, change: Partial<CommunityM
       onChange(card.id, { saved: saving, saves: saving ? card.saves + 1 : Math.max(0, card.saves - 1) });
       try {
         await (saving ? api.community.save(card.id) : api.community.unsave(card.id));
+        if (saving) announceSaved();
+        else dismissSaved();
       } catch (err) {
         if (err instanceof ApiError && err.status === 404) onChange(card.id, null);
         else onChange(card.id, { saved: card.saved, saves: card.saves });

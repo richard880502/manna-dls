@@ -24,7 +24,7 @@ describe("busy buttons", () => {
   it("a busy 收藏 stays focusable, says aria-disabled and ignores clicks", async () => {
     const onToggleSave = vi.fn();
     const user = userEvent.setup();
-    const props = { card, onOpen: () => undefined, onToggleSave, onRemix: () => undefined };
+    const props = { card, onOpen: () => undefined, onToggleSave, onRemix: () => undefined, onPick: () => undefined };
     const { rerender } = render(<ul><Card {...props} busy={false} /></ul>);
     await user.click(screen.getByRole("button", { name: "收藏" }));
     expect(onToggleSave).toHaveBeenCalledTimes(1);
