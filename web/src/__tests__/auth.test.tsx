@@ -227,11 +227,11 @@ describe("Google sign-in", () => {
     expect(screen.queryByRole("link", { name: "用 Google 帳號登入" })).toBeNull();
   });
 
-  it("the login page leads to the about page", async () => {
+  it("the login page offers the about pop-up", async () => {
     const aboutGoogle = { google: true, registration_open: true };
     mockApi({ "GET /api/config": config(), "GET /api/auth/config": aboutGoogle });
     renderApp("/login");
-    expect(await screen.findByRole("link", { name: "蔓娜是什麼" })).toHaveAttribute("href", "/about");
+    expect(await screen.findByRole("button", { name: "蔓娜是什麼" })).toBeInTheDocument();
   });
 
   it("the privacy page names the project's contact", async () => {

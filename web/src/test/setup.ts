@@ -11,6 +11,7 @@ import { blockReviseConfig } from "../lib/blockRevise";
 import { ocrConfig } from "../lib/ocr";
 import { offlineConfig } from "../lib/offline";
 import { prepConfig } from "../lib/prep";
+import { ABOUT_SEEN_KEY } from "../lib/storage";
 import { templateConfig } from "../lib/templates";
 import { draftReviewConfig } from "../pages/DraftReviewPage";
 
@@ -38,6 +39,8 @@ beforeEach(() => {
   try {
     window.localStorage.clear();
     window.sessionStorage.clear();
+    // Other tests must not meet the first-visit 「關於蔓娜」 pop-up; its own tests remove the mark.
+    window.localStorage.setItem(ABOUT_SEEN_KEY, "1");
   } catch {
     // ignore
   }
