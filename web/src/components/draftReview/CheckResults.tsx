@@ -11,6 +11,16 @@ export const DECISIONS = {
   not_applicable: "不適用",
 } satisfies Record<DraftDecision["choice"], string>;
 
+// Item 19's gap depends on where support is needed, so the common sentence does not fit it.
+// Keyed by item id, not label: checks saved earlier keep the old label.
+const GAP_SENTENCE: Record<string, string> = {
+  "19": "學習單在需要提供母語支持的地方，仍缺少中文說明或提示。",
+};
+
+function gapSentence(itemId: string, gap: string): string {
+  return GAP_SENTENCE[itemId] ?? `書面依據仍缺少「${gap}」。`;
+}
+
 /** The letter a draft block is called: A, B, … Z, then A2, B2, … */
 export function blockLetter(index: number): string {
   const letter = String.fromCharCode(65 + index % 26);
@@ -232,7 +242,7 @@ export function CheckResults({
                     })}
                   </ul>
                 ) : <p>初稿全文未見這項的書面依據。</p>}
-                {judgment.gap && <p>書面依據仍缺少「{judgment.gap}」。</p>}
+                {judgment.gap && <p>{gapSentence(item.id, judgment.gap)}</p>}
                 {judgment.fix_at && (
                   <FixPlace fix={judgment.fix_at} at={where(judgment.fix_at.block)} disabled={disabled} onFix={onFix} />
                 )}
