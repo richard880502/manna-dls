@@ -17,7 +17,7 @@ use sqlx::PgPool;
 use super::{Block, Content, Item};
 use crate::error::{AppError, AppResult};
 use crate::materials::annotations::{
-    byte_index, context_after, context_before, utf16_len, utf16_slice, AnchorStatus,
+    byte_index, context_after, context_before, occurrences, utf16_slice, AnchorStatus,
 };
 use crate::text::clip_chars;
 use crate::validation::max_chars_400;
@@ -99,33 +99,6 @@ pub fn field_text<'a>(block: &'a Block, field: Field, item: Option<&'a Item>) ->
     }
 }
 
-/// The occurrences of `quote` in `text` as UTF-16 ranges, with how well their surroundings
-/// match the remembered context.
-fn occurrences(text: &str, a: &StoredAnchor) -> Vec<(usize, usize, usize)> {
-    if a.quote.is_empty() {
-        return Vec::new();
-    }
-    text.match_indices(&a.quote)
-        .map(|(byte, m)| {
-            let start = utf16_len(&text[..byte]);
-            let before = context_before(text, byte);
-            let after = context_after(text, byte + m.len());
-            let score = before
-                .chars()
-                .rev()
-                .zip(a.prefix.chars().rev())
-                .take_while(|(x, y)| x == y)
-                .count()
-                + after
-                    .chars()
-                    .zip(a.suffix.chars())
-                    .take_while(|(x, y)| x == y)
-                    .count();
-            (start, start + utf16_len(m), score)
-        })
-        .collect()
-}
-
 /// The best place of the quote in `text`: same offsets first, then the best context, then the
 /// nearest.
 fn locate(text: &str, a: &StoredAnchor) -> Option<(usize, usize, bool)> {
@@ -135,7 +108,7 @@ fn locate(text: &str, a: &StoredAnchor) -> Option<(usize, usize, bool)> {
         }
     }
     let near = a.range.map_or(0, |(s, _)| s);
-    occurrences(text, a)
+    occurrences(text, &a.quote, &a.prefix, &a.suffix)
         .into_iter()
         .max_by_key(|(s, _, score)| (*score, std::cmp::Reverse(s.abs_diff(near))))
         .map(|(s, e, _)| (s, e, false))
@@ -193,7 +166,7 @@ pub fn resolve(a: &StoredAnchor, content: &Content) -> CommentAnchor {
                 .items
                 .iter()
                 .flat_map(|i| {
-                    occurrences(i.prompt.trim(), a)
+                    occurrences(i.prompt.trim(), &a.quote, &a.prefix, &a.suffix)
                         .into_iter()
                         .map(move |(s, e, score)| (i, s, e, score))
                 })
