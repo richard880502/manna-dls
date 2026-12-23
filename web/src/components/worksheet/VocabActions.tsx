@@ -477,7 +477,7 @@ export function VocabActions({
   );
 }
 
-/** What 套用 did, in one sentence. */
+/** What 套用 did, and which sentences it had to leave alone. */
 export function appliedSummary(r: WsVocabApplied): string {
   const parts: string[] = [];
   if (r.glossed.length > 0) parts.push(`提供字義 ${r.glossed.length} 個`);
@@ -487,7 +487,9 @@ export function appliedSummary(r: WsVocabApplied): string {
   }
   if (r.left.length > 0) parts.push(`不處理 ${r.left.length} 個`);
   const done = parts.join("、");
-  return r.version_no === null
-    ? `已記下：${done}。學習單沒有改變。`
-    : `已寫成第 ${r.version_no} 版：${done}。在學習單上可以逐區「復原上一版」。`;
+  const result =
+    r.version_no === null
+      ? `${done ? `已記下：${done}。` : ""}學習單沒有改變。`
+      : `已寫成第 ${r.version_no} 版：${done}。在學習單上可以逐區「復原上一版」。`;
+  return [result, ...(r.not_applied ?? [])].join(" ");
 }

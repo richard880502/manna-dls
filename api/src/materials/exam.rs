@@ -145,7 +145,7 @@ fn close_letter_spacing(line: &str) -> String {
         .join(" ")
 }
 
-fn group_range(line: &str) -> Option<(u32, u32)> {
+pub(crate) fn group_range(line: &str) -> Option<(u32, u32)> {
     let c = GROUP_MARK.captures(line)?;
     let num = |i: usize| c.get(i).and_then(|m| m.as_str().parse::<u32>().ok());
     let first = num(1).or_else(|| num(3))?;
@@ -153,8 +153,13 @@ fn group_range(line: &str) -> Option<(u32, u32)> {
     (first <= last).then_some((first, last))
 }
 
-fn question_no(line: &str) -> Option<u32> {
+pub(crate) fn question_no(line: &str) -> Option<u32> {
     QUESTION.captures(line)?.get(1)?.as_str().parse().ok()
+}
+
+/// A part or section heading, or a 說明／提示／注意 note: nothing a question asks.
+pub(crate) fn is_heading_or_note(line: &str) -> bool {
+    SECTION.is_match(line) || NOTE.is_match(line)
 }
 
 /// The last option letter in a line (`C` for 「(C) careless」).

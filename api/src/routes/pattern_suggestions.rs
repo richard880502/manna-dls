@@ -20,6 +20,7 @@ use crate::worksheet::{PatternAsk, MSG_NEED_PATTERN};
 use crate::AppState;
 
 const MSG_NEEDS_MATERIAL: &str = "挑句型需要教材：請上傳檔案、從教材庫選，或貼上課文。";
+const MSG_USE_PICKS: &str = "這篇文章裡沒有這個句型，會用你選的歷屆試題句子。";
 const MAX_REQUEST_CHARS: usize = 2000;
 
 /// The fields that name the text and the class.
@@ -77,6 +78,9 @@ pub struct AskRule {
     /// The textbook's sentences.
     #[serde(default)]
     pub examples: Vec<String>,
+    /// How many past exam sentences are picked.
+    #[serde(default)]
+    pub real_examples: u32,
 }
 
 pub async fn suggest(
@@ -126,8 +130,11 @@ pub async fn rule(
         material: &material,
         class_id: req.source.class_id,
     };
-    let (result, interaction_id) =
+    let (mut result, interaction_id) =
         pattern_suggest::rule(&state, &asked, &ask.pattern, &ask.examples).await?;
+    if req.real_examples > 0 && result.status == "shown" && !result.in_article {
+        result.message = Some(MSG_USE_PICKS.to_string());
+    }
     let mut entry = req.source.logged(&material);
     entry["status"] = json!(result.status);
     entry["interaction_id"] = json!(interaction_id);

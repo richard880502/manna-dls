@@ -74,6 +74,7 @@ export function RuleCard({
   headingRef,
   busy,
   rule,
+  note,
   loading,
   onEdit,
   onUse,
@@ -85,6 +86,8 @@ export function RuleCard({
   busy: boolean;
   /** The answer to the question asked now (null: none yet). */
   rule: PatternRuleDraft | null;
+  /** What to say about the answer (not of a failed one). */
+  note: string | null;
   loading: boolean;
   onEdit: (rule: Rule) => void;
   onUse: () => void;
@@ -103,9 +106,9 @@ export function RuleCard({
       {rule && (
         <>
           {rule.failed && !loading && <ErrorText message={rule.message} />}
-          {!rule.failed && !loading && rule.message && (
+          {!rule.failed && !loading && note && (
             <p className="quiet-note" role="status">
-              {rule.message}
+              {note}
             </p>
           )}
           <RuleFields

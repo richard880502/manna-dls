@@ -12,6 +12,7 @@ import type {
 } from "../../api/types";
 import { useWorksheetWait } from "../../lib/notifications";
 import { useAutosave } from "../../lib/useAutosave";
+import { sentSettings } from "../../lib/realExamples";
 import { withSavedWordLevels } from "../../lib/worksheet";
 import { anyOpen } from "./SlotPicture";
 import type { NewPicture } from "./AddPictureDialog";
@@ -139,7 +140,7 @@ export function useWorksheet(id: number): WorksheetController {
     const sent = {
       title: now.title,
       filename: now.filename,
-      settings: now.settings,
+      settings: sentSettings(now.settings),
       brief: now.brief,
       // Only once there is something to say: an older server does not know the field.
       ...(now.request !== undefined ? { request: now.request } : {}),

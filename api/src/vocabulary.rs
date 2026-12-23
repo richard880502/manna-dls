@@ -99,6 +99,16 @@ static IRREGULAR: LazyLock<HashMap<&'static str, Vec<&'static str>>> = LazyLock:
     map
 });
 
+/// The verbs `form` is an irregular form of (found: find).
+pub(crate) fn irregular_verb_bases(form: &str) -> Vec<&'static str> {
+    IRREGULAR_VERBS
+        .split_whitespace()
+        .filter_map(|item| item.split_once(':'))
+        .filter(|(base, forms)| *base != form && forms.split(',').any(|f| f == form))
+        .map(|(base, _)| base)
+        .collect()
+}
+
 /// Fragments left over from contractions; never vocabulary items.
 const CONTRACTION_PARTS: [&str; 7] = ["s", "t", "re", "ve", "ll", "d", "m"];
 /// Longest first, so the leftmost match wins (`n't` before `'`).

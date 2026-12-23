@@ -42,7 +42,30 @@ pub(super) fn sentences(paragraph: &str) -> Vec<&str> {
 }
 
 /// Words that end with a full stop inside a sentence.
-const ABBREVIATIONS: [&str; 8] = ["Mr.", "Mrs.", "Ms.", "Dr.", "Prof.", "St.", "Mt.", "e.g."];
+const ABBREVIATIONS: [&str; 11] = [
+    "Mr.", "Mrs.", "Ms.", "Dr.", "Prof.", "St.", "Mt.", "e.g.", "i.e.", "vs.", "U.S.",
+];
+/// These also end sentences: joined only when what follows goes on in small letters or a
+/// number (「at 5 p.m. on Friday」).
+const MAY_END: [&str; 6] = ["a.m.", "p.m.", "etc.", "Jr.", "Sr.", "No."];
+
+/// Whether the mark `before` ends with belongs to an abbreviation and not to a sentence.
+fn runs_on(before: &str, next: &str) -> bool {
+    let last = before.split_whitespace().next_back().unwrap_or_default();
+    let last = last.trim_start_matches(['(', '"', '\'', '“', '‘']);
+    let first = next.chars().next().unwrap_or_default();
+    if ABBREVIATIONS.contains(&last) {
+        return true;
+    }
+    if MAY_END.contains(&last) {
+        return first.is_ascii_digit() || last != "No." && first.is_lowercase();
+    }
+    // An initial (「J. K. Rowling」); 「than I.」 ends a sentence.
+    let mut letters = last.chars();
+    matches!((letters.next(), letters.next(), letters.next()),
+        (Some(a), Some('.'), None) if a.is_uppercase() && a != 'I')
+        && first.is_uppercase()
+}
 
 /// [`sentences`], with a sentence cut after 「Mrs.」 and the like put back together: for a
 /// sentence that is printed for students.
@@ -50,7 +73,7 @@ pub(crate) fn whole_sentences(paragraph: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for piece in sentences(paragraph) {
         match out.last_mut() {
-            Some(last) if ABBREVIATIONS.iter().any(|a| last.ends_with(a)) => {
+            Some(last) if runs_on(last, piece) => {
                 last.push(' ');
                 last.push_str(piece);
             }
@@ -193,6 +216,21 @@ mod tests {
         assert!(s.iter().any(|x| x.ends_with("need it.”")));
         // Every sentence is a verbatim piece of the paragraph.
         assert!(s.iter().all(|x| p.contains(x)));
+    }
+
+    #[test]
+    fn a_sentence_is_not_cut_at_an_abbreviation() {
+        for one in [
+            "He left the U.S. Army at 5 p.m. on Friday.",
+            "J. K. Rowling wrote it, i.e. the first book.",
+            "It was Sammy Davis Jr. who sang vs. the band.",
+            "Bus No. 5 takes Mrs. Lin to St. Paul.",
+        ] {
+            assert_eq!(whole_sentences(one), [one]);
+        }
+        assert_eq!(whole_sentences("It is taller than I. We left.").len(), 2);
+        assert_eq!(whole_sentences("We met at 5 p.m. Then we ate.").len(), 2);
+        assert_eq!(whole_sentences("She said No. Then she left.").len(), 2);
     }
 
     #[test]

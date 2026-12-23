@@ -52,6 +52,9 @@ import {
 } from "../../lib/pattern";
 import { EXTRAS_LABEL, WORDS_LABEL, WORDS_REQUIRED, parseWords } from "../../lib/vocab";
 import { MetaList } from "../MetaList";
+import { ExamSearchButton, RealExamples } from "../start/RealExamples";
+import { useExamSentences } from "../start/useExamSentences";
+import { EXAMS_LABEL, type ExamSearch, type ExamSubject, type PickedExample } from "../../lib/realExamples";
 
 /** The pattern's settings while being typed: the textbook's sentences as one text. */
 type TypedPattern = Omit<WsPatternAsk, "examples"> & { examples: string };
@@ -123,6 +126,16 @@ export function OptionsView({
   const [typedPattern, setTypedPattern] = useState<{ value: TypedPattern; saved: string } | null>(null);
   /** 產生 was pressed on what cannot be sent. */
   const [patternRefused, setPatternRefused] = useState(false);
+  const [examSearch, setExamSearch] = useState<ExamSearch | null>(null);
+  /** 找歷屆試題 was pressed without a pattern. */
+  const [searchRefused, setSearchRefused] = useState(false);
+  // What the search is about, told before the state is there (hooks come first).
+  const searchExams = useExamSentences(
+    state?.settings.output === "pattern"
+      ? { pattern: cleanPattern(typedPattern?.value.pattern ?? state.settings.pattern?.pattern ?? "") }
+      : null,
+    setExamSearch,
+  );
   const topRef = useRef<HTMLDivElement>(null);
   const running0 = state?.running ?? false;
   // When a run starts, bring the top of the column into view only if it is scrolled out of sight.
@@ -267,9 +280,54 @@ export function OptionsView({
     const taken = !patternError(value.pattern) && !parsed.error && !ruleTooLong(next);
     const nextKey = JSON.stringify(next);
     setPatternRefused(false);
+    setSearchRefused(false);
     setTypedPattern({ value, saved: taken ? nextKey : askKey });
-    if (taken && nextKey !== askKey) ws.setSettings((s) => ({ ...s, pattern: next }));
+    if (taken && nextKey !== askKey) {
+      ws.setSettings((s) => ({
+        ...s,
+        pattern: next,
+        // Stored picks are of the pattern so far: another one must not keep them.
+        ...(s.real_examples
+          ? {
+              real_examples: s.real_examples.map((p: PickedExample) =>
+                p.word || p.pattern !== undefined ? p : { ...p, pattern: cleanPattern(savedAsk.pattern) },
+              ),
+            }
+          : {}),
+      }));
+    }
   };
+
+  const examSubject: ExamSubject = vocabulary
+    ? { words: parsedWords.words }
+    : { pattern: cleanPattern(typedAsk.pattern) };
+
+  function findExams() {
+    if ("words" in examSubject) {
+      if (parsedWords.error || parsedWords.words.length === 0) setWordsMissing(true);
+      else void searchExams.ask({ words: parsedWords.words });
+    } else if (patternError(typedAsk.pattern)) setSearchRefused(true);
+    else void searchExams.ask(examSubject);
+  }
+
+  const examples = ownFields && (
+    <section className="ws-opt" aria-labelledby={`${ids}-exams`}>
+      <h2 id={`${ids}-exams`}>{EXAMS_LABEL}</h2>
+      <div className="real-examples">
+        <div className="start-go">
+          <ExamSearchButton disabled={locked || searchExams.loading} onClick={findExams} />
+        </div>
+        <RealExamples
+          subject={examSubject}
+          search={examSearch}
+          loading={searchExams.loading}
+          picks={settings.real_examples ?? []}
+          disabled={locked}
+          onPicks={(real_examples) => ws.setSettings((s) => ({ ...s, real_examples }))}
+        />
+      </div>
+    </section>
+  );
 
   async function generate() {
     if (blockedReason !== null) return;
@@ -315,13 +373,14 @@ export function OptionsView({
             <PatternInputs
               pattern={typedAsk.pattern}
               examples={typedAsk.examples}
-              patternError={patternRefused || typedAsk.pattern.trim() ? patternError(typedAsk.pattern) : null}
+              patternError={patternRefused || searchRefused || typedAsk.pattern.trim() ? patternError(typedAsk.pattern) : null}
               examplesError={askExamples.error}
               disabled={locked}
               onPattern={(pattern) => setPattern({ pattern })}
               onExamples={(examples) => setPattern({ examples })}
             />
           </section>
+          {examples}
           <section className="ws-opt" aria-labelledby={`${ids}-rule`}>
             <h2 id={`${ids}-rule`}>規則</h2>
             <div>
@@ -347,6 +406,7 @@ export function OptionsView({
               <WordsBox value={wordsText} error={wordsError} disabled={locked} onChange={setWords} />
             </div>
           </section>
+          {examples}
           <section className="ws-opt" aria-labelledby={`${ids}-extras`}>
             <h2 id={`${ids}-extras`}>{EXTRAS_LABEL}</h2>
             <ExtraChecks

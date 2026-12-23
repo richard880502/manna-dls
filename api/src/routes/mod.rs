@@ -12,6 +12,7 @@ pub mod core;
 pub mod core_follow_ups;
 mod draft_reviews;
 pub mod embeddings;
+pub mod exam_sentences;
 pub mod feedback;
 mod google_login;
 mod home;
@@ -634,6 +635,7 @@ pub fn api_router() -> Router<AppState> {
         .route("/word-suggestions", post(word_suggestions::suggest))
         .route("/pattern-suggestions", post(pattern_suggestions::suggest))
         .route("/pattern-rule", post(pattern_suggestions::rule))
+        .route("/exam-sentences", post(exam_sentences::search))
         // 內容目標與語言目標的草擬（SIOP G2、G3）
         .route("/objective-drafts", post(objectives::draft))
         .route(

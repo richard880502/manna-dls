@@ -1,6 +1,6 @@
 //! Applying the teacher's choices as one new worksheet version.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -10,6 +10,7 @@ use crate::audit::log_usage;
 use crate::error::{AppError, AppResult};
 use crate::text::{clip_chars, collapse_ws};
 use crate::vocabulary::Lexicon;
+use crate::worksheet::checks::real_quotes::{rewrites_an_exam, MSG_MISQUOTE};
 use crate::worksheet::store::{self, Worksheet};
 use crate::worksheet::vocab::{
     self, OverLevelWord, VocabCheck, ACTION_GLOSS, ACTION_LEAVE, ACTION_REPLACE,
@@ -86,6 +87,10 @@ pub struct Applied {
     pub glossed: Vec<String>,
     pub replaced: Vec<ReplacedWord>,
     pub left: Vec<String>,
+    /// Ticked sentences not written because they would change a past exam's words, each with
+    /// why.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub not_applied: Vec<String>,
     /// The version analysed again.
     pub check: VocabCheck,
 }
@@ -254,14 +259,54 @@ fn validate_choices<'a>(
     Ok(choices)
 }
 
+/// What became of the ticked sentences.
+#[derive(Default)]
+struct Rewritten {
+    /// The sentences written for each word.
+    of_word: BTreeMap<String, Vec<String>>,
+    /// Why each of the others was not.
+    not_applied: Vec<String>,
+    /// The words of those others.
+    refused: HashSet<String>,
+}
+
+/// A ticked sentence that passed its own checks.
+struct Checked<'a> {
+    rewrite: &'a RewriteInput,
+    bases: Vec<String>,
+    new: String,
+}
+
+/// Writes the edits of one field.
+fn write_field(
+    content: &mut Content,
+    level: Level,
+    key: &FieldKey,
+    mut edits: Vec<Edit>,
+) -> AppResult<()> {
+    edits.sort_by_key(|e| std::cmp::Reverse(e.0));
+    if edits.windows(2).any(|w| w[1].1 > w[0].0) {
+        return Err(AppError::bad_request("有兩句改寫重疊了。"));
+    }
+    let Some(text) = field_mut(content, level, key) else {
+        return Err(AppError::Conflict(MSG_STALE.to_string()));
+    };
+    let mut chars: Vec<char> = text.chars().collect();
+    for (start, end, new) in edits {
+        chars.splice(start..end, new.chars());
+    }
+    *text = chars.into_iter().collect();
+    Ok(())
+}
+
 /// 換字: writes the sentences exactly as shown, each checked again against the text and the
-/// word list. Returns the sentences written for each word.
+/// word list. A field whose new text would misquote a past exam stays as it was.
 fn apply_rewrites(
     cx: &Ctx<'_>,
     draft: &mut Draft,
     choices: &[(WordChoice, &OverLevelWord)],
     replacing: &[&str],
-) -> AppResult<BTreeMap<String, Vec<String>>> {
+) -> AppResult<Rewritten> {
     let (level, lex, target) = (cx.level, cx.lex, cx.target);
     let interaction_of = |base: &str| {
         choices
@@ -270,7 +315,7 @@ fn apply_rewrites(
             .and_then(|(c, _)| c.interaction_id)
     };
     let mut by_field: Vec<(FieldKey, Vec<Edit>)> = Vec::new();
-    let mut applied_of: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut checked = Vec::new();
     for r in &cx.req.rewrites {
         let bases: Vec<String> = r.bases.iter().map(|b| b.trim().to_lowercase()).collect();
         if bases.is_empty() {
@@ -302,29 +347,40 @@ fn apply_rewrites(
             Some((_, edits)) => edits.push((r.start, r.end, new.clone())),
             None => by_field.push((r.field.clone(), vec![(r.start, r.end, new.clone())])),
         }
-        for b in &bases {
-            applied_of.entry(b.clone()).or_default().push(new.clone());
+        checked.push(Checked {
+            rewrite: r,
+            bases,
+            new,
+        });
+    }
+    let mut misquoting: Vec<FieldKey> = Vec::new();
+    for (key, edits) in by_field {
+        let before = draft.content.clone();
+        write_field(&mut draft.content, level, &key, edits)?;
+        if rewrites_an_exam(&before, &draft.content) {
+            draft.content = before;
+            misquoting.push(key);
+        }
+    }
+    let mut out = Rewritten::default();
+    for c in checked {
+        if misquoting.contains(&c.rewrite.field) {
+            out.not_applied.push(format!(
+                "「{}」不能這樣改：{MSG_MISQUOTE}",
+                clip_chars(&c.rewrite.original, 60)
+            ));
+            out.refused.extend(c.bases);
+            continue;
         }
         draft
             .changed_blocks
-            .entry(r.field.block.clone())
-            .or_insert_with(|| interaction_of(&bases[0]));
-    }
-    for (key, mut edits) in by_field {
-        edits.sort_by_key(|e| std::cmp::Reverse(e.0));
-        if edits.windows(2).any(|w| w[1].1 > w[0].0) {
-            return Err(AppError::bad_request("有兩句改寫重疊了。"));
+            .entry(c.rewrite.field.block.clone())
+            .or_insert_with(|| interaction_of(&c.bases[0]));
+        for b in c.bases {
+            out.of_word.entry(b).or_default().push(c.new.clone());
         }
-        let Some(text) = field_mut(&mut draft.content, level, &key) else {
-            return Err(AppError::Conflict(MSG_STALE.to_string()));
-        };
-        let mut chars: Vec<char> = text.chars().collect();
-        for (start, end, new) in edits {
-            chars.splice(start..end, new.chars());
-        }
-        *text = chars.into_iter().collect();
     }
-    Ok(applied_of)
+    Ok(out)
 }
 
 /// 提供字義: adds the teacher's meaning to the Glossary of the levels in scope. `suggested` is
@@ -544,7 +600,7 @@ pub async fn apply(
         .filter(|(c, _)| c.action == ACTION_REPLACE)
         .map(|(c, _)| c.base.as_str())
         .collect();
-    let applied_of = apply_rewrites(&cx, &mut draft, &choices, &replacing)?;
+    let rewritten = apply_rewrites(&cx, &mut draft, &choices, &replacing)?;
 
     let mut tally = Tally::default();
     // The calls the words come from (usually one or two for all of them), read once.
@@ -564,6 +620,14 @@ pub async fn apply(
             )),
             None => None,
         };
+        let none_written = !rewritten.of_word.contains_key(&choice.base);
+        // Every sentence of this word would have misquoted: it stays to be dealt with.
+        if choice.action == ACTION_REPLACE
+            && none_written
+            && rewritten.refused.contains(&choice.base)
+        {
+            continue;
+        }
         let mut final_text = String::new();
         let mut applied = 0;
         match choice.action.as_str() {
@@ -574,8 +638,9 @@ pub async fn apply(
                     apply_gloss(&cx, &mut draft, &gloss_levels, pair, suggested, &mut tally)?;
             }
             ACTION_REPLACE => {
+                let pair = (choice, *word);
                 (applied, final_text) =
-                    apply_replace(&cx, &mut draft, (choice, *word), &applied_of, &mut tally)?;
+                    apply_replace(&cx, &mut draft, pair, &rewritten.of_word, &mut tally)?;
             }
             _ => {
                 tally.left.push(choice.base.clone());
@@ -642,6 +707,7 @@ pub async fn apply(
         glossed,
         replaced,
         left,
+        not_applied: rewritten.not_applied,
         check,
     })
 }

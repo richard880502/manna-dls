@@ -16,6 +16,7 @@ import type {
   WsVocabPlace,
   WsVocabSuggestions,
 } from "../api/types";
+import { appliedSummary } from "../components/worksheet/VocabActions";
 import { autosaveConfig } from "../lib/useAutosave";
 import { worksheetContent, worksheetState, wsBlock, wsItem } from "../test/fixtures/worksheet";
 import { mockWorksheetApi as mockApi } from "../test/fixtures/prep";
@@ -449,5 +450,19 @@ describe("詞彙級別檢查：處理超出級別的字", () => {
     expect(saved.content.blocks[0]?.glosses).toEqual([
       expect.objectContaining({ word: "abandon", levels: ["basic"] }),
     ]);
+  });
+});
+
+describe("what 套用 did", () => {
+  const nothing = { version_no: null, glossed: [], replaced: [], left: [] };
+  const why = "「The red kite flew away.」不能這樣改：歷屆試題的句子要和原文一樣，不能改寫。";
+  const told = (r: Partial<WsVocabApplied>) => appliedSummary({ ...nothing, ...r } as WsVocabApplied);
+
+  it("says which past exam sentences stayed as they were", () => {
+    expect(told({ not_applied: [why] })).toBe(`學習單沒有改變。 ${why}`);
+    expect(told({ version_no: 3, glossed: ["abandon"], not_applied: [why] })).toBe(
+      `已寫成第 3 版：提供字義 1 個。在學習單上可以逐區「復原上一版」。 ${why}`,
+    );
+    expect(told({ left: ["resilient"] })).toBe("已記下：不處理 1 個。學習單沒有改變。");
   });
 });

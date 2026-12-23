@@ -22,6 +22,7 @@ use crate::sop::{self, store as sop_store};
 use crate::teaching_context::{owned_class, owned_lesson};
 use crate::validation::max_chars_400;
 use crate::worksheet::ai::RunInput;
+use crate::worksheet::exam_sentences;
 use crate::worksheet::material::{SOURCE_LIBRARY, SOURCE_PASTED};
 use crate::worksheet::store;
 use crate::worksheet::template::prefill_settings;
@@ -29,7 +30,8 @@ use crate::worksheet::template::store as tpl_store;
 use crate::worksheet::{
     auto_filename, auto_title, pattern_filename, pattern_title, suggest_direct,
     vocabulary_filename, vocabulary_title, Brief, Content, Level, Material, Objective, Origin,
-    Output, SeedExit, SeedTask, Settings, SettingsPatch, GEN_OBJECTIVES, MAX_TITLE_CHARS,
+    Output, RealExample, SeedExit, SeedTask, Settings, SettingsPatch, GEN_OBJECTIVES,
+    MAX_TITLE_CHARS,
 };
 use from_sop::suggest_from_sop;
 
@@ -186,6 +188,8 @@ pub struct CreateOverrides {
     /// Warm-up ideas added to the brief.
     pub warmup: Vec<String>,
     pub prep_session_id: Option<i64>,
+    /// Exam picks already resolved (a conversation's): not looked up again.
+    pub known_examples: Vec<RealExample>,
 }
 
 /// Application service for creating a worksheet and preparing its generation input.
@@ -284,11 +288,19 @@ impl<'a> WorksheetService<'a> {
             None => settings,
         };
         check_template_output(template.is_some(), &settings)?;
+        let mut settings = settings;
+        let pattern = settings.pattern.as_ref().map(|p| p.pattern.clone());
+        exam_sentences::resolve(
+            db,
+            &mut settings.real_examples,
+            &overrides.known_examples,
+            pattern.as_deref(),
+        )
+        .await?;
         // G1: the 內容目標 and 語言目標 of the settings are the worksheet's objectives too, after
         // the lesson's; T1: they print at the top of the sheet (unless the request said which
         // generation options, or a template decides).
         let objectives = crate::objectives::synced(&objectives, &settings);
-        let mut settings = settings;
         let asked_generation = req
             .settings
             .as_ref()

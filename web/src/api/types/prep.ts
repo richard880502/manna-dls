@@ -3,7 +3,7 @@ import type { AiContextItem } from "./ai";
 import type { JobStatus } from "./common";
 import type { SiopCheck } from "./siop";
 import type { LanguageCategory, ObjectiveKind } from "./sop";
-import type { Bloom, BloomCounts, WsPatternAsk, WsPictureAsk, WsWordExtra } from "./worksheet";
+import type { Bloom, BloomCounts, ExamplePick, RealExample, WsPatternAsk, WsPictureAsk, WsWordExtra } from "./worksheet";
 import type { RunProgress } from "./worksheetRequests";
 import type { PictureOutcome } from "./worksheetRevisions";
 import type { WsTemplateStatus } from "./worksheetTemplates";
@@ -329,6 +329,8 @@ export interface PrepSessionOptions {
   word_extras?: WsWordExtra[];
   /** 句型學習單 */
   pattern?: WsPatternAsk;
+  /** 單字／句型學習單的歷屆試題例句（伺服器可能附上出處） */
+  real_examples?: Array<ExamplePick & Partial<RealExample>>;
 }
 
 export interface PrepSession extends PrepSessionSummary {
@@ -396,6 +398,8 @@ export interface CreatePrepSessionRequest {
     word_extras?: WsWordExtra[];
     /** 句型學習單（kind pattern） */
     pattern?: WsPatternAsk;
+    /** 歷屆試題例句（kind vocabulary、pattern） */
+    real_examples?: ExamplePick[];
   };
 }
 
@@ -535,6 +539,8 @@ export interface PatternSuggestionResult {
 export type PatternRuleRequest = Pick<ObjectiveDraftRequest, "material_id" | "material" | "paragraph_ids" | "class_id"> & {
   pattern: string;
   examples: string[];
+  /** 選了幾句歷屆試題 */
+  real_examples?: number;
 };
 
 export interface PatternRuleResult {
@@ -545,4 +551,30 @@ export interface PatternRuleResult {
   function: string;
   article_sentences: string[];
   in_article: boolean;
+}
+
+// ---- 找歷屆試題例句（#643）----
+
+/** POST /api/exam-sentences：words 和 pattern 擇一 */
+export type ExamSentenceRequest = { words: string[] } | { pattern: string };
+
+export interface ExamHit extends Pick<RealExample, "material_id" | "text" | "kind" | "blank" | "label" | "no"> {
+  /** 接起來就是 text */
+  parts: { text: string; hit: boolean }[];
+}
+
+export interface ExamGroup {
+  /** 句型是 null（只有一組） */
+  word: string | null;
+  /** 沒列出來的句數 */
+  more: number;
+  hits: ExamHit[];
+}
+
+export interface ExamSentenceResult {
+  /** 找了幾份試題 */
+  papers: number;
+  /** 關於整次搜尋 */
+  message: string | null;
+  groups: ExamGroup[];
 }

@@ -10,6 +10,7 @@ mod labels;
 mod overlay;
 pub mod pattern_sheet;
 mod project;
+mod real_examples;
 mod repeats;
 mod review;
 mod rules;
@@ -19,6 +20,7 @@ mod terms;
 #[cfg(test)]
 mod tests;
 mod text_units;
+mod vocab_exams;
 pub mod vocab_sheet;
 
 pub use blocks::{activity_block, exit_block, lift_frames, placeholder, target_of, warmup_block};

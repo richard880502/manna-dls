@@ -84,6 +84,7 @@
 //! | marker                   | effect                                                              |
 //! |--------------------------|---------------------------------------------------------------------|
 //! | `FAKE_REVISE_TOUCH_ALL`  | every question is changed (" (touched)"), the title too (the code keeps what the notes do not cover) |
+//! | `FAKE_REVISE_MISQUOTE`   | a word is put into every question, which a past exam's sentence refuses |
 //! | `FAKE_REVISE_ADD`        | a new question is added at the end                                  |
 //! | `FAKE_REVISE_DROP`       | the last question is left out (removed when the scope allows it, otherwise kept) |
 //! | `FAKE_REVISE_BAD`        | the change uses an answer format outside the fixed labels in both calls (the question stays as it was) |
@@ -1473,7 +1474,8 @@ pub fn block_revise(ctx: &Value, attempt: i32, has: &dyn Fn(&str) -> bool) -> Va
     }
     let bad = has("FAKE_REVISE_BAD_ONCE") && attempt == 1
         || has("FAKE_REVISE_BAD") && !has("FAKE_REVISE_BAD_ONCE");
-    let all = has("FAKE_REVISE_TOUCH_ALL");
+    let misquote = has("FAKE_REVISE_MISQUOTE");
+    let all = has("FAKE_REVISE_TOUCH_ALL") || misquote;
     let mut out: Vec<Value> = Vec::new();
     let last = items.len().saturating_sub(1);
     for (k, it) in items.iter().enumerate() {
@@ -1486,6 +1488,12 @@ pub fn block_revise(ctx: &Value, attempt: i32, has: &dyn Fn(&str) -> bool) -> Va
             out.push(kept_item(it));
             continue;
         }
+        let prompt = it["prompt"].as_str().unwrap_or_default().trim();
+        let prompt = if misquote {
+            prompt.replacen(' ', " really ", 1)
+        } else {
+            prompt.to_string()
+        };
         let tag = if is_target {
             format!(" (easier r{round})")
         } else {
@@ -1495,7 +1503,7 @@ pub fn block_revise(ctx: &Value, attempt: i32, has: &dyn Fn(&str) -> bool) -> Va
             "source": code,
             "keep": false,
             "answer_format": if bad && is_target { "連連看" } else { it["answer_format"].as_str().unwrap_or(FMT_SHORT) },
-            "prompt": format!("{}{tag}", it["prompt"].as_str().unwrap_or_default().trim()),
+            "prompt": format!("{prompt}{tag}"),
             "options": it["options"].clone(),
             "answer": it["answer"].clone(),
             "bloom": "remember",

@@ -38,13 +38,16 @@ use crate::text::clip_chars;
 use crate::unit_core;
 use crate::validation::max_chars_400;
 use crate::worksheet::ai as ws_ai;
+use crate::worksheet::exam_sentences;
 use crate::worksheet::export;
 use crate::worksheet::safe_filename;
 use crate::worksheet::store as ws_store;
 use crate::worksheet::template::extract as tpl_extract;
 use crate::worksheet::template::store as tpl_store;
 use crate::worksheet::thumbnail as ws_thumbnail;
-use crate::worksheet::{Output, PatternAsk, MSG_NEED_PATTERN, MSG_NEED_WORDS};
+use crate::worksheet::{
+    still_hold, Output, PatternAsk, RealExample, MSG_NEED_PATTERN, MSG_NEED_WORDS,
+};
 use crate::AppState;
 
 const MSG_KIND: &str =
@@ -166,6 +169,16 @@ fn checked_options(options: Option<SessionOptions>) -> AppResult<SessionOptions>
         .unwrap_or_default()
         .normalised()
         .map_err(AppError::bad_request)
+}
+
+/// Fills in the source of the exam picks among `options` (`known`: the conversation's own).
+async fn resolve_examples(
+    db: &sqlx::PgPool,
+    options: &mut SessionOptions,
+    known: &[RealExample],
+) -> AppResult<()> {
+    let pattern = options.pattern.as_ref().map(|p| p.pattern.clone());
+    exam_sentences::resolve(db, &mut options.real_examples, known, pattern.as_deref()).await
 }
 
 /// A library material the session can work with: the teacher's own or a platform one, with
@@ -319,8 +332,9 @@ pub async fn create(
         return Err(AppError::bad_request(MSG_SAMPLE_KIND));
     }
     let request = check_request(req.request.as_deref().unwrap_or_default())?;
-    let options = checked_options(req.options.clone())?;
+    let mut options = checked_options(req.options.clone())?;
     check_words(kind, &options)?;
+    resolve_examples(db, &mut options, &[]).await?;
     let topic = req
         .topic
         .as_deref()
@@ -701,7 +715,12 @@ pub async fn patch(
     let options = match req.options {
         Some(o) => {
             let mut checked = checked_options(o)?;
-            checked.paragraph_ids = store::session_row(db, id).await?.options.0.paragraph_ids;
+            let current = store::session_row(db, id).await?.options.0;
+            let same = checked.pattern.as_ref().map(|p| &p.pattern)
+                == current.pattern.as_ref().map(|p| &p.pattern);
+            let known = still_hold(&current.real_examples, same);
+            resolve_examples(db, &mut checked, &known).await?;
+            checked.paragraph_ids = current.paragraph_ids;
             Some(checked)
         }
         None => None,

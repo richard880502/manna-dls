@@ -148,6 +148,8 @@ export interface WsVocabApplied {
   /** sentences：改寫了幾句；left：還留著這個字、本來可以換的地方 */
   replaced: { base: string; sentences: number; left: number }[];
   left: string[];
+  /** 會改寫到歷屆試題原文、所以沒改的句子和原因 */
+  not_applied?: string[];
   /** 套用後重新分析的結果 */
   check: WsVocabCheck;
   worksheet: WorksheetState;

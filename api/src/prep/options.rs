@@ -6,7 +6,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::objectives::TeacherObjectives;
 use crate::worksheet::{Bloom, Output};
-use crate::worksheet::{PatternAsk, PictureAsk, Settings, SettingsPatch, WordExtra};
+use crate::worksheet::{PatternAsk, PictureAsk, RealExample, Settings, SettingsPatch, WordExtra};
 
 /// A list that may also be sent as `null` (taken as empty).
 fn null_as_empty<'de, D, T>(d: D) -> Result<Vec<T>, D::Error>
@@ -73,6 +73,12 @@ pub struct SessionOptions {
     /// 句型學習單: the pattern and its rule.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pattern: Option<PatternAsk>,
+    /// 單字／句型學習單: the exam sentences picked (stored resolved).
+    #[serde(
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "null_as_empty"
+    )]
+    pub real_examples: Vec<RealExample>,
 }
 
 impl SessionOptions {
@@ -92,6 +98,7 @@ impl SessionOptions {
             words: self.words.clone(),
             word_extras: self.word_extras.clone(),
             pattern: self.pattern.clone(),
+            real_examples: self.real_examples.clone(),
             ..Settings::default()
         }
         .normalised()?;
@@ -108,6 +115,7 @@ impl SessionOptions {
             words: s.words,
             word_extras: s.word_extras,
             pattern: s.pattern,
+            real_examples: s.real_examples,
         })
     }
 
@@ -132,6 +140,17 @@ impl SessionOptions {
         let pattern = (output == Some(Output::Pattern))
             .then(|| self.pattern.clone().map(Some))
             .flatten();
+        // A word's picks are for the 單字學習單, the others for the 句型學習單.
+        let picks: Vec<RealExample> = self
+            .real_examples
+            .iter()
+            .filter(|e| match output {
+                Some(Output::Vocabulary) => e.word.is_some(),
+                Some(Output::Pattern) => e.word.is_none(),
+                _ => false,
+            })
+            .cloned()
+            .collect();
         let patch = SettingsPatch {
             output,
             bloom: (!self.bloom.is_empty()).then(|| self.bloom.clone()),
@@ -146,6 +165,7 @@ impl SessionOptions {
             word_extras: (vocabulary && !self.word_extras.is_empty())
                 .then(|| self.word_extras.clone()),
             pattern,
+            real_examples: (!picks.is_empty()).then_some(picks),
             ..SettingsPatch::default()
         };
         (patch != SettingsPatch::default()).then_some(patch)

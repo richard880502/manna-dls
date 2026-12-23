@@ -14,6 +14,7 @@ pub mod bloom;
 pub mod checks;
 pub mod comments;
 pub mod differentiate;
+pub mod exam_sentences;
 pub mod export;
 pub mod fake;
 pub mod frames;
@@ -61,6 +62,10 @@ pub use model::{
     MAX_REMOVED_SCAFFOLDS, MAX_SCAFFOLD_HEADING_CHARS, MAX_TABLE_COLUMNS, MAX_TABLE_ROWS,
     MAX_TITLE_CHARS, MINUTES_RANGE, PROCEDURAL_KINDS, QUESTION_COUNT_RANGE, STUDENT_TASK_GROUPS,
     TABLE_ROWS, VERBAL_KINDS,
+};
+pub use model::{
+    normalise_examples, source_mark, split_options, still_hold, ExampleKind, RealExample,
+    RealSource, MAX_PATTERN_PICKS, MAX_WORD_PICKS, MSG_NO_KEY,
 };
 pub use model::{
     normalise_extras, normalise_words, WordExtra, WordStep, MAX_SHEET_WORDS, MSG_NEED_WORDS,
