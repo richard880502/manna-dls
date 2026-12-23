@@ -42,12 +42,13 @@ pub mod template;
 pub mod vocab_sheet;
 
 pub(crate) use candidates::whole_sentences;
-pub use candidates::{candidate_line, key_word_candidates};
+pub use candidates::{candidates_json, candidates_text, key_word_candidates};
 pub use jobs::{
     ensure_not_running, is_running, jobs, progress, run_steps, running, runs_steps, Job, JobStep,
     RunRef,
 };
 pub use run::RunInput;
+pub(crate) use steps::raw_block_detail;
 
 use jobs::{
     drive, expire_stale, mark_outcome, mark_running, open_progress, open_run, pictures_step,

@@ -27,8 +27,8 @@ use crate::worksheet::{
 };
 
 use super::{
-    candidate_line, mark_running, scaffolds_max_tokens, tasks_max_tokens, JobStep, Run,
-    EXIT_MAX_TOKENS, WARMUP_MAX_TOKENS,
+    candidates_json, candidates_text, mark_running, scaffolds_max_tokens, tasks_max_tokens,
+    JobStep, Run, EXIT_MAX_TOKENS, WARMUP_MAX_TOKENS,
 };
 
 pub(super) struct StepInfo {
@@ -595,13 +595,7 @@ pub(super) async fn step_warmup(
             ),
         ),
         ("tasks_summary", tasks_summary(tasks)),
-        (
-            "vocab_candidates",
-            lines_or(
-                run.candidates.iter().map(candidate_line).collect(),
-                "（沒有候選字彙；key_vocabulary 請給空陣列）",
-            ),
-        ),
+        ("vocab_candidates", candidates_text(&run.candidates)),
     ]);
     let mut schema = schemas::warmup_schema();
     let slots = ask_for_slots(run, asks, PicturePlace::Warmup, &mut vars, &mut schema);
@@ -609,9 +603,7 @@ pub(super) async fn step_warmup(
         "task": WARMUP.key,
         "title": run.input.worksheet.material.title,
         "vocab_count": count,
-        "candidates": run.candidates.iter()
-            .map(|c| json!({ "word": c.word, "paragraph_no": c.paragraph_no, "sentence": c.sentence, "pos": c.pos }))
-            .collect::<Vec<_>>(),
+        "candidates": candidates_json(&run.candidates),
     });
     if slots {
         fake_context["image_slots"] = json!(images::MAX_SLOTS_PER_TASK_BLOCK);
@@ -668,29 +660,34 @@ pub(super) struct ScaffoldTarget {
     pub(super) words: Vec<String>,
 }
 
+/// One task block of the model's output as the scaffolds prompt shows it.
+pub(crate) fn raw_block_detail(b: &RawBlock) -> String {
+    format!(
+        "[{}] {}（{}；{}；學生任務：{}）\n{}",
+        b.block_id,
+        b.title_en,
+        b.info_function,
+        nos_label(&b.paragraph_nos),
+        labels_or(&b.student_tasks, "未標示"),
+        b.items
+            .iter()
+            .enumerate()
+            .map(|(i, it)| format!(
+                "  {}. ({}) {}\n     參考答案：{}",
+                i + 1,
+                it.answer_format,
+                clip_chars(&it.prompt_en, 300),
+                clip_chars(&it.answer_en, 300)
+            ))
+            .collect::<Vec<_>>()
+            .join("\n")
+    )
+}
+
 pub(super) fn target_of_raw(b: &RawBlock) -> ScaffoldTarget {
     ScaffoldTarget {
         target: b.block_id.clone(),
-        detail: format!(
-            "[{}] {}（{}；{}；學生任務：{}）\n{}",
-            b.block_id,
-            b.title_en,
-            b.info_function,
-            nos_label(&b.paragraph_nos),
-            labels_or(&b.student_tasks, "未標示"),
-            b.items
-                .iter()
-                .enumerate()
-                .map(|(i, it)| format!(
-                    "  {}. ({}) {}\n     參考答案：{}",
-                    i + 1,
-                    it.answer_format,
-                    clip_chars(&it.prompt_en, 300),
-                    clip_chars(&it.answer_en, 300)
-                ))
-                .collect::<Vec<_>>()
-                .join("\n")
-        ),
+        detail: raw_block_detail(b),
         answers: b.items.iter().map(|i| i.answer_en.clone()).collect(),
         items: b
             .items
@@ -952,4 +949,32 @@ pub(super) async fn step_exit(
     )
     .await?;
     close(run, job_id, EXIT.progress, result, &context).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn raw_block_detail_numbers_the_items() {
+        let mut b: RawBlock = serde_json::from_value(json!({
+            "block_id": "T1", "paragraph_nos": [1, 2], "title_en": "Main idea",
+            "info_function": "find", "practice": null, "student_tasks": [],
+            "objective_refs": [], "instructions_en": "Read.", "design_reason_zh": "",
+            "items": [{ "item_id": "1", "answer_format": "short", "tier": "core",
+                "prompt_en": "Why?", "options": [], "answer_en": "Because.",
+                "evidence": null, "bloom": null }],
+        }))
+        .unwrap();
+        assert_eq!(
+            raw_block_detail(&b),
+            "[T1] Main idea（find；[P1][P2]；學生任務：未標示）\n  1. (short) Why?\n     參考答案：Because."
+        );
+        b.student_tasks = vec!["閱讀".into(), "寫作".into()];
+        b.items.clear();
+        assert_eq!(
+            raw_block_detail(&b),
+            "[T1] Main idea（find；[P1][P2]；學生任務：閱讀、寫作）\n"
+        );
+    }
 }

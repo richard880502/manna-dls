@@ -84,33 +84,6 @@ fn support_text(items: &[(String, String)]) -> String {
         .join("\n")
 }
 
-fn block_detail(b: &RawBlock) -> String {
-    format!(
-        "[{}] {}（{}；{}；學生任務：{}）\n{}",
-        b.block_id,
-        b.title_en,
-        b.info_function,
-        nos_label(&b.paragraph_nos),
-        if b.student_tasks.is_empty() {
-            "未標示".to_string()
-        } else {
-            b.student_tasks.join("、")
-        },
-        b.items
-            .iter()
-            .enumerate()
-            .map(|(i, it)| format!(
-                "  {}. ({}) {}\n     參考答案：{}",
-                i + 1,
-                it.answer_format,
-                clip_chars(&it.prompt_en, 300),
-                clip_chars(&it.answer_en, 300)
-            ))
-            .collect::<Vec<_>>()
-            .join("\n")
-    )
-}
-
 fn to_block_suggestion(
     b: &RawBlock,
     paragraphs: &[Paragraph],
@@ -410,7 +383,7 @@ pub async fn run_tasks(
             "blocks_detail",
             raw_blocks
                 .iter()
-                .map(block_detail)
+                .map(worksheet::ai::raw_block_detail)
                 .collect::<Vec<_>>()
                 .join("\n\n"),
         ),

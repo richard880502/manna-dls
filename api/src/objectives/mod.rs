@@ -104,6 +104,25 @@ pub fn summary_lines(objectives: &[Objective]) -> String {
     lines_or(lines, NONE)
 }
 
+/// The objectives with their codes, as the generation prompts list them: one
+/// `O1（kind）：text｜student line` per (code, kind, text, student line).
+pub fn coded_lines<'a>(
+    rows: impl IntoIterator<Item = (&'a str, ObjectiveType, &'a str, &'a str)>,
+) -> String {
+    let lines: Vec<String> = rows
+        .into_iter()
+        .map(|(code, kind, text, student)| {
+            let mut both: Vec<&str> = [text.trim(), student.trim()]
+                .into_iter()
+                .filter(|s| !s.is_empty())
+                .collect();
+            both.dedup();
+            format!("{code}（{}）：{}", kind.label(), both.join("｜"))
+        })
+        .collect();
+    lines_or(lines, "（教師沒有提供目標；objective_refs 請給空陣列）")
+}
+
 impl TeacherObjectives {
     pub fn from_fields(content: Option<&str>, language: Option<&str>) -> Self {
         Self {
@@ -933,6 +952,22 @@ mod tests {
             relation_zh: "學生要用 for example 指出例子，才能說明作者如何支持論點".into(),
             check_zh: "請學生用 for example 寫一句".into(),
         }
+    }
+
+    #[test]
+    fn coded_lines_list_each_objective_under_its_code() {
+        let rows = [
+            ("O1", ObjectiveType::Content, " 找出主旨 ", "I can find it."),
+            ("O2", ObjectiveType::Language, "same", "same"),
+        ];
+        assert_eq!(
+            coded_lines(rows),
+            "O1（內容目標）：找出主旨｜I can find it.\nO2（語言目標）：same"
+        );
+        assert_eq!(
+            coded_lines([]),
+            "（教師沒有提供目標；objective_refs 請給空陣列）"
+        );
     }
 
     #[test]

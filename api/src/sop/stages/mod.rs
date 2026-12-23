@@ -110,24 +110,6 @@ fn objective_texts(codes: &[(String, &Objective)]) -> Vec<String> {
     )
 }
 
-fn objectives_summary(codes: &[(String, &Objective)]) -> String {
-    if codes.is_empty() {
-        return "（教師沒有提供目標；objective_refs 請給空陣列）".to_string();
-    }
-    codes
-        .iter()
-        .map(|(code, o)| {
-            let mut both: Vec<&str> = [o.text.trim(), o.student_facing_en.trim()]
-                .into_iter()
-                .filter(|s| !s.is_empty())
-                .collect();
-            both.dedup();
-            format!("{code}（{}）：{}", o.kind.label(), both.join("｜"))
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
-}
-
 /// A result the page can show when a call produced nothing usable.
 fn failed_result(failure: &CallFailure, context: Vec<AiContextItem>) -> Value {
     not_shown(failure.status, failure.message(), context)
@@ -189,7 +171,17 @@ fn common_vars(
             "class_profile",
             crate::class_start::for_prompt(&input.profile.text),
         ),
-        ("objectives_summary", objectives_summary(codes)),
+        (
+            "objectives_summary",
+            crate::objectives::coded_lines(codes.iter().map(|(code, o)| {
+                (
+                    code.as_str(),
+                    o.kind,
+                    o.text.as_str(),
+                    o.student_facing_en.as_str(),
+                )
+            })),
+        ),
         (
             "passage_numbered",
             crate::lesson_text::numbered_passage(&input.material.paragraphs),
