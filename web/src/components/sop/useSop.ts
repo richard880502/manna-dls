@@ -62,7 +62,7 @@ const emptyJobs = (): SopJobs => ({
 });
 
 /** The newest redo job of a stage for one suggestion (slot), if any. */
-export function redoFor(jobs: SopJobs, kind: SopJobKind, parentJobId: number | null | undefined, slot: string) {
+function redoFor(jobs: SopJobs, kind: SopJobKind, parentJobId: number | null | undefined, slot: string) {
   return (
     [...jobs.redo]
       .reverse()

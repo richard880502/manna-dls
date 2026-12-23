@@ -157,7 +157,7 @@ export function editorState(content: WorksheetContent, extra: Partial<WorksheetS
   });
 }
 
-/** Two blocks with three picture slots: one drawn, one skipped, one failed. */
+/** A block with one 簡答題; the picture slots come from `extra`. */
 export const pictureBlock = (id: string, extra: Partial<WsBlock>): WsBlock => wsBlock(id, {
   items: [
     wsItem(`${id}-i1`, `Question of ${id}`, {
@@ -168,6 +168,7 @@ export const pictureBlock = (id: string, extra: Partial<WsBlock>): WsBlock => ws
   ...extra,
 });
 
+/** Two blocks with three picture slots, for `initialImages`: one drawn, one skipped, one failed. */
 function pictureContent(): WorksheetContent {
   return worksheetContent([
     pictureBlock("b1", {
