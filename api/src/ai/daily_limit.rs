@@ -17,9 +17,10 @@ use sqlx::PgPool;
 pub const DEFAULT_CALLS: i64 = crate::settings::DEFAULT_DAILY_AI_CALLS;
 
 /// Rows that are not a teacher's own request to the text model.
-pub const NOT_COUNTED: [&str; 5] = [
+pub const NOT_COUNTED: [&str; 6] = [
     super::interactions::MODULE_WORKSHEET_IMAGE,
     super::interactions::MODULE_MATERIAL_OCR,
+    super::interactions::MODULE_MATERIAL_PICTURES,
     "teacher_memory_extract",
     "memory_graph_extract",
     "memory_graph_embedding",

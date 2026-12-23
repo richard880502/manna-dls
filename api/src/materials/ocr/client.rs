@@ -53,6 +53,11 @@ pub const DEFAULT_CONCURRENCY: usize = 2;
 pub const MAX_TOKENS: u32 = 4000;
 /// The instruction sent with every page (what the probe used).
 pub const PROMPT: &str = "OCR this page to markdown.";
+pub const DEFAULT_PICTURE_MODEL: &str = "gemma-4-31B-it";
+/// The answer to [`Ask::Pictures`] for a page without any.
+pub const NO_PICTURES: &str = "NONE";
+/// Measured on 97 real exam pages: 83 without pictures all answered NONE; no invented numbers.
+pub const PICTURES_PROMPT: &str = "這是老師教材的一頁。找出頁面上的照片、插圖和圖表，每張寫一行：先用繁體中文寫一到兩句，說明圖裡有什麼；圖表要寫種類、主題和圖上印出來的數字，沒有印的數字不要猜。接著用一句英文寫同樣的重點。文字段落、標題、表格、答案欄、線條、標誌和裝飾不算圖。整頁都沒有圖就只寫 NONE。不要寫其他內容。";
 const FAKE_MODEL: &str = "fake-ocr";
 
 #[derive(Clone, PartialEq, Eq)]
@@ -61,6 +66,8 @@ pub struct OcrConfig {
     pub base_url: Option<String>,
     pub api_key: Option<String>,
     pub model: String,
+    /// Describes pictures ([`Ask::Pictures`]); same gateway and key.
+    pub picture_model: String,
     /// Budget of one page request.
     pub timeout_secs: u64,
     /// Pages read per file; the rest is skipped with a note.
@@ -78,6 +85,7 @@ impl std::fmt::Debug for OcrConfig {
             .field("provider", &self.provider)
             .field("base_url", &self.base_url)
             .field("model", &self.model)
+            .field("picture_model", &self.picture_model)
             .field("timeout_secs", &self.timeout_secs)
             .field("max_pages", &self.max_pages)
             .field("concurrency", &self.concurrency)
@@ -93,6 +101,7 @@ impl OcrConfig {
             base_url: None,
             api_key: None,
             model: String::new(),
+            picture_model: String::new(),
             timeout_secs: DEFAULT_TIMEOUT_SECS,
             max_pages: DEFAULT_MAX_PAGES,
             concurrency: DEFAULT_CONCURRENCY,
@@ -105,6 +114,7 @@ impl OcrConfig {
         Self {
             provider: OcrProviderKind::Fake,
             model: FAKE_MODEL.into(),
+            picture_model: FAKE_MODEL.into(),
             ..Self::disabled()
         }
     }
@@ -170,6 +180,7 @@ impl OcrConfig {
             OcrProviderKind::None => Self::disabled(),
             OcrProviderKind::Fake => Self {
                 model: get("OCR_MODEL").unwrap_or_else(|| FAKE_MODEL.into()),
+                picture_model: FAKE_MODEL.into(),
                 ..base
             },
             OcrProviderKind::OpenAiCompatible => {
@@ -184,6 +195,8 @@ impl OcrConfig {
                     base_url: Some(base_url),
                     api_key: get("OCR_API_KEY").or_else(|| get("EMBEDDING_API_KEY")),
                     model: get("OCR_MODEL").unwrap_or_else(|| DEFAULT_MODEL.into()),
+                    picture_model: get("OCR_PICTURE_MODEL")
+                        .unwrap_or_else(|| DEFAULT_PICTURE_MODEL.into()),
                     ..base
                 }
             }
@@ -250,9 +263,41 @@ pub struct FakeHints {
     pub page: i32,
 }
 
+/// What is asked about a page image.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ask {
+    /// Its text, as layout-labelled HTML.
+    Text,
+    /// What its photos, drawings and charts show ([`crate::materials::pictures`]).
+    Pictures,
+}
+
+impl Ask {
+    pub fn module(self) -> &'static str {
+        match self {
+            Ask::Text => crate::ai::interactions::MODULE_MATERIAL_OCR,
+            Ask::Pictures => crate::ai::interactions::MODULE_MATERIAL_PICTURES,
+        }
+    }
+
+    pub fn prompt(self) -> &'static str {
+        match self {
+            Ask::Text => PROMPT,
+            Ask::Pictures => PICTURES_PROMPT,
+        }
+    }
+
+    pub fn max_tokens(self) -> u32 {
+        match self {
+            Ask::Text => MAX_TOKENS,
+            Ask::Pictures => 700,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct OcrReply {
-    /// Layout-labelled HTML (`<div data-bbox=… data-label=…>`).
+    /// Layout-labelled HTML (`<div data-bbox=… data-label=…>`); for [`Ask::Pictures`] plain text.
     pub html: String,
     pub model_version: Option<String>,
 }
@@ -311,8 +356,11 @@ impl Ocr {
         self.config.provider.as_str()
     }
 
-    pub fn model(&self) -> &str {
-        &self.config.model
+    pub fn model(&self, ask: Ask) -> &str {
+        match ask {
+            Ask::Text => &self.config.model,
+            Ask::Pictures => &self.config.picture_model,
+        }
     }
 
     pub fn track(&self, material_id: i64) -> LiveJob {
@@ -336,15 +384,16 @@ impl Ocr {
     /// Reads one page. One request, no retry (the job retries and logs each attempt).
     pub async fn read_page(
         &self,
+        ask: Ask,
         image: &PageImage,
         hints: &FakeHints,
     ) -> Result<OcrReply, OcrError> {
         match self.config.provider {
             OcrProviderKind::None => Err(OcrError::Disabled),
-            OcrProviderKind::Fake => fake_reply(hints).await,
+            OcrProviderKind::Fake => fake_reply(ask, hints).await,
             OcrProviderKind::OpenAiCompatible => {
                 let timeout = Duration::from_secs(self.config.timeout_secs);
-                match tokio::time::timeout(timeout, self.call(image, timeout)).await {
+                match tokio::time::timeout(timeout, self.call(ask, image, timeout)).await {
                     Ok(result) => result,
                     Err(_) => Err(OcrError::Timeout),
                 }
@@ -352,13 +401,18 @@ impl Ocr {
         }
     }
 
-    async fn call(&self, image: &PageImage, timeout: Duration) -> Result<OcrReply, OcrError> {
+    async fn call(
+        &self,
+        ask: Ask,
+        image: &PageImage,
+        timeout: Duration,
+    ) -> Result<OcrReply, OcrError> {
         let base = self.config.base_url.as_deref().unwrap_or_default();
         let mut request = self
             .http
             .post(format!("{}/chat/completions", base.trim_end_matches('/')))
             .timeout(timeout)
-            .json(&request_body(&self.config.model, image));
+            .json(&request_body(ask, self.model(ask), image));
         if let Some(key) = &self.config.api_key {
             request = request.bearer_auth(key);
         }
@@ -377,16 +431,16 @@ impl Ocr {
 }
 
 /// The chat-completions body: the page as a data URL, then the instruction.
-pub fn request_body(model: &str, image: &PageImage) -> Value {
+pub fn request_body(ask: Ask, model: &str, image: &PageImage) -> Value {
     let data = base64::engine::general_purpose::STANDARD.encode(&image.bytes);
     json!({
         "model": model,
-        "max_tokens": MAX_TOKENS,
+        "max_tokens": ask.max_tokens(),
         "messages": [{
             "role": "user",
             "content": [
                 { "type": "image_url", "image_url": { "url": format!("data:{};base64,{data}", image.mime) } },
-                { "type": "text", "text": PROMPT },
+                { "type": "text", "text": ask.prompt() },
             ],
         }],
     })
@@ -455,13 +509,26 @@ pub const FAKE_WORKSHEET: &str = r#"<div data-bbox="40 10 960 40" data-label="Pa
 /// `FAKE_OCR_FAIL` (page 2 fails, both attempts), `FAKE_OCR_DOWN` (every page fails),
 /// `FAKE_OCR_SLOW` (each page takes [`FAKE_SLOW_SECS`] seconds), `FAKE_OCR_WORKSHEET` (every
 /// page is [`FAKE_WORKSHEET`]).
-pub async fn fake_reply(hints: &FakeHints) -> Result<OcrReply, OcrError> {
+///
+/// For [`Ask::Pictures`], page 1 of a `FAKE_PICTURE` file describes a turtle; every other case
+/// answers [`NO_PICTURES`].
+pub async fn fake_reply(ask: Ask, hints: &FakeHints) -> Result<OcrReply, OcrError> {
     let name = &hints.filename;
     if name.contains("FAKE_OCR_SLOW") {
         tokio::time::sleep(Duration::from_secs(FAKE_SLOW_SECS)).await;
     }
     if name.contains("FAKE_OCR_DOWN") || (name.contains("FAKE_OCR_FAIL") && hints.page == 2) {
         return Err(OcrError::Http { status: 503 });
+    }
+    if ask == Ask::Pictures {
+        return Ok(OcrReply {
+            html: if hints.page == 1 && name.contains("FAKE_PICTURE") {
+                "照片：一隻海龜。\nPhoto: a turtle.".into()
+            } else {
+                NO_PICTURES.into()
+            },
+            model_version: Some(FAKE_MODEL.to_string()),
+        });
     }
     let n = hints.page;
     if name.contains("FAKE_OCR_WORKSHEET") {
@@ -572,7 +639,7 @@ mod tests {
             bytes: b"\x89PNG".to_vec(),
             mime: "image/png",
         };
-        let body = request_body("chandra-ocr-2", &image);
+        let body = request_body(Ask::Text, "chandra-ocr-2", &image);
         assert_eq!(body["model"], "chandra-ocr-2");
         assert_eq!(body["max_tokens"], 4000);
         let content = &body["messages"][0]["content"];
@@ -619,15 +686,18 @@ mod tests {
             filename: "x FAKE_OCR_FAIL.pdf".into(),
             page,
         };
-        assert!(fake_reply(&hints(1)).await.is_ok());
+        assert!(fake_reply(Ask::Text, &hints(1)).await.is_ok());
         assert_eq!(
-            fake_reply(&hints(2)).await,
+            fake_reply(Ask::Text, &hints(2)).await,
             Err(OcrError::Http { status: 503 })
         );
-        let html = fake_reply(&FakeHints {
-            filename: "MARKER1.png".into(),
-            page: 3,
-        })
+        let html = fake_reply(
+            Ask::Text,
+            &FakeHints {
+                filename: "MARKER1.png".into(),
+                page: 3,
+            },
+        )
         .await
         .unwrap()
         .html;

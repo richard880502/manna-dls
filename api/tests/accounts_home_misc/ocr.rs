@@ -13,7 +13,10 @@ use std::time::Duration;
 
 use axum::http::StatusCode;
 use manna_api::config::Config;
+use manna_api::embedding::EmbeddingConfig;
+use manna_api::material_embeddings::{embed_text, similar};
 use manna_api::materials::ocr::{self, OcrConfig};
+use manna_api::materials::pictures;
 use manna_api::storage::StorageConfig;
 use serde_json::{json, Value};
 
@@ -1029,4 +1032,73 @@ async fn a_library_pdf_without_lines_is_read_by_ocr_only_when_ocr_reads_all_its_
     if poppler() {
         finished_ocr(&app, &t, id_of(&one)).await;
     }
+}
+
+/// docs/SEARCH.md「圖片內容」: what the pictures of a PDF show is a passage of the index.
+#[tokio::test]
+async fn a_pdf_is_found_by_what_its_pictures_show() {
+    if !poppler() {
+        return;
+    }
+    let dir = TempDir::new();
+    let app = test_app!(|c: &mut Config| {
+        dir.configure(None, Some(OcrConfig::fake()))(c);
+        c.embedding = EmbeddingConfig::fake();
+    });
+    let (t, teacher_id) = app.teacher_with_id("T-OCR-1", "general").await;
+    let two_pages = pdf(&[LINES.to_vec(), LINES.to_vec()]);
+    let one_page = pdf(&[LINES.to_vec()]);
+    let turtle = id_of(&upload(&app, &t, "FAKE_PICTURE.pdf", &two_pages).await);
+    let down = id_of(&upload(&app, &t, "FAKE_OCR_DOWN.pdf", &one_page).await);
+    // The second run changes nothing: a page is asked about once.
+    for tries in 1..=2 {
+        pictures::describe_new(&app.state).await.unwrap();
+        for (id, expected) in [
+            (
+                turtle,
+                json!([{ "page": 1, "text": "照片：一隻海龜。\nPhoto: a turtle." }]),
+            ),
+            // The provider was down: left for the next run.
+            (down, Value::Null),
+        ] {
+            let stored: Option<Value> =
+                sqlx::query_scalar("SELECT pictures FROM materials WHERE id = $1")
+                    .bind(id)
+                    .fetch_one(&app.db)
+                    .await
+                    .unwrap();
+            assert_eq!(stored.unwrap_or_default(), expected);
+        }
+        let down_tries: i32 =
+            sqlx::query_scalar("SELECT pictures_tries FROM materials WHERE id = $1")
+                .bind(down)
+                .fetch_one(&app.db)
+                .await
+                .unwrap();
+        assert_eq!(down_tries, tries);
+    }
+    let asked: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM ai_interactions
+          WHERE module = 'material_pictures' AND input_snapshot->>'material_id' = $1",
+    )
+    .bind(turtle.to_string())
+    .fetch_one(&app.db)
+    .await
+    .unwrap();
+    assert_eq!(asked, 2);
+
+    manna_api::kb_embeddings::spawn_sync(&app.state, "manual", None, false);
+    let picture = "第 1 頁的圖：照片：一隻海龜。\nPhoto: a turtle.";
+    let query = embed_text("FAKE_PICTURE", "其他", picture);
+    let mut hits = Vec::new();
+    for _ in 0..100 {
+        hits = similar(&app.db, &app.state.embedder, &query, Some(teacher_id))
+            .await
+            .unwrap_or_default();
+        if hits.len() == 2 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!((hits[0].id, hits[0].passage.as_str()), (turtle, picture));
 }

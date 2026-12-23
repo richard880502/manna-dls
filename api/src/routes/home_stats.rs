@@ -63,7 +63,8 @@ pub(super) async fn get(
                    COALESCE((usage->>'completion_tokens')::numeric, 0) AS completion
               FROM ai_interactions, window_start
              WHERE teacher_id = $1 AND created_at >= since
-               AND status <> 'pending' AND module <> 'admin_model_test'
+               AND status <> 'pending'
+               AND module NOT IN ('admin_model_test', 'material_pictures')
         ), token_stats AS (
             SELECT COALESCE(sum(prompt), 0)::bigint AS prompt_tokens,
                    COALESCE(sum(completion), 0)::bigint AS completion_tokens,

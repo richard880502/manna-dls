@@ -82,6 +82,7 @@ async fn run() -> anyhow::Result<()> {
     // every few minutes what was added or changed since. In the background: a slow or failing
     // embedding provider must not delay startup.
     kb_embeddings::spawn_schedule(state.clone());
+    materials::pictures::spawn_schedule(state.clone());
     // OCR runs the last process left open are taken over before requests are served (a read
     // could otherwise report an old one as stale first); their jobs run in the background.
     match materials::ocr::recover(&state).await {
