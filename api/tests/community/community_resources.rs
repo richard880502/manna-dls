@@ -7,12 +7,11 @@ use std::io::Cursor;
 use axum::http::{Method, StatusCode};
 use serde_json::{json, Value};
 
+use common::community::{ids, simple_worksheet, switch};
 use common::db::{count, usage};
-use common::fixtures::{UMBRELLA_1, UMBRELLA_2, UMBRELLA_4};
 use common::storage::TempDir;
 use common::{Part, TestApp};
 
-const P: [&str; 3] = [UMBRELLA_1, UMBRELLA_2, UMBRELLA_4];
 const NOTE: &str = "我在三年級試過，學生很喜歡 SECRET-NOTE-WORDS";
 const LINK: &str = "https://example.org/watch?v=abc";
 
@@ -20,41 +19,6 @@ async fn put_settings(app: &TestApp, body: Value) -> (StatusCode, Value) {
     let pi = app.pi_token().await;
     app.put("/api/admin/community-settings", Some(&pi), body)
         .await
-}
-
-async fn community_on(app: &TestApp) {
-    let (s, v) = put_settings(app, json!({"enabled": true})).await;
-    assert_eq!(s, StatusCode::OK, "{v}");
-}
-
-async fn simple_worksheet(app: &TestApp, t: &str, title: &str) -> i64 {
-    let (s, v) = app
-        .post(
-            "/api/worksheets",
-            Some(t),
-            json!({"material": {"title": title, "text": P.join("\n\n")}}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::CREATED, "{v}");
-    let id = v["id"].as_i64().unwrap();
-    let (s, v) = app
-        .post(
-            &format!("/api/worksheets/{id}/generate"),
-            Some(t),
-            json!({}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    app.wait_worksheet_jobs(t, id).await;
-    let (s, v) = app
-        .put(
-            &format!("/api/worksheets/{id}"),
-            Some(t),
-            json!({"title": title}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
-    id
 }
 
 fn jpeg() -> Vec<u8> {
@@ -117,18 +81,9 @@ async fn resource(app: &TestApp, t: &str, body: Value) -> Value {
     v
 }
 
-fn ids(page: &Value) -> Vec<i64> {
-    page["items"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|i| i["id"].as_i64().unwrap())
-        .collect()
-}
-
 async fn resources_app(dir: &TempDir) -> Option<TestApp> {
     let app = TestApp::new(dir.configure(None, None)).await?;
-    community_on(&app).await;
+    switch(&app, true).await;
     Some(app)
 }
 
@@ -152,7 +107,7 @@ async fn the_second_switch_defaults_on_and_is_pi_only_and_logged() {
     // The config says false while the main switch is off, whatever the second one is.
     let (_, c) = app.get("/api/config", None).await;
     assert_eq!(c["community_resources_enabled"], false);
-    community_on(&app).await;
+    switch(&app, true).await;
     let (_, c) = app.get("/api/config", None).await;
     assert_eq!(c["community_resources_enabled"], true);
 
@@ -1557,7 +1512,7 @@ async fn the_migration_moves_share_state_into_posts_and_keeps_the_old_columns() 
     );
 
     // And the new code reads the backfilled state: the saver sees 901 only (903 is withdrawn).
-    community_on(&app).await;
+    switch(&app, true).await;
     let saver = app.teacher("T-OLD-SAVER", "general").await;
     let (s, v) = app.get("/api/community/saves", Some(&saver)).await;
     assert_eq!(s, StatusCode::OK, "{v}");
@@ -1614,7 +1569,7 @@ async fn detail_of(app: &TestApp, t: &str, id: &Value) -> Value {
 #[tokio::test]
 async fn only_your_own_live_lesson_or_worksheet_can_be_linked() {
     let app = test_app!();
-    community_on(&app).await;
+    switch(&app, true).await;
     let t = app.teacher("T-LNK-V", "general").await;
     let other = app.teacher("T-LNK-V2", "general").await;
     let (_, others_lesson) = lesson_of(&app, &other).await;
@@ -1714,7 +1669,7 @@ async fn only_your_own_live_lesson_or_worksheet_can_be_linked() {
 #[tokio::test]
 async fn others_read_the_lesson_name_and_nothing_else_of_it() {
     let app = test_app!();
-    community_on(&app).await;
+    switch(&app, true).await;
     let owner = app.teacher("T-LNK-L1", "general").await;
     let reader = app.teacher("T-LNK-L2", "general").await;
     let (unit, lesson) = lesson_of(&app, &owner).await;
@@ -1829,7 +1784,7 @@ async fn others_read_the_lesson_name_and_nothing_else_of_it() {
 #[tokio::test]
 async fn a_linked_worksheet_shows_only_under_the_same_name_on_the_wall() {
     let app = test_app!();
-    community_on(&app).await;
+    switch(&app, true).await;
     let owner = app.teacher("T-LNK-W1", "general").await;
     let reader = app.teacher("T-LNK-W2", "general").await;
     let ws = simple_worksheet(&app, &owner, "搭配的學習單").await;
@@ -1939,7 +1894,7 @@ async fn a_linked_worksheet_shows_only_under_the_same_name_on_the_wall() {
 #[tokio::test]
 async fn the_shared_event_records_the_link_by_number_only() {
     let app = test_app!();
-    community_on(&app).await;
+    switch(&app, true).await;
     let t = app.teacher("T-LNK-E", "general").await;
     let (_, lesson) = lesson_of(&app, &t).await;
     let ws = simple_worksheet(&app, &t, "事件用").await;
@@ -1990,7 +1945,7 @@ async fn the_shared_event_records_the_link_by_number_only() {
 #[tokio::test]
 async fn remix_saves_once_and_reads_only_live_public_links() {
     let app = test_app!();
-    community_on(&app).await;
+    switch(&app, true).await;
     let owner = app.teacher("T-ORIG", "general").await;
     let reader = app.teacher("T-REMIX", "general").await;
     let ws = simple_worksheet(&app, &owner, "影片學習單").await;

@@ -7,6 +7,7 @@ use axum::http::StatusCode;
 use manna_api::worksheet::images::ImageConfig;
 use serde_json::{json, Value};
 
+use common::community::{share, switch, unshare};
 use common::db::{count, while_withdrawing};
 use common::fixtures::passage;
 use common::storage::TempDir;
@@ -107,29 +108,6 @@ fn block_mut<'a>(c: &'a mut Value, id: &str) -> &'a mut Value {
         .unwrap_or_else(|| panic!("no block {id}"))
 }
 
-async fn switch(app: &common::TestApp, on: bool) {
-    let pi = app.pi_token().await;
-    let (s, v) = app
-        .put(
-            "/api/admin/community-settings",
-            Some(&pi),
-            json!({"enabled": on}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
-}
-
-async fn share(app: &common::TestApp, t: &str, id: i64, name: &str, remix: bool) {
-    let (s, v) = app
-        .put(
-            &format!("/api/worksheets/{id}/share"),
-            Some(t),
-            json!({"shared": true, "name": name, "allow_remix": remix}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
-}
-
 /// The PI takes the worksheet's post off the wall (or puts it back).
 async fn hide(app: &common::TestApp, id: i64, hidden: bool) {
     let post: i64 = sqlx::query_scalar("SELECT id FROM community_posts WHERE worksheet_id = $1")
@@ -146,17 +124,6 @@ async fn hide(app: &common::TestApp, id: i64, hidden: bool) {
         )
         .await;
     assert_eq!(s, StatusCode::OK, "{v}");
-}
-
-async fn unshare(app: &common::TestApp, t: &str, id: i64) {
-    let (s, _) = app
-        .put(
-            &format!("/api/worksheets/{id}/share"),
-            Some(t),
-            json!({"shared": false}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK);
 }
 
 fn parts(list: &[(i64, &[&str])]) -> Value {

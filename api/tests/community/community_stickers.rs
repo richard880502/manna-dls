@@ -5,46 +5,19 @@ use crate::common;
 use axum::http::StatusCode;
 use serde_json::{json, Value};
 
+use common::community::{generated_worksheet, switch};
 use common::db::{count, teacher_id, usage};
-use common::fixtures::{UMBRELLA_1, UMBRELLA_2, UMBRELLA_4};
 use common::TestApp;
-
-const P: [&str; 3] = [UMBRELLA_1, UMBRELLA_2, UMBRELLA_4];
 
 async fn app_on() -> Option<TestApp> {
     let app = TestApp::new(|_| {}).await?;
-    let pi = app.pi_token().await;
-    let (s, v) = app
-        .put(
-            "/api/admin/community-settings",
-            Some(&pi),
-            json!({"enabled": true}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
+    switch(&app, true).await;
     Some(app)
 }
 
 /// A generated worksheet shared on the wall; returns (worksheet id, post id).
-async fn shared_worksheet(app: &TestApp, t: &str, name: &str) -> (i64, i64) {
-    let (s, v) = app
-        .post(
-            "/api/worksheets",
-            Some(t),
-            json!({"material": {"title": "Sheet", "text": P.join("\n\n")}}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::CREATED, "{v}");
-    let id = v["id"].as_i64().unwrap();
-    let (s, v) = app
-        .post(
-            &format!("/api/worksheets/{id}/generate"),
-            Some(t),
-            json!({}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    app.wait_worksheet_jobs(t, id).await;
+pub(super) async fn shared_worksheet(app: &TestApp, t: &str, name: &str) -> (i64, i64) {
+    let id = generated_worksheet(app, t, "Sheet").await;
     let (s, v) = app
         .put(
             &format!("/api/worksheets/{id}/share"),
