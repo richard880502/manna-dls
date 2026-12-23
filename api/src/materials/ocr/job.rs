@@ -150,12 +150,7 @@ async fn run_job(state: &AppState, id: i64, run: DateTime<Utc>) -> AppResult<()>
         if !render::have_pdftoppm().await {
             return Ok(fail(MSG_NO_PDFTOPPM).await?);
         }
-        let dir = WorkDir::new().map_err(anyhow::Error::from)?;
-        let file = dir.path().join("source.pdf");
-        tokio::fs::write(&file, &data)
-            .await
-            .map_err(anyhow::Error::from)?;
-        drop(data);
+        let (dir, file) = render::pdf_on_disk(data).await?;
         let pages = match row.page_count.filter(|n| *n > 0) {
             Some(n) => n,
             None => match render::pdf_page_count(&file).await {

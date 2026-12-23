@@ -12,8 +12,7 @@ use serde::{Deserialize, Serialize};
 
 use super::ocr::{
     client::{Ask, PageImage, NO_PICTURES},
-    job, pages_to_read,
-    render::{self, WorkDir},
+    job, pages_to_read, render,
 };
 use crate::{error::AppResult, material_embeddings, AppState};
 
@@ -111,12 +110,7 @@ async fn describe(state: &AppState, id: i64, failures: &mut usize) -> AppResult<
         }
     };
 
-    let dir = WorkDir::new().map_err(anyhow::Error::from)?;
-    let file = dir.path().join("source.pdf");
-    tokio::fs::write(&file, &data)
-        .await
-        .map_err(anyhow::Error::from)?;
-    drop(data);
+    let (dir, file) = render::pdf_on_disk(data).await?;
 
     let pages = match page_count.filter(|n| *n > 0) {
         Some(n) => n,

@@ -18,7 +18,7 @@ use image::codecs::jpeg::JpegEncoder;
 use image::imageops::FilterType;
 use image::DynamicImage;
 
-use super::ocr::render::{self, WorkDir};
+use super::ocr::render;
 use super::store::MaterialRow;
 use crate::error::{AppError, AppResult};
 use crate::storage::StorageError;
@@ -118,12 +118,7 @@ async fn render(row: &MaterialRow, data: Vec<u8>) -> AppResult<Vec<u8>> {
         if !render::have_pdftoppm().await {
             return Err(AppError::Unavailable(MSG_NO_PDFTOPPM.into()));
         }
-        let dir = WorkDir::new().map_err(anyhow::Error::from)?;
-        let file = dir.path().join("source.pdf");
-        tokio::fs::write(&file, &data)
-            .await
-            .map_err(anyhow::Error::from)?;
-        drop(data);
+        let (dir, file) = render::pdf_on_disk(data).await?;
         render::render_pdf_page_within(&file, dir.path(), 1, WIDTH, MAX_HEIGHT)
             .await
             .map_err(|e| {

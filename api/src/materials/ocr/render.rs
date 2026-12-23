@@ -52,6 +52,15 @@ impl Drop for WorkDir {
     }
 }
 
+/// A PDF written to a new temporary folder, for poppler; the bytes are freed on return. Bind
+/// the folder by name: with `_` it is removed at once.
+pub async fn pdf_on_disk(data: Vec<u8>) -> anyhow::Result<(WorkDir, PathBuf)> {
+    let dir = WorkDir::new()?;
+    let file = dir.path().join("source.pdf");
+    tokio::fs::write(&file, &data).await?;
+    Ok((dir, file))
+}
+
 /// Whether `pdftoppm` can be started at all.
 pub async fn have_pdftoppm() -> bool {
     tokio::process::Command::new("pdftoppm")
