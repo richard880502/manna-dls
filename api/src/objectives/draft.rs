@@ -323,7 +323,7 @@ pub fn steps() -> Vec<Step> {
     ]
 }
 
-/// What a failed call says (the same words as the result's `message`).
+/// What a failed call says, on the progress line and in the result's `message`.
 fn failed_message(status: &str) -> &'static str {
     match status {
         "timeout" => MSG_TIMEOUT,
@@ -718,14 +718,12 @@ async fn drafted(
     };
     set_final(db, chosen.draft_id, status, chosen.report(true)).await?;
     let message = if chosen.shown.is_empty() {
-        match chosen.judge_status {
-            Some("timeout") => Some(MSG_TIMEOUT),
-            Some("quota") => Some(crate::ai::pipeline::MSG_QUOTA),
-            Some("busy") => Some(crate::ai::pipeline::MSG_BUSY),
-            Some("daily_limit") => Some(crate::ai::pipeline::MSG_DAILY_LIMIT),
-            Some("error") | Some("disabled") => Some(MSG_ERROR),
-            _ => Some(MSG_NONE),
-        }
+        Some(match chosen.judge_status {
+            // The draft itself was made, so the AI as a whole is not off.
+            Some("disabled") => MSG_ERROR,
+            Some(status) => failed_message(status),
+            None => MSG_NONE,
+        })
     } else if !chosen.has(stage.kind()) {
         Some(match stage {
             Stage::Content => MSG_NO_CONTENT,

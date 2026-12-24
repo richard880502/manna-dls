@@ -1,4 +1,4 @@
-import { useMediaQuery } from "../lib/useMediaQuery";
+import { useMediaQuery, WIDE_QUERY } from "../lib/useMediaQuery";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Outlet, useLocation, useOutletContext } from "react-router";
@@ -63,9 +63,6 @@ interface ShellContext {
   topSlot: HTMLElement | null;
   home: HomeLoad;
 }
-
-/** From this width the sidebar is a column beside the page and the greeting sits in the top bar. */
-const WIDE_QUERY = "(min-width: 56.25rem)";
 
 /**
  * Lets a page take over the top bar: what it renders here replaces the navigation (the in-class

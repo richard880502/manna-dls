@@ -3,11 +3,8 @@ import { Link } from "react-router";
 import { PREP_ENTRIES } from "../../lib/create";
 import { startLink } from "../../lib/start";
 import { Icon } from "../Icon";
-import { useMediaQuery } from "../../lib/useMediaQuery";
+import { useMediaQuery, WIDE_QUERY } from "../../lib/useMediaQuery";
 import { usePopover } from "../Popover";
-
-/** From here the sidebar can be a rail beside the page; on a phone it is a drawer, never a rail. */
-const WIDE_QUERY = "(min-width: 56.25rem)";
 
 /**
  * 「＋新增備課」: opens a menu of the four ways into prepping (PREP_ENTRIES, the same four as the

@@ -89,8 +89,8 @@ pub(crate) use sharing::{prepare_name, MSG_NEEDS_NAME};
 mod wall;
 use wall::page;
 use wall::{
-    check_query, clamp, content_of, cover, explain, CardRow, CARD_COLUMNS, CARD_FROM, FIELDS,
-    LABELS, OBJECTIVES, REMIXES, STICKERS_OF_P,
+    check_query, clamp, content_of, cover, explain, lock_shared_post, CardRow, CARD_COLUMNS,
+    CARD_FROM, FIELDS, LABELS, OBJECTIVES, REMIXES, STICKERS_OF_P,
 };
 pub use wall::{clamp_paging, explore, saved, Card, Meta, Page, Query, Sort};
 pub(crate) use wall::{

@@ -11,7 +11,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-use super::{post_on_wall, require_enabled, require_resources, visible, MSG_NOT_FOUND};
+use super::{lock_shared_post, post_on_wall, require_enabled, require_resources};
 use crate::audit::log_usage;
 use crate::error::{AppError, AppResult};
 use crate::validation::max_chars_400;
@@ -64,20 +64,7 @@ pub async fn report_worksheet(
     require_enabled(&state.db).await?;
     let note = clean_note(req.note)?;
     let mut tx = state.db.begin().await?;
-    // The post row is locked on its own wall condition: a withdrawal or a PI hide that commits
-    // while this waits wins (see `post_on_wall`).
-    let post: Option<(i64, i64)> = sqlx::query_as(&format!(
-        "SELECT cp.id, cp.teacher_id
-           FROM community_posts cp JOIN worksheets w ON w.id = cp.worksheet_id
-          WHERE w.id = $1 AND {} AND {}
-            FOR SHARE OF cp",
-        visible("w"),
-        post_on_wall("cp")
-    ))
-    .bind(worksheet_id)
-    .fetch_optional(&mut *tx)
-    .await?;
-    let (post_id, owner) = post.ok_or_else(|| AppError::not_found(MSG_NOT_FOUND))?;
+    let (post_id, owner) = lock_shared_post(&mut tx, worksheet_id).await?;
     file(tx, reporter, post_id, owner, "worksheet", req.reason, note).await
 }
 
