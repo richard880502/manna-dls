@@ -8,7 +8,7 @@ import type { CommunityCard, WsSheet } from "../api/types";
 import { Avatar } from "../components/avatar/Avatar";
 import { wsSheet } from "../test/fixtures/worksheet";
 import { baseRoutes, mockApi, renderApp, signIn, teacher, type MockCall } from "../test/mockApi";
-import { communityCard } from "../test/fixtures/community";
+import { communityCard, communityPage as page, myCard } from "../test/fixtures/community";
 
 const sheet = (): WsSheet => wsSheet("student", {
   title: "雨傘架的故事",
@@ -19,8 +19,6 @@ const sheet = (): WsSheet => wsSheet("student", {
 
 const card = (overrides: Partial<CommunityCard> = {}): CommunityCard =>
   communityCard({ owner_key: "k1", owner_avatar: { preset: "leaf" }, cover: sheet(), ...overrides });
-
-const page = (items: CommunityCard[]) => ({ items, total: items.length, limit: 24, offset: 0 });
 
 /** 個人設定 keeps the picker folded under her 大頭貼, which is one button named 換大頭貼. */
 async function openPicker(user: ReturnType<typeof userEvent.setup>) {
@@ -37,14 +35,7 @@ const settings = (start: { avatar_preset?: string | null; avatar_image?: string 
     ...baseRoutes({ community_enabled: true }),
     "GET /api/me/setup": { dismissed: false, items: [] },
     "GET /api/me": () => ({ ...teacher, ...face }),
-    "GET /api/community/my-card": {
-      research_id: "T-2026-001",
-      public_name: null,
-      card_key: "c1",
-      avatar: null,
-      intro: "", show_intro: false, stage: "", show_stage: false, subject: "", show_subject: false,
-      show_years: false, years: null, tags: [], hidden: false, text_shown: true,
-    },
+    "GET /api/community/my-card": myCard(),
     "PUT /api/me/avatar": (call: MockCall) => {
       const preset = (call.body as { preset: string | null }).preset;
       face = { avatar_preset: preset, avatar_image: null };
@@ -117,7 +108,7 @@ describe("社群: the owner's 大頭貼", () => {
         card({ id: 12, owner_name: "一位老師", owner_key: null, owner_avatar: null }),
       ]),
       "GET /api/community/saves": page([]),
-      "GET /api/community/mine": { items: [], total: 0, limit: 24, offset: 0 },
+      "GET /api/community/mine": page([]),
     });
     renderApp("/community");
 

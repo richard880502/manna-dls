@@ -1,9 +1,10 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { expect, it, vi } from "vitest";
+import { expect, it } from "vitest";
 import { Dashboard } from "../research/Dashboard";
 import { placeSearch, readPlace } from "../research/dashboardModel";
 import { mockApi, respond, signIn } from "../test/mockApi";
+import { stubDownload } from "../test/download";
 
 const API = "/api/research";
 const DATE = "2026-12-18T00:00:00Z";
@@ -37,71 +38,58 @@ const MODELS = [
 
 it("compares the blind round's models, filters them, shows comments and downloads the CSV", async () => {
   signIn();
-  // jsdom has no object URLs, so the file save is stubbed out and put back afterwards.
-  const createObjectURL = vi.fn(() => "blob:blind");
-  const revokeObjectURL = vi.fn();
-  const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
-  const originalCreate = URL.createObjectURL;
-  const originalRevoke = URL.revokeObjectURL;
-  URL.createObjectURL = createObjectURL;
-  URL.revokeObjectURL = revokeObjectURL;
-  try {
-    const calls = mockApi({
-      [`GET ${API}/session`]: { research_id: "PI-001", expires_at: new Date(Date.now() + 60_000).toISOString() },
-      [`GET ${API}/overview`]: {
-        teachers: 1, worksheets: 0, model_calls: 0, estimated_calls: 0, adopted: 0, reviewed: 0, entries: {},
-      },
-      [`GET ${API}/teachers`]: { next_offset: null, items: [] },
-      [`GET ${API}/blind/rounds`]: [ROUND],
-      [`GET ${API}/blind/rounds/3`]: {
-        round: ROUND, filters: { result_kind: null, school_track: null, include_staff: false },
-        tracks: ["general", "special"], models: MODELS,
-      },
-      [`GET ${API}/blind/rounds/3/models/11/comments`]: [{
-        turn_id: 101, research_id: "T-07", score: 5, reasons: ["內容有用"], comment: "很好用",
-        worksheet_id: 8, rated_at: DATE,
-      }],
-      [`GET ${API}/blind/rounds/3/export`]: respond(200, "turn_id,session_id\n"),
-    });
-    const user = userEvent.setup();
-    render(<Dashboard />);
-    await user.click(await screen.findByRole("button", { name: "模型比較" }));
-    const table = await screen.findByRole("table");
-    expect(within(table).getByRole("button", { name: "gpt-blind-a" })).toBeInTheDocument();
-    expect(within(table).getByRole("button", { name: "claude-blind-b" })).toBeInTheDocument();
-    expect(within(table).getByText("45%")).toBeInTheDocument();
-    expect(within(table).getByText("13%")).toBeInTheDocument();
-    expect(within(table).getByText("12.3 秒／45.6 秒")).toBeInTheDocument();
-    expect(within(table).getByText("12,345")).toBeInTheDocument();
-    expect(within(table).getByText("3.50（32 筆、12 位老師）")).toBeInTheDocument();
-    expect(within(table).getByText("3.75")).toBeInTheDocument();
-    expect(within(table).getByText("0／1／2／9／20")).toBeInTheDocument();
-    expect(within(table).getByText("80%")).toBeInTheDocument();
-    expect(within(table).getByText("內容有用 10、速度太快 5")).toBeInTheDocument();
-    expect(within(table).getByText("30／4")).toBeInTheDocument();
-    expect(within(table).getByText("50%")).toBeInTheDocument();
-    expect(within(table).getByText("1.25")).toBeInTheDocument();
-    expect(within(table).getByText("資料還不夠比較")).toBeInTheDocument();
-    expect(within(table).getByText("有 2 筆結果實際使用的模型和分配的不同")).toBeInTheDocument();
-    expect(within(table).getAllByText("—")).toHaveLength(1);
-    await user.selectOptions(screen.getByLabelText("結果種類"), "worksheet");
-    await waitFor(() => {
-      const compared = calls.callsTo("GET", `${API}/blind/rounds/3`);
-      expect(compared.some((call) => call.url.includes("result_kind=worksheet"))).toBe(true);
-    });
-    await user.click(await screen.findByRole("button", { name: "gpt-blind-a" }));
-    expect(await screen.findByText("很好用")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "學習單紀錄" })).toBeInTheDocument();
-    await user.click(screen.getByRole("checkbox", { name: /包含老師留言/ }));
-    await user.click(screen.getByRole("button", { name: "下載 CSV" }));
-    const exported = calls.callsTo("GET", `${API}/blind/rounds/3/export`);
-    expect(exported.some((call) => call.url.includes("comments=true"))).toBe(true);
-    expect(createObjectURL).toHaveBeenCalledTimes(1);
-  } finally {
-    URL.createObjectURL = originalCreate;
-    URL.revokeObjectURL = originalRevoke;
-    click.mockRestore();
-  }
+  const { createObjectURL } = stubDownload("blob:blind");
+  const calls = mockApi({
+    [`GET ${API}/session`]: { research_id: "PI-001", expires_at: new Date(Date.now() + 60_000).toISOString() },
+    [`GET ${API}/overview`]: {
+      teachers: 1, worksheets: 0, model_calls: 0, estimated_calls: 0, adopted: 0, reviewed: 0, entries: {},
+    },
+    [`GET ${API}/teachers`]: { next_offset: null, items: [] },
+    [`GET ${API}/blind/rounds`]: [ROUND],
+    [`GET ${API}/blind/rounds/3`]: {
+      round: ROUND, filters: { result_kind: null, school_track: null, include_staff: false },
+      tracks: ["general", "special"], models: MODELS,
+    },
+    [`GET ${API}/blind/rounds/3/models/11/comments`]: [{
+      turn_id: 101, research_id: "T-07", score: 5, reasons: ["內容有用"], comment: "很好用",
+      worksheet_id: 8, rated_at: DATE,
+    }],
+    [`GET ${API}/blind/rounds/3/export`]: respond(200, "turn_id,session_id\n"),
+  });
+  const user = userEvent.setup();
+  render(<Dashboard />);
+  await user.click(await screen.findByRole("button", { name: "模型比較" }));
+  const table = await screen.findByRole("table");
+  expect(within(table).getByRole("button", { name: "gpt-blind-a" })).toBeInTheDocument();
+  expect(within(table).getByRole("button", { name: "claude-blind-b" })).toBeInTheDocument();
+  expect(within(table).getByText("45%")).toBeInTheDocument();
+  expect(within(table).getByText("13%")).toBeInTheDocument();
+  expect(within(table).getByText("12.3 秒／45.6 秒")).toBeInTheDocument();
+  expect(within(table).getByText("12,345")).toBeInTheDocument();
+  expect(within(table).getByText("3.50（32 筆、12 位老師）")).toBeInTheDocument();
+  expect(within(table).getByText("3.75")).toBeInTheDocument();
+  expect(within(table).getByText("0／1／2／9／20")).toBeInTheDocument();
+  expect(within(table).getByText("80%")).toBeInTheDocument();
+  expect(within(table).getByText("內容有用 10、速度太快 5")).toBeInTheDocument();
+  expect(within(table).getByText("30／4")).toBeInTheDocument();
+  expect(within(table).getByText("50%")).toBeInTheDocument();
+  expect(within(table).getByText("1.25")).toBeInTheDocument();
+  expect(within(table).getByText("資料還不夠比較")).toBeInTheDocument();
+  expect(within(table).getByText("有 2 筆結果實際使用的模型和分配的不同")).toBeInTheDocument();
+  expect(within(table).getAllByText("—")).toHaveLength(1);
+  await user.selectOptions(screen.getByLabelText("結果種類"), "worksheet");
+  await waitFor(() => {
+    const compared = calls.callsTo("GET", `${API}/blind/rounds/3`);
+    expect(compared.some((call) => call.url.includes("result_kind=worksheet"))).toBe(true);
+  });
+  await user.click(await screen.findByRole("button", { name: "gpt-blind-a" }));
+  expect(await screen.findByText("很好用")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "學習單紀錄" })).toBeInTheDocument();
+  await user.click(screen.getByRole("checkbox", { name: /包含老師留言/ }));
+  await user.click(screen.getByRole("button", { name: "下載 CSV" }));
+  const exported = calls.callsTo("GET", `${API}/blind/rounds/3/export`);
+  expect(exported.some((call) => call.url.includes("comments=true"))).toBe(true);
+  expect(createObjectURL).toHaveBeenCalledTimes(1);
 });
 
 it("reads the models view from the address", () => {

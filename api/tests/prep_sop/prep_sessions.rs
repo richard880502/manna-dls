@@ -210,14 +210,7 @@ async fn only_the_selected_paragraphs_are_used_and_the_material_is_unchanged() {
     let long: Vec<String> = (1..=45)
         .map(|i| format!("Paragraph number {i} says something about umbrellas."))
         .collect();
-    let (s, mat) = app
-        .post(
-            "/api/materials",
-            Some(&t),
-            json!({ "kind": "text", "title": "Long", "text": long.join("\n\n") }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{mat}");
+    let mat = app.paste(&t, "Long", &long.join("\n\n")).await;
     let ids: Vec<String> = mat["paragraphs"]
         .as_array()
         .unwrap()
@@ -726,14 +719,7 @@ async fn resources_list_curriculum_and_own_materials_without_a_model() {
             "Weather stations measure rain, wind, temperature, humidity and pressure every hour across the island.",
         ),
     ] {
-        let (s, v) = app
-            .post(
-                "/api/materials",
-                Some(&t),
-                json!({ "kind": "text", "title": title, "text": text }),
-            )
-            .await;
-        assert_eq!(s, StatusCode::OK, "{v}");
+        app.paste(&t, title, text).await;
     }
     let session = app.pasted_session(&t, "resources", "").await;
     let done = app.wait_session(&t, sid(&session)).await;
@@ -1063,13 +1049,7 @@ async fn sessions_belong_to_their_teacher() {
     assert_eq!(s, StatusCode::UNAUTHORIZED);
 
     // Someone else's material, class or template cannot be used.
-    let (_, m) = app
-        .post(
-            "/api/materials",
-            Some(&other),
-            json!({ "kind": "text", "title": "Theirs", "text": passage("") }),
-        )
-        .await;
+    let m = app.paste(&other, "Theirs", &passage("")).await;
     let (s, v) = app
         .post(
             "/api/prep-sessions",
@@ -1099,14 +1079,7 @@ async fn sessions_belong_to_their_teacher() {
 async fn patch_changes_the_context_and_the_list_is_newest_first() {
     let app = test_app!();
     let t = app.teacher("T-PREP-15", "general").await;
-    let (_, class) = app
-        .post(
-            "/api/classes",
-            Some(&t),
-            json!({ "name": "二年三班", "class_profile": "程度落差大" }),
-        )
-        .await;
-    let class_id = class["id"].as_i64().unwrap();
+    let class_id = app.create_class(&t, "二年三班", "程度落差大").await;
     let a = app
         .create_prep_session(
             &t,

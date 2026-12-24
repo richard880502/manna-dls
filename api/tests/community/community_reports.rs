@@ -7,6 +7,7 @@ use axum::http::StatusCode;
 use serde_json::{json, Value};
 
 use super::community_stickers::shared_worksheet;
+use common::community::unshare;
 use common::db::{count, usage};
 use common::TestApp;
 
@@ -294,14 +295,7 @@ async fn who_may_report_what() {
             .await;
         assert_eq!(s, StatusCode::NOT_FOUND);
     }
-    let (s, _) = app
-        .put(
-            &format!("/api/worksheets/{ws}/share"),
-            Some(&owner),
-            json!({"shared": false}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK);
+    unshare(&app, &owner, ws).await;
     let (s, _) = app
         .post(&report_path("worksheets", ws), Some(&other), body)
         .await;

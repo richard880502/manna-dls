@@ -17,6 +17,7 @@ import {
   signIn,
   unitWith,
 } from "../test/mockApi";
+import { communityPage } from "../test/fixtures/community";
 
 const HOME = "今天想準備什麼？";
 
@@ -108,7 +109,7 @@ describe("app shell: the sidebar", () => {
     signIn();
     mockApi({
       ...baseRoutes({ community_enabled: true }),
-      "GET /api/community/worksheets": { items: [], total: 0, limit: 24, offset: 0 },
+      "GET /api/community/worksheets": communityPage([]),
       "GET /api/community/mine": { items: [], total: 0, limit: 5, offset: 0 },
       "GET /api/community/mine/summary": { remixes: 0 },
     });

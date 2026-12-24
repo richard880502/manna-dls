@@ -96,14 +96,8 @@ async fn every_call_and_step_of_a_worksheet_names_it() {
 
     // A save says what it changed; saving the same again is not a step.
     for _ in 0..2 {
-        let (s, v) = app
-            .put(
-                &format!("/api/worksheets/{id}"),
-                Some(&t),
-                json!({ "title": "Trust" }),
-            )
+        app.save_worksheet(&t, id, json!({ "title": "Trust" }))
             .await;
-        assert_eq!(s, StatusCode::OK, "{v}");
     }
     let saved: Vec<Value> = events(&app, id)
         .await

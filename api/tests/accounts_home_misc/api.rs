@@ -428,38 +428,19 @@ async fn core_draft_and_complete() {
     assert_eq!(s, StatusCode::OK);
 }
 
-async fn setup_focus(
-    app: &common::TestApp,
-    token: &str,
-    unit: i64,
-    big_idea: &str,
-    q1: &str,
-) -> i64 {
-    let (s, core) = app
-        .put(
-            &format!("/api/units/{unit}/core/draft"),
-            Some(token),
-            json!({ "focuses": [{ "position": 1, "big_idea": big_idea, "responses": {
-                "Q1": { "answer": q1, "status": "filled", "content_source": "self" } } }] }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{core}");
-    core["focuses"][0]["id"].as_i64().unwrap()
-}
-
 #[tokio::test]
 async fn core_assist_levels_continued_and_failures() {
     let app = test_app!();
     let t = app.teacher("T-D", "general").await;
     let unit = app.create_unit(&t, "Unit 2").await;
-    let focus = setup_focus(
-        &app,
-        &t,
-        unit,
-        "倒裝句 Not only … but also",
-        "學生能用倒裝句描述兩個優點",
-    )
-    .await;
+    let focus = app
+        .save_focus(
+            &t,
+            unit,
+            "倒裝句 Not only … but also",
+            &[("Q1", "學生能用倒裝句描述兩個優點")],
+        )
+        .await;
 
     let assist = |level: u8, qid: &'static str| json!({ "unit_id": unit, "focus_id": focus, "question_id": qid, "level": level });
     let (s, r1) = app
@@ -705,7 +686,9 @@ async fn core_assist_levels_continued_and_failures() {
 
     // Timeout on a second focus.
     let unit2 = app.create_unit(&t, "Unit timeout").await;
-    let focus2 = setup_focus(&app, &t, unit2, "被動語態", "FAKE_TIMEOUT").await;
+    let focus2 = app
+        .save_focus(&t, unit2, "被動語態", &[("Q1", "FAKE_TIMEOUT")])
+        .await;
     let (_, timeout) = app
         .post(
             "/api/core/assist",
@@ -728,7 +711,7 @@ async fn core_assist_levels_continued_and_failures() {
         let (app, t) = (&app, &t);
         async move {
             let unit = app.create_unit(t, name).await;
-            let focus = setup_focus(app, t, unit, "被動語態", marker).await;
+            let focus = app.save_focus(t, unit, "被動語態", &[("Q1", marker)]).await;
             let (s, r) = app
                 .post(
                     "/api/core/assist",
@@ -812,7 +795,7 @@ async fn lessons_versions_core_links_and_siop() {
         .collect();
     assert_eq!(fids.len(), 3);
     let other_unit = app.create_unit(&t, "Unit 6").await;
-    let foreign = setup_focus(&app, &t, other_unit, "X", "y").await;
+    let foreign = app.save_focus(&t, other_unit, "X", &[("Q1", "y")]).await;
 
     let (s, _) = app
         .post(
@@ -1251,7 +1234,7 @@ async fn ai_disabled_returns_disabled_status() {
 
     let t = app.teacher("T-K", "general").await;
     let unit = app.create_unit(&t, "Unit").await;
-    let focus = setup_focus(&app, &t, unit, "重點", "內容").await;
+    let focus = app.save_focus(&t, unit, "重點", &[("Q1", "內容")]).await;
     let (s, r) = app
         .post(
             "/api/core/assist",

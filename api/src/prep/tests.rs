@@ -1,8 +1,9 @@
 use super::*;
 use std::collections::BTreeMap;
 
-use serde_json::{json, Value};
+use serde_json::json;
 
+use crate::ai::schema::assert_capped;
 use crate::objectives::TeacherObjectives;
 use crate::worksheet::{Bloom, Output};
 
@@ -1113,29 +1114,8 @@ fn paragraphs_are_plain_and_capped_one_by_one() {
     assert_eq!(follow_ups, ["追問"]);
 }
 
-fn caps(v: &Value, path: &str, problems: &mut Vec<String>) {
-    match v.get("type").and_then(Value::as_str) {
-        Some("string") if v.get("enum").is_none() && v.get("maxLength").is_none() => {
-            problems.push(format!("{path}: string without maxLength"))
-        }
-        Some("array") if v.get("maxItems").is_none() => {
-            problems.push(format!("{path}: array without maxItems"))
-        }
-        _ => {}
-    }
-    if let Some(props) = v.get("properties").and_then(Value::as_object) {
-        for (k, p) in props {
-            caps(p, &format!("{path}.{k}"), problems);
-        }
-    }
-    if let Some(items) = v.get("items") {
-        caps(items, &format!("{path}[]"), problems);
-    }
-}
-
 #[test]
 fn every_string_and_array_has_a_cap() {
-    let mut problems = Vec::new();
     for (name, schema) in [
         ("activity", activity_schema(&["A-1".into()], &none())),
         ("activity_no_kb", activity_schema(&[], &none())),
@@ -1146,9 +1126,8 @@ fn every_string_and_array_has_a_cap() {
         ("selfcheck", selfcheck::schema(&selfcheck::judged_ids())),
         ("ask", ask_schema()),
     ] {
-        caps(&schema, name, &mut problems);
+        assert_capped(&schema, name);
     }
-    assert!(problems.is_empty(), "{problems:#?}");
 }
 
 #[test]

@@ -26,7 +26,7 @@ import { worksheetConfig } from "../components/worksheet/useWorksheet";
 import { EXEMPLAR_TEXT } from "../lib/create";
 import { prepConfig } from "../lib/prep";
 import { prepSession, prepTurn } from "../test/fixtures/prep";
-import { worksheetContent, worksheetState, wsSheet } from "../test/fixtures/worksheet";
+import { worksheetContent, worksheetState, wsSheet, templateSummary, umbrellaMaterial } from "../test/fixtures/worksheet";
 import {
   baseRoutes,
   cardOf,
@@ -40,6 +40,7 @@ import {
   templateCard,
   material,
 } from "../test/mockApi";
+import { communityPage } from "../test/fixtures/community";
 
 const SESSIONS = "/api/prep-sessions";
 const S7 = `${SESSIONS}/7`;
@@ -72,19 +73,8 @@ const detail = (m: Material): MaterialDetail => ({
 
 const library = (materials: Material[]): MaterialLibrary => ({ ...emptyLibrary(), materials });
 
-const template = (overrides: Partial<WsTemplateSummary> = {}): WsTemplateSummary => ({
-  scope: "personal",
-  category: "",
-  tags: [],
-  id: 9,
-  title: "L2 學習單版型",
-  status: "ready",
-  section_count: 3,
-  source_material: { id: 4, title: "L2 學習單" },
-  version_no: 1,
-  updated_at: "2026-11-14T08:00:00Z",
-  ...overrides,
-});
+const template = (overrides: Partial<WsTemplateSummary> = {}) =>
+  templateSummary({ id: 9, title: "L2 學習單版型", ...overrides });
 
 const created: PrepSession = prepSession([], {
   id: 7,
@@ -689,7 +679,7 @@ describe("照我的範本設計 on /start/mimic", () => {
     };
     const api = mockApi(
       routes({
-        "GET /api/community/saves": { items: [saved], total: 1, limit: 24, offset: 0, unavailable: 1 },
+        "GET /api/community/saves": { ...communityPage([saved]), unavailable: 1 },
         "POST /api/community/worksheets/31/template": converted,
       }),
     );
@@ -713,7 +703,7 @@ describe("照我的範本設計 on /start/mimic", () => {
     mockApi(
       routes({
         "GET /api/browse/templates": templateBrowse([]),
-        "GET /api/community/saves": { items: [], total: 0, limit: 24, offset: 0, unavailable: 0 },
+        "GET /api/community/saves": { ...communityPage([]), unavailable: 0 },
       }),
     );
     const user = userEvent.setup();
@@ -831,19 +821,11 @@ const session = (turn: PrepTurn) => prepSession([turn], {
 
 const worksheet = (): WorksheetState => worksheetState({
   id: 11,
-  title: "The Umbrella Stand",
-  filename: "The Umbrella Stand_學習單",
   generated: true,
   levels: ["standard"],
-  version_no: 1,
   created_at: "2026-11-16T08:00:00Z",
   updated_at: "2026-11-16T08:00:00Z",
-  material: {
-    title: "The Umbrella Stand",
-    paragraphs: [{ id: "p1", text: "Mrs. Lin put an umbrella stand outside her shop." }],
-    source: { kind: "library", lesson_id: null, material_version_no: null, note: "", material_id: 5 },
-  },
-  versions_count: 1,
+  material: umbrellaMaterial("The Umbrella Stand"),
   saved_at: "2026-11-16T08:00:00Z",
   content: worksheetContent([], { levels: ["standard"] }),
   prep_session_id: 7,

@@ -61,10 +61,9 @@ fn objective_ids(state: &Value) -> Vec<String> {
 async fn the_two_objectives_reach_the_worksheet_and_every_prompt() {
     let app = test_app!();
     let t = app.teacher("R-OBJ-1", "general").await;
-    let (s, session) = app
-        .post(
-            "/api/prep-sessions",
-            Some(&t),
+    let session = app
+        .create_prep_session(
+            &t,
             json!({
                 "kind": "comprehension", "request": "閱讀理解題", "material": material(""),
                 "options": {
@@ -74,7 +73,6 @@ async fn the_two_objectives_reach_the_worksheet_and_every_prompt() {
             }),
         )
         .await;
-    assert_eq!(s, StatusCode::CREATED, "{session}");
     assert_eq!(
         session["options"],
         json!({ "content_objective": CONTENT, "language_objective": LANGUAGE })
@@ -122,15 +120,12 @@ async fn the_two_objectives_reach_the_worksheet_and_every_prompt() {
     assert!(!user.contains("內容目標（教師寫的或採用的）"), "not twice");
 
     // An activity in the same session: prep_activity version 3 gets the combined line too.
-    let (s, _) = app
-        .post(
-            &format!("/api/prep-sessions/{id}/turns"),
-            Some(&t),
-            json!({ "kind": "activity", "request": "規劃教學活動" }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::ACCEPTED);
-    app.wait_session(&t, id).await;
+    app.add_turn(
+        &t,
+        id,
+        json!({ "kind": "activity", "request": "規劃教學活動" }),
+    )
+    .await;
     let activity = interactions(&app, "prep_activity").await;
     let snap = &activity[0].3;
     assert_eq!(snap["inputs"]["teacher_content_objective"], CONTENT);
@@ -159,17 +154,15 @@ async fn a_new_prompt_version_gets_the_two_fields_under_their_headings() {
     .execute(&app.db)
     .await
     .unwrap();
-    let (s, session) = app
-        .post(
-            "/api/prep-sessions",
-            Some(&t),
+    let session = app
+        .create_prep_session(
+            &t,
             json!({
                 "kind": "activity", "material": material(""),
                 "options": { "content_objective": CONTENT, "language_objective": LANGUAGE },
             }),
         )
         .await;
-    assert_eq!(s, StatusCode::CREATED, "{session}");
     app.wait_session(&t, session["id"].as_i64().unwrap()).await;
     let snap = &interactions(&app, "prep_activity").await[0].3;
     let user = snap["prompt"]["user"].as_str().unwrap();
@@ -218,14 +211,9 @@ async fn the_old_single_objective_is_read_as_the_content_objective() {
     let (_, latest) = app.get(&format!("/api/worksheets/{id}"), Some(&t)).await;
     let mut content = latest["content"].clone();
     content["objectives"] = json!([]);
-    let (s, v) = app
-        .put(
-            &format!("/api/worksheets/{id}"),
-            Some(&t),
-            json!({ "content": content }),
-        )
+    let v = app
+        .save_worksheet(&t, id, json!({ "content": content }))
         .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
     assert_eq!(v["settings"]["content_objective"], "學生能說出主旨");
     assert!(objective_ids(&v).is_empty());
     // The next generation adds it to the worksheet's objectives and to the prompts.
@@ -240,14 +228,9 @@ async fn the_old_single_objective_is_read_as_the_content_objective() {
     assert!(user.contains("O1（內容目標）：學生能說出主旨"), "{user}");
 
     // A session stored with `objective` is read the same way.
-    let (s, session) = app
-        .post(
-            "/api/prep-sessions",
-            Some(&t),
-            json!({ "kind": "chat", "request": "怎麼開場？" }),
-        )
+    let session = app
+        .create_prep_session(&t, json!({ "kind": "chat", "request": "怎麼開場？" }))
         .await;
-    assert_eq!(s, StatusCode::CREATED, "{session}");
     let sid = session["id"].as_i64().unwrap();
     sqlx::query(
         "UPDATE prep_sessions SET options = '{\"objective\": \"能說出主旨\"}' WHERE id = $1",
@@ -279,14 +262,9 @@ async fn changing_the_fields_changes_the_worksheets_objectives() {
     let mut settings = ws["settings"].clone();
     settings["content_objective"] = json!(format!("{CONTENT}\nI can retell the story."));
     settings["language_objective"] = json!(LANGUAGE);
-    let (s, v) = app
-        .put(
-            &format!("/api/worksheets/{id}"),
-            Some(&t),
-            json!({ "settings": settings }),
-        )
+    let v = app
+        .save_worksheet(&t, id, json!({ "settings": settings }))
         .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
     assert_eq!(
         objective_ids(&v),
         ["teacher-c1", "teacher-c2", "teacher-l1"]
@@ -303,14 +281,9 @@ async fn changing_the_fields_changes_the_worksheets_objectives() {
         .push(json!({ "id": "o-own", "type": "content", "text": "", "student_facing_en": "I can draw the stand.", "origin": "teacher" }));
     let mut settings = v["settings"].clone();
     settings["content_objective"] = Value::Null;
-    let (s, v) = app
-        .put(
-            &format!("/api/worksheets/{id}"),
-            Some(&t),
-            json!({ "settings": settings, "content": content }),
-        )
+    let v = app
+        .save_worksheet(&t, id, json!({ "settings": settings, "content": content }))
         .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
     assert_eq!(objective_ids(&v), ["o-own", "teacher-l1"]);
     // Too long is a 400 naming the field.
     let mut settings = v["settings"].clone();
@@ -453,15 +426,7 @@ async fn the_full_worksheet_checks_every_objective_and_moves_from_modelling_to_i
     assert!(words.contains(&"in your own words"), "{words:?}");
 
     // Regenerating the exit ticket keeps them, once.
-    let (s, _) = app
-        .post(
-            &format!("/api/worksheets/{id}/blocks/exit/regenerate"),
-            Some(&t),
-            json!({}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::ACCEPTED);
-    let again = app.wait_worksheet(&t, id).await;
+    let again = app.regenerate_block(&t, id, "exit").await;
     let warmup = again["content"]["blocks"]
         .as_array()
         .unwrap()
@@ -481,15 +446,7 @@ async fn the_full_worksheet_checks_every_objective_and_moves_from_modelling_to_i
 
     // Regenerating one activity block keeps its stage.
     let block_id = activities[2]["id"].as_str().unwrap().to_string();
-    let (s, _) = app
-        .post(
-            &format!("/api/worksheets/{id}/blocks/{block_id}/regenerate"),
-            Some(&t),
-            json!({}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::ACCEPTED);
-    let again = app.wait_worksheet(&t, id).await;
+    let again = app.regenerate_block(&t, id, &block_id).await;
     let block = again["content"]["blocks"]
         .as_array()
         .unwrap()
@@ -970,14 +927,7 @@ async fn drafting_needs_material_and_respects_ownership() {
         .await;
     assert_eq!(s, StatusCode::UNAUTHORIZED);
     // A library material with text.
-    let (s, m) = app
-        .post(
-            "/api/materials",
-            Some(&t),
-            json!({ "kind": "text", "title": "The Umbrella Stand", "source_note": "", "text": passage("") }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{m}");
+    let m = app.paste(&t, "The Umbrella Stand", &passage("")).await;
     let v = draft(
         &app,
         &t,

@@ -17,17 +17,16 @@ import {
   teacher,
   type MockCall,
 } from "../test/mockApi";
+import { myCard as emptyCard } from "../test/fixtures/community";
 
-const myCard = (overrides: Partial<MyCard> = {}): MyCard => ({
-  research_id: "T-2026-001",
-  public_name: "王老師",
-  card_key: "card-7",
-  avatar: { preset: "leaf" },
-  intro: "", show_intro: false, stage: "", show_stage: false, subject: "", show_subject: false, show_years: false,
-  years: null,
-  tags: [{ id: 101, label: "高二英文", on_card: false }, { id: 102, label: "閱讀", on_card: false }],
-  hidden: false, text_shown: true, ...overrides,
-});
+const myCard = (overrides: Partial<MyCard> = {}): MyCard =>
+  emptyCard({
+    public_name: "王老師",
+    card_key: "card-7",
+    avatar: { preset: "leaf" },
+    tags: [{ id: 101, label: "高二英文", on_card: false }, { id: 102, label: "閱讀", on_card: false }],
+    ...overrides,
+  });
 
 /** The server answers PUT my-card with the card as now stored, so echo the body back. */
 const echoCard = (call: MockCall) => {

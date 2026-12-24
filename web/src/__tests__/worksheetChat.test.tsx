@@ -4,11 +4,11 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it } from "vitest";
-import type { PrepSession, PrepSessionSummary, WorksheetSummary, WsAudience } from "../api/types";
+import type { PrepSession, PrepSessionSummary, WsAudience } from "../api/types";
 import { worksheetConfig } from "../components/worksheet/useWorksheet";
 import { DRAFT_CHECK_QUESTION, prepConfig } from "../lib/prep";
-import { prepSession, prepTurn } from "../test/fixtures/prep";
-import { versionedPrepSheet, versionedPrepWorksheet } from "../test/fixtures/worksheet";
+import { prepSession, prepTurn, prepSummary } from "../test/fixtures/prep";
+import { versionedPrepSheet, versionedPrepWorksheet, worksheetSummary } from "../test/fixtures/worksheet";
 import { baseRoutes, mockApi, renderApp, respond, signIn, type MockCall } from "../test/mockApi";
 
 const WS = "/api/worksheets/11";
@@ -133,36 +133,9 @@ describe("Opening an old worksheet URL", () => {
 });
 
 describe("我的備課", () => {
-  const summary = (overrides: Partial<PrepSessionSummary>): PrepSessionSummary => ({
-    id: 7,
-    title: "學習單一",
-    material: { id: 5, title: "The Umbrella Stand" },
-    topic: null,
-    class: null,
-    template: null,
-    turn_count: 0,
-    last_kind: null,
-    preview_worksheet: null,
-    preview_text: null,
-    source_worksheet_id: 11,
-    updated_at: "2026-11-15T09:00:00Z",
-    created_at: "2026-11-15T08:00:00Z",
-    kinds: overrides.last_kind ? [overrides.last_kind] : [],
-    ...overrides,
-  });
-  const sheet: WorksheetSummary = {
-    id: 11,
-    title: "學習單一",
-    filename: "x",
-    lesson: null,
-    class_id: null,
-    generated: true,
-    levels: ["standard"],
-    version_no: 3,
-    created_at: "2026-11-10T08:00:00Z",
-    updated_at: "2026-11-10T09:00:00Z",
-    prep_session_id: 7,
-  };
+  const summary = (overrides: Partial<PrepSessionSummary>) =>
+    prepSummary({ title: "學習單一", turn_count: 0, last_kind: null, source_worksheet_id: 11, ...overrides });
+  const sheet = worksheetSummary({ id: 11, title: "學習單一", version_no: 3, prep_session_id: 7 });
 
   it("labels draft review worksheets and their conversations in My Works", async () => {
     mockApi({

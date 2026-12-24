@@ -38,14 +38,7 @@ async fn generated(app: &common::TestApp, t: &str) -> (i64, Value) {
             "levels": levels, "origin": "teacher", "bloom": null, "hint": "",
         }));
     }
-    let (s, st) = app
-        .put(
-            &format!("/api/worksheets/{id}"),
-            Some(t),
-            json!({ "content": content, "base_version_no": st["version_no"] }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{st}");
+    let st = app.save_content(t, id, &content, &st["version_no"]).await;
     (id, st)
 }
 
@@ -153,14 +146,7 @@ async fn a_note_on_one_question_revises_only_that_question_and_waits_for_the_tea
             b["items"][0]["origin"] = json!("ai_edited");
         }
     }
-    let (s, st) = app
-        .put(
-            &format!("/api/worksheets/{id}"),
-            Some(&t),
-            json!({ "content": content, "base_version_no": st["version_no"] }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{st}");
+    let st = app.save_content(&t, id, &content, &st["version_no"]).await;
     let before = block_of(&st, &block_id).clone();
     let versions = st["versions_count"].as_i64().unwrap();
 
@@ -313,14 +299,7 @@ async fn a_note_on_one_question_revises_only_that_question_and_waits_for_the_tea
     assert_eq!(open, json!([]));
 
     // 復原上一版 brings the block back.
-    let (s, st) = app
-        .post(
-            &format!("/api/worksheets/{id}/blocks/{block_id}/undo"),
-            Some(&t),
-            json!({}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{st}");
+    let st = app.undo_block(&t, id, &block_id).await;
     assert_eq!(block_of(&st, &block_id).clone(), before);
 
     // Notes are never printed.
@@ -560,14 +539,7 @@ async fn a_block_changed_meanwhile_is_not_overwritten() {
             b["instructions"] = json!("Changed by hand.");
         }
     }
-    let (s, edited) = app
-        .put(
-            &format!("/api/worksheets/{id}"),
-            Some(&t),
-            json!({ "content": content, "base_version_no": st["version_no"] }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{edited}");
+    app.save_content(&t, id, &content, &st["version_no"]).await;
     let (s, v) = app
         .post(
             &format!("/api/worksheets/{id}/proposals/{}/accept", p["id"]),
@@ -621,14 +593,8 @@ async fn a_block_changed_meanwhile_is_not_overwritten() {
             b["title"] = json!("Another block, renamed");
         }
     }
-    let (s, _) = app
-        .put(
-            &format!("/api/worksheets/{id}"),
-            Some(&t),
-            json!({ "content": content, "base_version_no": latest["version_no"] }),
-        )
+    app.save_content(&t, id, &content, &latest["version_no"])
         .await;
-    assert_eq!(s, StatusCode::OK);
     let (s, d) = app
         .post(
             &format!("/api/worksheets/{id}/proposals/{}/accept", p["id"]),
@@ -684,37 +650,17 @@ async fn an_editor_saving_over_a_newer_version_gets_a_409() {
     );
 
     // Sending what is already there is no conflict; the current version saves as usual.
-    let (s, _) = app
-        .put(
-            &format!("/api/worksheets/{id}"),
-            Some(&t),
-            json!({ "content": accepted, "base_version_no": seen }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK);
+    app.save_content(&t, id, &accepted, &seen).await;
     let mut edit = accepted.clone();
     edit["show_objectives"] = json!(!edit["show_objectives"].as_bool().unwrap());
-    let (s, saved) = app
-        .put(
-            &format!("/api/worksheets/{id}"),
-            Some(&t),
-            json!({ "content": edit, "base_version_no": now["version_no"] }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{saved}");
+    let saved = app.save_content(&t, id, &edit, &now["version_no"]).await;
     assert_eq!(
         saved["version_no"].as_i64().unwrap(),
         now["version_no"].as_i64().unwrap() + 1
     );
     // Without base_version_no the last save wins, as before.
-    let (s, _) = app
-        .put(
-            &format!("/api/worksheets/{id}"),
-            Some(&t),
-            json!({ "content": stale }),
-        )
+    app.save_worksheet(&t, id, json!({ "content": stale }))
         .await;
-    assert_eq!(s, StatusCode::OK);
 }
 
 #[tokio::test]
@@ -1125,14 +1071,7 @@ async fn an_earlier_attempt_of_the_round_can_still_be_adopted() {
         json!([p1["id"], p2["id"], p3["id"]])
     );
     // Taking it back brings the original block, and the round is still closed.
-    let (s, st) = app
-        .post(
-            &format!("/api/worksheets/{id}/blocks/{block_id}/undo"),
-            Some(&t),
-            json!({}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{st}");
+    let st = app.undo_block(&t, id, block_id).await;
     assert_eq!(block_of(&st, block_id).clone(), block);
 }
 
@@ -1181,14 +1120,7 @@ async fn giving_up_ends_the_round_and_a_changed_block_refuses_an_earlier_attempt
             b["instructions"] = json!("Changed by hand.");
         }
     }
-    let (s, v) = app
-        .put(
-            &format!("/api/worksheets/{id}"),
-            Some(&t),
-            json!({ "content": content, "base_version_no": now["version_no"] }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
+    app.save_content(&t, id, &content, &now["version_no"]).await;
     let (s, v) = app
         .post(
             &format!("/api/worksheets/{id}/proposals/{}/accept", p3["id"]),
@@ -1235,14 +1167,7 @@ async fn with_extras(app: &common::TestApp, t: &str, id: i64, st: &Value) -> (St
             ]);
         }
     }
-    let (s, st) = app
-        .put(
-            &format!("/api/worksheets/{id}"),
-            Some(t),
-            json!({ "content": content, "base_version_no": st["version_no"] }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{st}");
+    let st = app.save_content(t, id, &content, &st["version_no"]).await;
     (block_id, st)
 }
 
@@ -1371,14 +1296,7 @@ async fn no_word_table_request_removes_the_table_and_it_can_be_undone() {
     );
 
     // 復原 brings the table back, and the history kept the block as it was.
-    let (s, st) = app
-        .post(
-            &format!("/api/worksheets/{id}/blocks/{block_id}/undo"),
-            Some(&t),
-            json!({}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{st}");
+    let st = app.undo_block(&t, id, &block_id).await;
     assert_eq!(block_of(&st, &block_id), before);
 }
 
@@ -1488,14 +1406,7 @@ async fn a_word_added_to_the_table_must_be_in_the_text() {
             b["vocabulary"] = json!([b["vocabulary"][1].clone()]);
         }
     }
-    let (s, st) = app
-        .put(
-            &format!("/api/worksheets/{id}"),
-            Some(&t),
-            json!({ "content": content, "base_version_no": st["version_no"] }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{st}");
+    let st = app.save_content(&t, id, &content, &st["version_no"]).await;
     let before = block_of(&st, &block_id);
 
     let p = revise(

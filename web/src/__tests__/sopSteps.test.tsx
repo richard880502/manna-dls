@@ -21,7 +21,8 @@ import type {
 } from "../api/types";
 import { emptyContent } from "../lib/sop";
 import { sopConfig } from "../components/sop/useSop";
-import { baseRoutes, lessonDetail, mockApi, renderApp, settleAutosave, signIn, type MockCall } from "../test/mockApi";
+import { baseRoutes, lessonDetail, mockApi, settleAutosave, signIn, type MockCall, openLesson as open } from "../test/mockApi";
+import { lessonSop, savedSop } from "../test/fixtures/lesson";
 
 const SOP = "/api/lessons/7/sop";
 const P1 = "Mrs. Lin put an umbrella stand outside her shop. A sign said, Take one if you need it.";
@@ -78,18 +79,16 @@ const settings = (patch: Partial<WorksheetSettings> = {}): WorksheetSettings => 
 });
 
 function sopState(content: SopContent = { ...emptyContent(), objectives }, jobs: Partial<SopState["jobs"]> = {}): SopState {
-  return {
-    lesson_id: 7,
+  return lessonSop({
     version_no: 1,
     versions_count: 1,
     saved_at: "2026-11-14T08:00:00Z",
     material,
     content,
-    today_objective: "",
     worksheet_settings: settings(),
     worksheet_suggested: settings(),
     jobs: { analysis: null, objectives: null, goals: null, tasks: null, warmup: null, exit_ticket: null, redo: [], ...jobs },
-  };
+  });
 }
 
 let nextId = 40;
@@ -116,11 +115,8 @@ function job<T>(kind: SopJobKind, output: T | null, extra: Partial<SopJob<T>> = 
   };
 }
 
-const savedSop = (call: MockCall) => ({
-  version_no: 2,
-  versions_count: 2,
-  saved_at: "2026-11-14T09:30:00Z",
-  content: (call.body as { content: SopContent }).content,
+const savedWithSettings = (call: MockCall) => ({
+  ...savedSop(call),
   worksheet_settings: settings(),
   worksheet_suggested: settings(),
 });
@@ -133,7 +129,7 @@ function routes(sop: SopState, extra: Record<string, unknown> = {}) {
     "GET /api/lessons/7/runs": [],
     "GET /api/worksheets": [],
     [`GET ${SOP}`]: sop,
-    [`PUT ${SOP}`]: savedSop,
+    [`PUT ${SOP}`]: savedWithSettings,
     "GET /api/materials/1/annotations": [],
     ...extra,
   };
@@ -142,12 +138,6 @@ function routes(sop: SopState, extra: Record<string, unknown> = {}) {
 const rail = () => within(screen.getByRole("navigation", { name: "備課步驟" }));
 const goToStep = (user: ReturnType<typeof userEvent.setup>, name: RegExp) => user.click(rail().getByRole("button", { name }));
 const lastSaved = (api: ReturnType<typeof mockApi>) => (api.lastBody("PUT", SOP) as { content: SopContent }).content;
-
-async function open() {
-  const rendered = renderApp("/lessons/7");
-  await screen.findByRole("heading", { name: "第 1 課：Not only… but also", level: 1 });
-  return rendered;
-}
 
 beforeEach(() => {
   sopConfig.pollMs = 20;

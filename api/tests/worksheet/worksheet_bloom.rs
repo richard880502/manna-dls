@@ -12,7 +12,6 @@ use axum::http::StatusCode;
 use serde_json::{json, Value};
 
 use common::db::{calls, fix_student_order};
-use common::fixtures::docx_xml;
 use common::fixtures::{passage, UMBRELLA_1 as P1, UMBRELLA_2 as P2, UMBRELLA_3 as P3};
 
 const TITLES: [&str; 6] = [
@@ -47,18 +46,6 @@ async fn made(app: &common::TestApp, t: &str, marker: &str, settings: Value, req
         }),
     )
     .await
-}
-
-/// The document text of a DOCX export.
-async fn docx(app: &common::TestApp, t: &str, id: i64, level: &str, audience: &str) -> String {
-    let r = app
-        .get_raw(
-            &format!("/api/worksheets/{id}/export?format=docx&level={level}&audience={audience}"),
-            t,
-        )
-        .await;
-    assert_eq!(r.status, StatusCode::OK);
-    docx_xml(r.body)
 }
 
 fn blocks(state: &Value) -> Vec<Value> {
@@ -244,32 +231,11 @@ async fn comprehension_end_to_end() {
         .as_str()
         .unwrap()
         .starts_with("Q: "));
-    let xml = docx(&app, &t, id, "standard", "teacher").await;
+    let xml = app.export_docx(&t, id, "standard", "teacher").await;
     assert!(xml.contains("〔Bloom：記憶 Remember〕") && xml.contains("〔Bloom：創造 Create〕"));
     assert!(xml.contains("Bloom：理解 2"));
-    let xml = docx(&app, &t, id, "standard", "student").await;
+    let xml = app.export_docx(&t, id, "standard", "student").await;
     assert!(!xml.contains("Bloom"));
-}
-
-/// The raw response of an export (for its file name).
-async fn export_raw(
-    app: &common::TestApp,
-    t: &str,
-    id: i64,
-    format: &str,
-    level: &str,
-    audience: &str,
-) -> common::RawResponse {
-    let r = app
-        .get_raw(
-            &format!(
-                "/api/worksheets/{id}/export?format={format}&level={level}&audience={audience}"
-            ),
-            t,
-        )
-        .await;
-    assert_eq!(r.status, StatusCode::OK);
-    r
 }
 
 /// The UTF-8 file name of a download.
@@ -396,13 +362,13 @@ async fn a_tiered_worksheet_is_a_general_version_and_then_the_other_two() {
     fix_student_order(&app, id).await;
     // Students see A／B／C, never a level's name: DOCX, PDF and file names.
     for (level, code) in [("basic", "A"), ("standard", "B"), ("advanced", "C")] {
-        let xml = docx(&app, &t, id, level, "student").await;
+        let xml = app.export_docx(&t, id, level, "student").await;
         assert!(xml.contains(&format!("Version {code}")), "{level}");
         for name in LEVEL_NAMES {
             assert!(!xml.contains(name), "{name} in the {level} student DOCX");
         }
         for format in ["docx", "pdf"] {
-            let r = export_raw(&app, &t, id, format, level, "student").await;
+            let r = app.export_worksheet(&t, id, format, level, "student").await;
             let name = file_name(&r);
             assert!(
                 name.contains(&format!("_{code}版_學生版.{format}")),
@@ -414,10 +380,12 @@ async fn a_tiered_worksheet_is_a_general_version_and_then_the_other_two() {
         }
     }
     // Teachers keep the level names, with the code their students see.
-    let xml = docx(&app, &t, id, "basic", "teacher").await;
+    let xml = app.export_docx(&t, id, "basic", "teacher").await;
     assert!(xml.contains("Basic version (students' sheet: Version A)"));
     assert!(xml.contains("三版的文章、學習目標和思考層次相同"));
-    let r = export_raw(&app, &t, id, "docx", "advanced", "teacher").await;
+    let r = app
+        .export_worksheet(&t, id, "docx", "advanced", "teacher")
+        .await;
     assert!(file_name(&r).ends_with("_進階版_教師參考版.docx"));
 }
 
@@ -448,14 +416,8 @@ async fn a_tiered_worksheet_made_before_the_redesign_still_opens_and_exports() {
               "items": [item("r1b3-i1", "create", json!(["advanced"]))] },
         ],
     });
-    let (s, v) = app
-        .put(
-            &format!("/api/worksheets/{id}"),
-            Some(&t),
-            json!({ "content": content }),
-        )
+    app.save_worksheet(&t, id, json!({ "content": content }))
         .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
     let (s, state) = app.get(&format!("/api/worksheets/{id}"), Some(&t)).await;
     assert_eq!(s, StatusCode::OK);
     assert_eq!(items(&blocks(&state)[0])[0]["tiers"], json!([]));
@@ -502,7 +464,7 @@ async fn a_tiered_worksheet_made_before_the_redesign_still_opens_and_exports() {
             }
         }
     }
-    let xml = docx(&app, &t, id, "basic", "student").await;
+    let xml = app.export_docx(&t, id, "basic", "student").await;
     assert!(xml.contains("Version A") && xml.contains("Hint: ") && !xml.contains("Basic"));
 }
 
@@ -680,14 +642,9 @@ async fn invalid_bloom_settings_and_templates_with_other_outputs_are_400s() {
     content["blocks"][0]["items"][0]["bloom"] = json!("understand");
     content["blocks"][0]["items"][1]["bloom"] = Value::Null;
     content["blocks"][0]["items"][1]["hint"] = json!("Start with: She put …");
-    let (s, v) = app
-        .put(
-            &format!("/api/worksheets/{id}"),
-            Some(&t),
-            json!({ "content": content }),
-        )
+    let v = app
+        .save_worksheet(&t, id, json!({ "content": content }))
         .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
     assert_eq!(v["content"]["blocks"][0]["items"][0]["bloom"], "understand");
     assert_eq!(v["content"]["blocks"][0]["items"][1]["bloom"], Value::Null);
     assert_eq!(
@@ -695,15 +652,15 @@ async fn invalid_bloom_settings_and_templates_with_other_outputs_are_400s() {
         "Start with: She put …"
     );
     // A partial PUT keeps the fields it does not name; null clears an optional one.
-    let (s, v) = app
-        .put(
-            &format!("/api/worksheets/{id}"),
-            Some(&t),
-            json!({ "settings": { "question_count": 6, "content_objective": "  Students compare the two views.  " },
+    let v = app
+        .save_worksheet(
+            &t,
+            id,
+            json!({ "settings": { "question_count": 6,
+                                  "content_objective": "  Students compare the two views.  " },
                     "request": "多一點選擇題" }),
         )
         .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
     assert_eq!(v["settings"]["output"], "comprehension");
     assert_eq!(v["settings"]["question_count"], 6);
     assert_eq!(
@@ -712,10 +669,10 @@ async fn invalid_bloom_settings_and_templates_with_other_outputs_are_400s() {
     );
     assert_eq!(v["settings"]["student_tasks"], json!(["理解內容"]));
     assert_eq!(v["request"], "多一點選擇題");
-    let (_, v) = app
-        .put(
-            &format!("/api/worksheets/{id}"),
-            Some(&t),
+    let v = app
+        .save_worksheet(
+            &t,
+            id,
             json!({ "settings": { "question_count": null }, "request": null }),
         )
         .await;
@@ -755,14 +712,13 @@ async fn invalid_bloom_settings_and_templates_with_other_outputs_are_400s() {
     assert_eq!(s, StatusCode::BAD_REQUEST, "{v}");
     assert_eq!(error_message(&v), "版型只適用於完整學習單。");
     // … unless the template is dropped in the same request.
-    let (s, v) = app
-        .put(
-            &format!("/api/worksheets/{with_template}"),
-            Some(&t),
+    let v = app
+        .save_worksheet(
+            &t,
+            with_template,
             json!({ "settings": { "output": "comprehension" }, "template_id": null }),
         )
         .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
     assert_eq!(v["template"], Value::Null);
     // Choosing a template for a comprehension worksheet is refused too.
     let (s, _) = app
@@ -785,15 +741,7 @@ async fn one_levels_block_is_regenerated_and_undone() {
     assert_eq!(target["bloom"], "analyze");
     let block_id = target["id"].as_str().unwrap().to_string();
 
-    let (s, v) = app
-        .post(
-            &format!("/api/worksheets/{id}/blocks/{block_id}/regenerate"),
-            Some(&t),
-            json!({}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    let after = app.wait_worksheet(&t, id).await;
+    let after = app.regenerate_block(&t, id, &block_id).await;
     let jobs = after["jobs"].as_array().unwrap();
     assert_eq!(
         jobs.iter()
@@ -833,14 +781,7 @@ async fn one_levels_block_is_regenerated_and_undone() {
         .await;
     assert_eq!(versions[0]["cause"], "regenerate");
 
-    let (s, undone) = app
-        .post(
-            &format!("/api/worksheets/{id}/blocks/{block_id}/undo"),
-            Some(&t),
-            json!({}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{undone}");
+    let undone = app.undo_block(&t, id, &block_id).await;
     assert_eq!(blocks(&undone)[3], target);
     assert_eq!(undone["content"]["blocks"], before["content"]["blocks"]);
 }
@@ -947,14 +888,8 @@ async fn explicit_counts_override_levels_and_total() {
     );
     assert_eq!(state["content"]["chosen"]["item_budget"], 5);
     // Clearing the counts goes back to bloom + question_count.
-    let (s, v) = app
-        .put(
-            &format!("/api/worksheets/{id}"),
-            Some(&t),
-            json!({ "settings": { "bloom_counts": null } }),
-        )
+    app.save_worksheet(&t, id, json!({ "settings": { "bloom_counts": null } }))
         .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
     let state = app.generate_and_wait(&t, id).await;
     let bs = blocks(&state);
     assert_eq!(bs.len(), 1);
@@ -1185,15 +1120,7 @@ async fn the_full_worksheet_still_works_and_labels_its_items() {
         .starts_with("Bloom："));
     // Regenerating an activity block of the full worksheet still runs tasks + scaffolds.
     let block_id = bs[1]["id"].as_str().unwrap().to_string();
-    let (s, _) = app
-        .post(
-            &format!("/api/worksheets/{id}/blocks/{block_id}/regenerate"),
-            Some(&t),
-            json!({}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::ACCEPTED);
-    let after = app.wait_worksheet(&t, id).await;
+    let after = app.regenerate_block(&t, id, &block_id).await;
     let steps: Vec<&str> = after["jobs"]
         .as_array()
         .unwrap()
@@ -1391,14 +1318,8 @@ async fn a_teacher_edit_clears_the_step_to_confirm() {
         .unwrap();
     let k = steps.iter().position(|step| step == BIRDS).unwrap();
     steps[k] = json!("Find two things people do with the umbrellas.");
-    let (status, v) = app
-        .put(
-            &format!("/api/worksheets/{id}"),
-            Some(&t),
-            json!({ "content": content, "base_version_no": state["version_no"] }),
-        )
+    app.save_content(&t, id, &content, &state["version_no"])
         .await;
-    assert_eq!(status, StatusCode::OK, "{v}");
     let (status, v) = app.get(&format!("/api/worksheets/{id}"), Some(&t)).await;
     assert_eq!(status, StatusCode::OK, "{v}");
     let scaffold = &v["content"]["blocks"][b]["scaffolds"][s];

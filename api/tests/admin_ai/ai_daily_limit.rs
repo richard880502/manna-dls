@@ -14,16 +14,9 @@ use common::{err_code, TestApp};
 /// A unit with one CoRe answer, and the `/api/core/assist` request for it (one model call each).
 async fn assist_for(app: &TestApp, token: &str) -> Value {
     let unit = app.create_unit(token, "Unit 1").await;
-    let (s, core) = app
-        .put(
-            &format!("/api/units/{unit}/core/draft"),
-            Some(token),
-            json!({ "focuses": [{ "position": 1, "big_idea": "倒裝句", "responses": {
-                "Q1": { "answer": "學生能用倒裝句", "status": "filled", "content_source": "self" } } }] }),
-        )
+    let focus = app
+        .save_focus(token, unit, "倒裝句", &[("Q1", "學生能用倒裝句")])
         .await;
-    assert_eq!(s, StatusCode::OK, "{core}");
-    let focus = core["focuses"][0]["id"].as_i64().unwrap();
     json!({ "unit_id": unit, "focus_id": focus, "question_id": "Q1", "level": 1 })
 }
 
@@ -203,14 +196,13 @@ async fn a_conversation_turn_over_the_limit_fails_and_says_why() {
     let pi = app.pi_token().await;
     let (teacher, teacher_id) = app.teacher_with_id("T-LIMIT-3", "general").await;
     let text = format!("{UMBRELLA_1}\n\n{UMBRELLA_3}\n\n{UMBRELLA_4}");
-    let (s, v) = app
-        .post(
-            "/api/prep-sessions",
-            Some(&teacher),
-            json!({ "kind": "worksheet", "material": { "title": "The Umbrella Stand", "text": text } }),
+    let v = app
+        .create_prep_session(
+            &teacher,
+            json!({ "kind": "worksheet",
+                    "material": { "title": "The Umbrella Stand", "text": text } }),
         )
         .await;
-    assert_eq!(s, StatusCode::CREATED, "{v}");
     let id = v["id"].as_i64().unwrap();
     let done = app.wait_session(&teacher, id).await;
     assert_eq!(done["turns"][0]["status"], "done", "{done}");
@@ -240,29 +232,25 @@ async fn a_conversation_turn_over_the_limit_fails_and_says_why() {
     assert!(used > 0);
     set_limit(&app, &pi, used).await;
 
-    let (s, v) = app
-        .post(
-            &format!("/api/prep-sessions/{id}/turns"),
-            Some(&teacher),
+    let done = app
+        .add_turn(
+            &teacher,
+            id,
             json!({ "kind": "chat", "request": "第 2 段在講什麼？ FAKE_CHAT_ASK" }),
         )
         .await;
-    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    let done = app.wait_session(&teacher, id).await;
     let turn = done["turns"].as_array().unwrap().last().unwrap().clone();
     assert_eq!(turn["status"], "failed", "{turn}");
     assert_eq!(turn["error"], MSG_DAILY_LIMIT);
     assert_eq!(held_back(&app, teacher_id).await, 1);
 
     // A new worksheet: like any failed model step, each step that writes with the model says why.
-    let (s, v) = app
-        .post(
-            "/api/prep-sessions",
-            Some(&teacher),
+    let v = app
+        .create_prep_session(
+            &teacher,
             json!({ "kind": "worksheet", "material": { "title": "Again", "text": text } }),
         )
         .await;
-    assert_eq!(s, StatusCode::CREATED, "{v}");
     let done = app.wait_session(&teacher, v["id"].as_i64().unwrap()).await;
     let steps = done["turns"][0]["progress"]["steps"]
         .as_array()

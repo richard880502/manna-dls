@@ -14,9 +14,9 @@ use common::db::count;
 use common::db::usage;
 use common::err_message;
 use common::fixtures::passage;
+use common::fixtures::upload;
 use common::fixtures::{last_turn as last, session_id as sid};
 use common::storage::TempDir;
-use common::Part;
 
 const BLOOMS: [&str; 6] = [
     "remember",
@@ -450,28 +450,15 @@ async fn materials_say_whether_they_look_like_a_worksheet() {
     assert_eq!(link["looks_like_worksheet"], false);
 
     // Upload: computed from the extracted text.
-    let upload = |name: &'static str, data: String| {
-        let app = &app;
-        let t = &t;
-        async move {
-            let (s, v) = app
-                .post_multipart(
-                    "/api/materials/upload",
-                    Some(t),
-                    &[Part::File("file", name, data.as_bytes())],
-                )
-                .await;
-            assert_eq!(s, StatusCode::OK, "{v}");
-            v
-        }
-    };
     let up_ws = upload(
+        &app,
+        &t,
         "exit-ticket.txt",
-        "Exit Ticket\n1. What is the main idea?\n2. Who helped her?\n3. Why did they laugh?\n4. What would you do?\n".to_string(),
+        "Exit Ticket\n1. What is the main idea?\n2. Who helped her?\n3. Why did they laugh?\n4. What would you do?\n".as_bytes(),
     )
     .await;
     assert_eq!(up_ws["looks_like_worksheet"], true);
-    let up_text = upload("reading.txt", passage("")).await;
+    let up_text = upload(&app, &t, "reading.txt", passage("").as_bytes()).await;
     assert_eq!(up_text["looks_like_worksheet"], false);
 
     // The list and the detail say it too.

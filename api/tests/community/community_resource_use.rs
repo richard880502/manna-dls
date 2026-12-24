@@ -4,13 +4,12 @@
 use crate::common;
 
 use std::future::Future;
-use std::time::Duration;
 
 use axum::http::StatusCode;
 use serde_json::{json, Value};
 
-use common::community::{generated_worksheet as worksheet, switch};
-use common::db::{count, usage};
+use common::community::{generated_worksheet as worksheet, share, switch};
+use common::db::{count, usage, wait_for_lock};
 use common::TestApp;
 
 const SECRET_TITLE: &str = "SECRET-RESOURCE-TITLE-OTTER";
@@ -379,26 +378,10 @@ where
         .await
         .unwrap();
     let commit = async {
-        let mut waited = false;
-        for _ in 0..250 {
-            let waiting: i64 = sqlx::query_scalar(
-                "SELECT COUNT(*) FROM pg_stat_activity
-                  WHERE datname = current_database() AND wait_event_type = 'Lock'",
-            )
-            .fetch_one(&app.db)
-            .await
-            .unwrap();
-            if waiting > 0 {
-                waited = true;
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
+        wait_for_lock(app, "%").await;
         tx.commit().await.unwrap();
-        waited
     };
-    let (result, waited) = tokio::join!(request, commit);
-    assert!(waited, "the request never waited for the withdrawal");
+    let (result, ()) = tokio::join!(request, commit);
     result
 }
 
@@ -430,14 +413,7 @@ async fn an_attached_resource_never_travels_with_the_worksheet() {
     let wall = resource(&app, &author, SECRET_TITLE, true).await;
     let (block, _) = first_block(&app, &me, ws).await;
     attach(&app, &me, ws, json!({"post_id": wall, "block_id": block})).await;
-    let (s, v) = app
-        .put(
-            &format!("/api/worksheets/{ws}/share"),
-            Some(&me),
-            json!({"shared": true, "name": "name", "allow_remix": true}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
+    share(&app, &me, ws, "name", true).await;
 
     // The share preview, the worksheet's own JSON, both sheets and every export carry none of it.
     let mut bodies = Vec::new();

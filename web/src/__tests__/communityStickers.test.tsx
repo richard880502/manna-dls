@@ -6,17 +6,14 @@ import { describe, expect, it } from "vitest";
 import type { CommunityCard, CommunityPreview } from "../api/types";
 import { wsSheet } from "../test/fixtures/worksheet";
 import { baseRoutes, mockApi, renderApp, signIn } from "../test/mockApi";
+import { communityPage as page, communityCard } from "../test/fixtures/community";
 
-const sheet = wsSheet("student", { title: "The Umbrella Stand", level: "standard", version_code: null, blocks: [] });
-const card = (overrides: Partial<CommunityCard> = {}): CommunityCard => ({
-  id: 11, title: "雨傘架的故事", owner_name: "一位老師", shared_at: "2026-11-20T08:00:00Z", saves: 2, remixes: 1,
-  stickers: 3, my_sticker: null, is_mine: false, saved: false, allow_remix: true, output: "worksheet",
-  levels: ["standard"], has_note: false, cover: sheet, ...overrides,
-});
+const sheet = wsSheet("student");
+const card = (overrides: Partial<CommunityCard> = {}): CommunityCard =>
+  communityCard({ owner_name: "一位老師", stickers: 3, my_sticker: null, cover: sheet, ...overrides });
 const preview = (c: CommunityCard): CommunityPreview => ({
   ...c, level: "standard", sheet, blocks: [], note: "", links: [], images: [], resources: [],
 });
-const page = <T,>(items: T[]) => ({ items, total: items.length, limit: 24, offset: 0 });
 const on = (c: CommunityCard, extra: Record<string, unknown> = {}) => ({
   ...baseRoutes({ community_enabled: true, community_resources_enabled: true }),
   "GET /api/community/worksheets": page([c]),

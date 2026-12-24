@@ -99,15 +99,7 @@ fn assert_hidden(part: &Value) {
 
 async fn regenerate(app: &TestApp, t: &str, id: i64, state: &Value, step: &str) -> Value {
     let block_id = block(state, step)["id"].as_str().unwrap();
-    let (s, v) = app
-        .post(
-            &format!("/api/worksheets/{id}/blocks/{block_id}/regenerate"),
-            Some(t),
-            json!({}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    app.wait_worksheet(t, id).await
+    app.regenerate_block(t, id, block_id).await
 }
 
 async fn calls(app: &TestApp, id: i64) -> i64 {
@@ -123,11 +115,9 @@ async fn calls(app: &TestApp, id: i64) -> i64 {
 async fn assert_exports(app: &TestApp, t: &str, id: i64) {
     for format in ["docx", "pdf"] {
         for audience in ["student", "teacher"] {
-            let path = format!(
-                "/api/worksheets/{id}/export?format={format}&level=standard&audience={audience}"
-            );
-            let r = app.get_raw(&path, t).await;
-            assert_eq!(r.status, StatusCode::OK, "{format} {audience}");
+            let r = app
+                .export_worksheet(t, id, format, "standard", audience)
+                .await;
             assert!(r.body.len() > 1000);
         }
     }
@@ -226,14 +216,9 @@ async fn the_students_find_the_rule_and_it_prints_last() {
     let blocks = content["blocks"].as_array_mut().unwrap();
     let rule = blocks.pop().unwrap();
     blocks.insert(0, rule);
-    let (s, saved) = app
-        .put(
-            &format!("/api/worksheets/{id}"),
-            Some(&t),
-            json!({ "content": content }),
-        )
+    let saved = app
+        .save_worksheet(&t, id, json!({ "content": content }))
         .await;
-    assert_eq!(s, StatusCode::OK, "{saved}");
     assert_eq!(steps(&saved)[0], "rule");
     let moved = app.sheet(&t, id, "standard", "student").await;
     assert_eq!(moved["blocks"], student["blocks"]);
@@ -321,16 +306,14 @@ async fn each_step_can_be_made_again_from_what_the_sheet_was_made_with() {
     let state = made(&app, &t, "discover", "").await;
     let id = state["id"].as_i64().unwrap();
     // New settings wait for a whole generation.
-    let (s, v) = app
-        .put(
-            &format!("/api/worksheets/{id}"),
-            Some(&t),
-            json!({ "settings": { "pattern": {
+    app.save_worksheet(
+        &t,
+        id,
+        json!({ "settings": { "pattern": {
                 "pattern": "too + adj. + to", "approach": "rule_first",
             } } }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
+    )
+    .await;
     let mut last = state.clone();
     let mut expected = 1;
     let first_contrast = "Today we only see picture 1.";
@@ -382,15 +365,7 @@ async fn a_differentiated_sheet_changes_only_the_practice_and_the_tasks() {
     let t = app.teacher("T-PAT-6", "general").await;
     let state = made(&app, &t, "discover", "").await;
     let id = state["id"].as_i64().unwrap();
-    let (s, v) = app
-        .post(
-            &format!("/api/worksheets/{id}/differentiate"),
-            Some(&t),
-            json!({}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    let next = app.wait_worksheet(&t, id).await;
+    let next = app.differentiate(&t, id).await;
     assert_eq!(
         next["content"]["levels"],
         json!(["basic", "standard", "advanced"])
@@ -555,15 +530,13 @@ async fn manna_may_not_tell_the_rule_when_changing_the_sheet() {
         let state = made(&app, &t, approach, "").await;
         let id = state["id"].as_i64().unwrap();
         let session = state["prep_session_id"].as_i64().unwrap();
-        let (s, v) = app
-            .post(
-                &format!("/api/prep-sessions/{session}/turns"),
-                Some(&t),
+        let done = app
+            .add_turn(
+                &t,
+                session,
                 json!({ "kind": "chat", "request": "第一題改一下 FAKE_CHAT_TELL" }),
             )
             .await;
-        assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-        let done = app.wait_session(&t, session).await;
         let turn = last_turn(&done);
         assert_eq!(turn["status"], "done", "{turn}");
         let (_, after) = app.get(&format!("/api/worksheets/{id}"), Some(&t)).await;

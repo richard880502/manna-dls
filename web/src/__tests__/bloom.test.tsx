@@ -41,7 +41,7 @@ import { prepConfig } from "../lib/prep";
 import { autosaveConfig } from "../lib/useAutosave";
 import { emptySettings } from "../lib/worksheet";
 import { prepSession, prepTurn } from "../test/fixtures/prep";
-import { worksheetContent, worksheetState, wsBlock, wsItem, wsSheet, wsJob } from "../test/fixtures/worksheet";
+import { worksheetContent, worksheetState, wsBlock, wsItem, wsSheet, wsJob, pastedUmbrella } from "../test/fixtures/worksheet";
 import { mockWorksheetApi as mockApi } from "../test/fixtures/prep";
 import { baseRoutes, renderApp, signIn, type MockCall } from "../test/mockApi";
 import { openBarPopover } from "../test/menus";
@@ -89,22 +89,10 @@ function bloomContent(): WorksheetContent {
 
 function wsState(overrides: Partial<WorksheetState> = {}): WorksheetState {
   return worksheetState({
-    id: 5,
-    title: "The Umbrella Stand",
-    filename: "The Umbrella Stand_學習單",
-    generated: false,
-    levels: [],
-    version_no: 1,
     created_at: "2026-11-16T08:00:00Z",
     updated_at: "2026-11-16T08:00:00Z",
-    material: {
-      title: "The Umbrella Stand",
-      paragraphs: [{ id: "p1", text: "Mrs. Lin put an umbrella stand outside her shop." }],
-      source: { kind: "pasted", lesson_id: null, material_version_no: null, note: "" },
-    },
-    versions_count: 1,
+    material: pastedUmbrella,
     saved_at: "2026-11-16T08:00:00Z",
-    request: "",
     ...overrides,
   });
 }

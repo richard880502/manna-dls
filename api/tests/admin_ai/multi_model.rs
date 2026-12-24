@@ -3,6 +3,7 @@
 //! cooling down, and the public config no longer tells teachers which model answers. No network.
 
 use crate::common;
+use common::ai::ai_settings;
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
@@ -83,12 +84,8 @@ fn nchc(url: &str) -> impl FnOnce(&mut Config) + '_ {
 
 fn settings(model: &str) -> AiSettings {
     AiSettings {
-        kind: AiProviderKind::OpenAiCompatible,
-        model: model.into(),
-        effort: "medium".into(),
         timeout_secs: 30,
-        thinking: false,
-        compared: false,
+        ..ai_settings(AiProviderKind::OpenAiCompatible, model)
     }
 }
 

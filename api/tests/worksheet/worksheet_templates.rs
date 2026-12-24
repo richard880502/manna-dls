@@ -1227,15 +1227,7 @@ async fn a_template_block_is_regenerated_on_its_own() {
     let (_, v) = put_content(&app, &t, id, edited).await;
     assert_eq!(v["version_no"], 3);
 
-    let (s, v) = app
-        .post(
-            &format!("/api/worksheets/{ws_id}/blocks/{block_id}/regenerate"),
-            Some(&t),
-            json!({}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    let after = app.wait_worksheet(&t, ws_id).await;
+    let after = app.regenerate_block(&t, ws_id, &block_id).await;
     let jobs = after["jobs"].as_array().unwrap();
     assert_eq!(jobs.len(), 1);
     assert_eq!(
@@ -1279,14 +1271,7 @@ async fn a_template_block_is_regenerated_on_its_own() {
         .any(|b| b == &json!(block_id)));
 
     // Undo brings the previous block back.
-    let (s, v) = app
-        .post(
-            &format!("/api/worksheets/{ws_id}/blocks/{block_id}/undo"),
-            Some(&t),
-            json!({}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
+    let v = app.undo_block(&t, ws_id, &block_id).await;
     assert_eq!(blocks(&v)[3], old);
 
     // A new generation uses the template's latest version.
@@ -1470,15 +1455,7 @@ Visitors may take photographs in the first room only.";
     }
 
     // A plain 「重新產生」 keeps the block written from the material.
-    let (s, v) = app
-        .post(
-            &format!("/api/worksheets/{ws_id}/blocks/{block_id}/regenerate"),
-            Some(&t),
-            json!({}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    let again = app.wait_worksheet(&t, ws_id).await;
+    let again = app.regenerate_block(&t, ws_id, &block_id).await;
     let kept_blocks = blocks(&again);
     let kept = &kept_blocks[5];
     assert_eq!(kept["message"], Value::Null);

@@ -275,23 +275,16 @@ async fn the_words_become_a_worksheet_with_fixed_steps() {
     assert_eq!(modules, ["vocab_sheet_words", "vocab_sheet_words"]);
 
     // The editor's save keeps what says which step a block is.
-    let (s, saved) = app
-        .put(
-            &format!("/api/worksheets/{id}"),
-            Some(&t),
-            json!({ "content": state["content"] }),
-        )
+    let saved = app
+        .save_worksheet(&t, id, json!({ "content": state["content"] }))
         .await;
-    assert_eq!(s, StatusCode::OK, "{saved}");
     assert_eq!(steps(&saved), steps(&state));
 
     for format in ["docx", "pdf"] {
         for audience in ["student", "teacher"] {
-            let path = format!(
-                "/api/worksheets/{id}/export?format={format}&level=standard&audience={audience}"
-            );
-            let r = app.get_raw(&path, &t).await;
-            assert_eq!(r.status, StatusCode::OK, "{format} {audience}");
+            let r = app
+                .export_worksheet(&t, id, format, "standard", audience)
+                .await;
             assert!(r.body.len() > 1000);
         }
     }
@@ -378,26 +371,14 @@ async fn the_extras_are_added_in_order_and_a_block_can_be_made_again() {
     );
     assert_student_sheet(&app.sheet(&t, id, "standard", "student").await);
 
-    let again = |block_id: String| {
-        let (app, t) = (&app, t.as_str());
-        async move {
-            let (s, v) = app
-                .post(
-                    &format!("/api/worksheets/{id}/blocks/{block_id}/regenerate"),
-                    Some(t),
-                    json!({}),
-                )
-                .await;
-            assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-            app.wait_worksheet(t, id).await
-        }
-    };
     let mut last = state.clone();
     for step in [
         "rate", "guess", "family", "chunks", "sorting", "write", "share",
     ] {
         let old = block(&last, step).unwrap().clone();
-        let next = again(old["id"].as_str().unwrap().to_string()).await;
+        let next = app
+            .regenerate_block(&t, id, old["id"].as_str().unwrap())
+            .await;
         assert_eq!(
             next["version_no"],
             last["version_no"].as_i64().unwrap() + 1,
@@ -422,17 +403,11 @@ async fn the_extras_are_added_in_order_and_a_block_can_be_made_again() {
 
     // New words in the settings wait for a whole generation: a block made again keeps to the
     // sheet's own, so its lists agree.
-    let (s, v) = app
-        .put(
-            &format!("/api/worksheets/{id}"),
-            Some(&t),
-            json!({ "settings": { "words": ["shop", "rain"] } }),
-        )
+    app.save_worksheet(&t, id, json!({ "settings": { "words": ["shop", "rain"] } }))
         .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
     for step in ["guess", "rate", "write"] {
         let old = block(&last, step).unwrap()["id"].as_str().unwrap();
-        last = again(old.to_string()).await;
+        last = app.regenerate_block(&t, id, old).await;
         assert_same_words(&last, &WORDS);
     }
     assert_eq!(last["settings"]["words"], json!(["shop", "rain"]));
@@ -444,15 +419,7 @@ async fn a_differentiated_vocabulary_sheet_keeps_the_rating_and_sharing() {
     let t = app.teacher("T-VOC-4", "general").await;
     let state = made(&app, &t, json!({ "words": WORDS }), "").await;
     let id = state["id"].as_i64().unwrap();
-    let (s, v) = app
-        .post(
-            &format!("/api/worksheets/{id}/differentiate"),
-            Some(&t),
-            json!({}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    let next = app.wait_worksheet(&t, id).await;
+    let next = app.differentiate(&t, id).await;
     assert_eq!(
         next["content"]["levels"],
         json!(["basic", "standard", "advanced"])
@@ -481,15 +448,7 @@ async fn a_differentiated_vocabulary_sheet_keeps_the_rating_and_sharing() {
 
     // A block made again is in every version.
     let old = block(&next, "write").unwrap()["id"].as_str().unwrap();
-    let (s, v) = app
-        .post(
-            &format!("/api/worksheets/{id}/blocks/{old}/regenerate"),
-            Some(&t),
-            json!({}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    app.wait_worksheet(&t, id).await;
+    app.regenerate_block(&t, id, old).await;
     for level in ["basic", "standard", "advanced"] {
         let student = app.sheet(&t, id, level, "student").await;
         assert_eq!(

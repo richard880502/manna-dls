@@ -5,7 +5,7 @@ use crate::common;
 use axum::http::StatusCode;
 use serde_json::{json, Value};
 
-use common::community::{generated_worksheet, switch};
+use common::community::{generated_worksheet, switch, unshare};
 use common::db::{count, teacher_id, usage};
 use common::TestApp;
 
@@ -159,12 +159,7 @@ async fn rules_own_work_unshared_hidden_unknown_and_switch() {
     .await;
 
     // Withdrawn.
-    app.put(
-        &format!("/api/worksheets/{ws}/share"),
-        Some(&owner),
-        json!({"shared": false}),
-    )
-    .await;
+    unshare(&app, &owner, ws).await;
     assert_eq!(
         give(&app, &a, ws, "thank_you").await.0,
         StatusCode::NOT_FOUND
@@ -266,12 +261,7 @@ async fn the_author_sees_which_stickers_her_worksheet_has() {
     assert_eq!(mine["items"][0]["sticker_kinds"], kinds);
     assert_eq!(mine["items"][0]["stickers"], 3);
     // Withdrawn: the kinds still add up to the number beside them.
-    app.put(
-        &format!("/api/worksheets/{ws}/share"),
-        Some(&owner),
-        json!({"shared": false}),
-    )
-    .await;
+    unshare(&app, &owner, ws).await;
     let (_, mine) = app.get("/api/community/mine", Some(&owner)).await;
     let item = &mine["items"][0];
     let sum: i64 = item["sticker_kinds"]
@@ -302,12 +292,7 @@ async fn the_total_received_counts_every_post_of_the_author() {
     // The summary behind 我的分享 carries it, and it follows the wall: withdrawn, not counted.
     let (_, sum) = app.get("/api/community/mine/summary", Some(&owner)).await;
     assert_eq!(sum["stickers"], 3);
-    app.put(
-        &format!("/api/worksheets/{w2}/share"),
-        Some(&owner),
-        json!({"shared": false}),
-    )
-    .await;
+    unshare(&app, &owner, w2).await;
     let (_, sum) = app.get("/api/community/mine/summary", Some(&owner)).await;
     assert_eq!(sum["stickers"], 2);
     let (_, none) = app.get("/api/community/mine/summary", Some(&a)).await;
@@ -323,12 +308,7 @@ async fn taking_a_sticker_back_after_the_post_left_the_wall_counts_zero() {
     assert_eq!(give(&app, &a, ws, "thank_you").await.0, StatusCode::OK);
 
     // The author withdrew the worksheet: the sticker stays in the table, the wall shows none.
-    app.put(
-        &format!("/api/worksheets/{ws}/share"),
-        Some(&owner),
-        json!({"shared": false}),
-    )
-    .await;
+    unshare(&app, &owner, ws).await;
     let (s, v) = app.delete(&path(ws), Some(&a)).await;
     assert_eq!(s, StatusCode::OK, "{v}");
     assert_eq!(v, json!({"id": ws, "my_sticker": null, "stickers": 0}));

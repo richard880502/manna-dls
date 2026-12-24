@@ -8,42 +8,17 @@ import { describe, expect, it, vi } from "vitest";
 import type { PrepSessionSummary, WorksheetSummary } from "../api/types";
 import { baseRoutes, mockApi, renderApp, respond, signIn } from "../test/mockApi";
 import { metaItems } from "../test/metaList";
+import { prepSummary } from "../test/fixtures/prep";
+import { worksheetSummary } from "../test/fixtures/worksheet";
 
 const SESSIONS = "GET /api/prep-sessions";
 const WORKSHEETS = "GET /api/worksheets";
 
-const session = (overrides: Partial<PrepSessionSummary> = {}): PrepSessionSummary => ({
-  id: 7,
-  title: "The Umbrella Stand",
-  material: { id: 5, title: "The Umbrella Stand" },
-  topic: null,
-  class: null,
-  template: null,
-  turn_count: 1,
-  last_kind: "worksheet",
-  preview_worksheet: null,
-  preview_text: null,
-  source_worksheet_id: null,
-  updated_at: "2026-11-15T09:00:00Z",
-  created_at: "2026-11-15T08:00:00Z",
-  kinds: [overrides.last_kind ?? "worksheet"],
-  ...overrides,
-});
+const session = (overrides: Partial<PrepSessionSummary> = {}) =>
+  prepSummary({ id: 7, title: "The Umbrella Stand", ...overrides });
 
-const sheet = (overrides: Partial<WorksheetSummary> = {}): WorksheetSummary => ({
-  id: 21,
-  title: "獨立的學習單",
-  filename: "x",
-  lesson: null,
-  class_id: null,
-  generated: true,
-  levels: ["standard"],
-  version_no: 1,
-  created_at: "2026-11-10T08:00:00Z",
-  updated_at: "2026-11-10T09:00:00Z",
-  prep_session_id: null,
-  ...overrides,
-});
+const sheet = (overrides: Partial<WorksheetSummary> = {}) =>
+  worksheetSummary({ id: 21, title: "獨立的學習單", updated_at: "2026-11-10T09:00:00Z", ...overrides });
 
 const sessions = [
   session({

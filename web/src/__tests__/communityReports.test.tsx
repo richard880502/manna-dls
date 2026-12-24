@@ -6,20 +6,16 @@ import { describe, expect, it } from "vitest";
 import type { AdminCommunityPost, CommunityCard, CommunityPreview, ResourceCard, ResourceDetail } from "../api/types";
 import { wsSheet } from "../test/fixtures/worksheet";
 import { baseRoutes, mockApi, piTeacher, renderApp, signIn } from "../test/mockApi";
+import { communityPage as page, communityCard, communityResource } from "../test/fixtures/community";
+import { aiModelSettings } from "../test/fixtures/admin";
 
-const sheet = wsSheet("student", { title: "The Umbrella Stand", level: "standard", version_code: null, blocks: [] });
+const sheet = wsSheet("student");
 const NOTE = "點開是別的網站";
 
-const card = (overrides: Partial<CommunityCard> = {}): CommunityCard => ({
-  id: 11, title: "雨傘架的故事", owner_name: "一位老師", shared_at: "2026-11-20T08:00:00Z", saves: 2, remixes: 1,
-  is_mine: false, saved: false, allow_remix: true, output: "worksheet", levels: ["standard"], has_note: false,
-  cover: sheet, ...overrides,
-});
-const resource = (overrides: Partial<ResourceCard> = {}): ResourceCard => ({
-  id: 51, title: "光合作用影片", owner_name: "一位老師", shared_at: "2026-12-01T08:00:00Z", saves: 4,
-  is_mine: false, saved: false, excerpt: "上課前放三分鐘。", links: [], images: [], ...overrides,
-});
-const page = <T,>(items: T[]) => ({ items, total: items.length, limit: 24, offset: 0 });
+const card = (overrides: Partial<CommunityCard> = {}): CommunityCard =>
+  communityCard({ owner_name: "一位老師", cover: sheet, ...overrides });
+const resource = (overrides: Partial<ResourceCard> = {}): ResourceCard =>
+  communityResource({ id: 51, title: "光合作用影片", ...overrides });
 const on = (extra: Record<string, unknown> = {}) => ({
   ...baseRoutes({ community_enabled: true, community_resources_enabled: true }),
   "GET /api/community/worksheets": page([card()]),
@@ -101,12 +97,7 @@ describe("回報: the PI", () => {
     ...baseRoutes({ community_enabled: true, community_resources_enabled: true }),
     "GET /api/me": piTeacher,
     "GET /api/admin/community-settings": { enabled: true, resources_enabled: true },
-    "GET /api/admin/ai-model": {
-      active: { provider: "fake", model: "fake", effort: "low", timeout_secs: 60 },
-      source: "env", changed_by: null, changed_at: null,
-      env_default: { provider: "fake", model: "fake", effort: "low", timeout_secs: 60 },
-      providers: [], efforts: ["low"], timeout_range: { min: 30, max: 900 },
-    },
+    "GET /api/admin/ai-model": aiModelSettings(),
     "GET /api/admin/settings": { route_choice_enabled: true },
     "GET /api/admin/memory-settings": { enabled: false, graph_enabled: false },
     "GET /api/admin/memory-index": { pending: 0, failed: 0 },

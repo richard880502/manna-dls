@@ -114,12 +114,6 @@ function generatedContent(): WorksheetContent {
 
 function wsState(overrides: Partial<WorksheetState> = {}): WorksheetState {
   return worksheetState({
-    id: 5,
-    title: "The Umbrella Stand",
-    filename: "The Umbrella Stand_學習單",
-    generated: false,
-    levels: [],
-    version_no: 1,
     material: {
       title: "The Umbrella Stand",
       paragraphs: [
@@ -128,7 +122,6 @@ function wsState(overrides: Partial<WorksheetState> = {}): WorksheetState {
       ],
       source: { kind: "pasted", lesson_id: null, material_version_no: null, note: "" },
     },
-    versions_count: 1,
     ...overrides,
   });
 }

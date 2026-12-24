@@ -160,15 +160,11 @@ async fn extractions(app: &common::TestApp) -> i64 {
 
 /// A conversation started from the home page's box with typed words only (a chat turn).
 async fn start_chat(app: &common::TestApp, t: &str, request: &str) -> Value {
-    let (s, v) = app
-        .post(
-            "/api/prep-sessions",
-            Some(t),
-            json!({"kind": "chat", "request": request, "entry": "home"}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::CREATED, "{v}");
-    v
+    app.create_prep_session(
+        t,
+        json!({"kind": "chat", "request": request, "entry": "home"}),
+    )
+    .await
 }
 
 // ------------------------------------------------------------------ free-form habits

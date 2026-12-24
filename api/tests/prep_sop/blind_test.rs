@@ -243,10 +243,7 @@ async fn weights_are_respected_per_teacher() {
     let t = app.teacher("T-BT-4", "general").await;
     let (round_id, model_ids) = round(&app, &[("fake-a", 2), ("fake-b", 1)]).await;
     for _ in 0..3 {
-        let (s, v) = app
-            .post("/api/prep-sessions", Some(t.as_str()), session_body())
-            .await;
-        assert_eq!(s, StatusCode::CREATED, "{v}");
+        app.create_prep_session(&t, session_body()).await;
     }
     let counts: Vec<(i64, i64)> = sqlx::query_as(
         "SELECT model_id, count(*) FROM prep_session_models
@@ -371,15 +368,13 @@ async fn a_queued_run_keeps_its_model_and_its_judges_keep_the_platforms() {
     let t = app.teacher("T-BT-8", "general").await;
     round(&app, &[("fake-a", 1)]).await;
     let worker = tokio::spawn(manna_api::queue::dispatcher::run(app.state.clone()));
-    let (s, v) = app
-        .post(
-            "/api/prep-sessions",
-            Some(t.as_str()),
+    let v = app
+        .create_prep_session(
+            &t,
             json!({ "kind": "comprehension",
                     "material": {"title": "The Umbrella Stand", "text": P.join("\n\n")} }),
         )
         .await;
-    assert_eq!(s, StatusCode::CREATED, "{v}");
     let id = v["id"].as_i64().unwrap();
     let session = settled(&app, &t, id).await;
     let turn = last_turn(&session);

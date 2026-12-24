@@ -41,24 +41,7 @@ async fn list(app: &common::TestApp, t: &str) -> Value {
 /// An ended run (optionally 課後補寫), backdated so that it ended `days` ago.
 async fn ended_run(app: &common::TestApp, t: &str, days: i32, reviewed: bool) -> i64 {
     let unit = app.create_unit(t, "單元甲").await;
-    let lesson = app.create_lesson(t, unit, "第一課").await;
-    let (s, v) = app
-        .post(&format!("/api/lessons/{lesson}/runs"), Some(t), json!({}))
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
-    let run = v["id"].as_i64().unwrap();
-    let (s, v) = app
-        .post(&format!("/api/runs/{run}/end"), Some(t), json!({}))
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
-    sqlx::query(
-        "UPDATE lesson_runs SET ended_at = now() - make_interval(days => $2) WHERE id = $1",
-    )
-    .bind(run)
-    .bind(days)
-    .execute(&app.db)
-    .await
-    .unwrap();
+    let run = ended_run_in(app, t, unit, days).await;
     if reviewed {
         let (s, v) = app
             .post(
@@ -266,21 +249,7 @@ async fn a_deleted_unit_hides_its_reminder() {
     let app = test_app!();
     let t = app.teacher("T-NOTE-DELETED", "general").await;
     let unit = app.create_unit(&t, "單元甲").await;
-    let lesson = app.create_lesson(&t, unit, "第一課").await;
-    let (s, v) = app
-        .post(&format!("/api/lessons/{lesson}/runs"), Some(&t), json!({}))
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
-    let run = v["id"].as_i64().unwrap();
-    let (s, v) = app
-        .post(&format!("/api/runs/{run}/end"), Some(&t), json!({}))
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
-    sqlx::query("UPDATE lesson_runs SET ended_at = now() - make_interval(days => 2) WHERE id = $1")
-        .bind(run)
-        .execute(&app.db)
-        .await
-        .unwrap();
+    ended_run_in(&app, &t, unit, 2).await;
 
     let first = list(&app, &t).await;
     assert_eq!(first["unread"], 1);
@@ -309,26 +278,8 @@ fn of_kind<'a>(list: &'a Value, kind: &str) -> Vec<&'a Value> {
 
 /// A unit whose pre-unit CoRe is written and completed (docs/API.md「單元想法」).
 async fn pre_unit(app: &common::TestApp, t: &str, title: &str) -> i64 {
-    let unit = app.create_unit(t, title).await;
-    let (s, v) = app
-        .put(
-            &format!("/api/units/{unit}/core/draft"),
-            Some(t),
-            json!({"focuses": [{"position": 1, "big_idea": "因果句",
-                "responses": {"Q1": {"answer": "舊", "status": "filled",
-                                     "content_source": "self"}}}]}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
-    let (s, v) = app
-        .post(
-            &format!("/api/units/{unit}/core/complete"),
-            Some(t),
-            json!({}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
-    unit
+    app.completed_core_unit(t, title, "因果句", &[("Q1", "舊")])
+        .await
 }
 
 /// A finished run of a lesson of `unit`, backdated so that it ended `days` ago.

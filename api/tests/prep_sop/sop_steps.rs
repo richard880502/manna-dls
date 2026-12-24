@@ -4,12 +4,11 @@
 
 use crate::common;
 
-use std::time::Duration;
-
 use axum::http::StatusCode;
 use serde_json::{json, Value};
 
 use super::sop::{get_sop, put_material};
+use common::db::{lesson_interactions, wait_for_lock, Interaction};
 use common::fixtures::lesson;
 use common::fixtures::{
     passage, UMBRELLA_1 as P1, UMBRELLA_2 as P2, UMBRELLA_3 as P3, UMBRELLA_4 as P4,
@@ -24,23 +23,12 @@ fn objectives() -> Value {
     ])
 }
 
-async fn put_sop(app: &common::TestApp, t: &str, lesson: i64, content: Value) -> Value {
-    let (s, v) = app
-        .put(
-            &format!("/api/lessons/{lesson}/sop"),
-            Some(t),
-            json!({ "content": content }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
-    v
-}
-
 /// A lesson with a four-paragraph material and the two objectives saved.
 async fn ready(app: &common::TestApp, t: &str, marker: &str) -> i64 {
     let id = lesson(app, t).await;
     put_material(app, t, id, &passage(marker)).await;
-    put_sop(app, t, id, json!({ "objectives": objectives() })).await;
+    app.save_sop(t, id, json!({ "objectives": objectives() }))
+        .await;
     id
 }
 
@@ -61,34 +49,10 @@ async fn run_job(app: &common::TestApp, t: &str, lesson: i64, path: &str, body: 
     app.wait_sop_job(t, job["id"].as_i64().unwrap()).await
 }
 
-#[derive(sqlx::FromRow, Debug)]
-#[allow(dead_code)]
-struct Row {
-    id: i64,
-    module: String,
-    attempt: i32,
-    retry_of: Option<i64>,
-    status: String,
-    input_snapshot: Value,
-    check_results: Option<Value>,
-    prompt_key: Option<String>,
-    scaffold_code: Option<String>,
-}
-
-async fn rows(app: &common::TestApp, lesson: i64, module: &str) -> Vec<Row> {
-    sqlx::query_as(
-        "SELECT i.id, i.module, i.attempt, i.retry_of, i.status, i.input_snapshot,
-                i.check_results, p.prompt_key, s.scaffold_code
-           FROM ai_interactions i
-           LEFT JOIN prompt_versions p ON p.id = i.prompt_version_id
-           LEFT JOIN scaffolds s ON s.id = i.scaffold_id
-          WHERE i.lesson_id = $1 AND i.module = $2 ORDER BY i.id",
-    )
-    .bind(lesson)
-    .bind(module)
-    .fetch_all(&app.db)
-    .await
-    .unwrap()
+async fn rows(app: &common::TestApp, lesson: i64, module: &str) -> Vec<Interaction> {
+    let mut rows = lesson_interactions(app, lesson).await;
+    rows.retain(|r| r.module == module);
+    rows
 }
 
 fn ids_of(v: &Value) -> Vec<String> {
@@ -554,8 +518,7 @@ async fn tasks_cover_every_paragraph_in_order_with_labels_scaffolds_and_procedur
     let t = app.teacher("T-STEP-09", "general").await;
     let id = ready(&app, &t, "").await;
     // What the teacher wrote stays and is shown to the model so that it is not repeated.
-    put_sop(
-        &app,
+    app.save_sop(
         &t,
         id,
         json!({
@@ -832,8 +795,7 @@ async fn adopted_items_keep_their_origin_and_older_documents_still_read() {
     let app = test_app!();
     let t = app.teacher("T-STEP-14", "general").await;
     let id = ready(&app, &t, "").await;
-    let saved = put_sop(
-        &app,
+    let saved = app.save_sop(
         &t,
         id,
         json!({
@@ -895,8 +857,7 @@ async fn adopted_items_keep_their_origin_and_older_documents_still_read() {
     assert_eq!(s, StatusCode::BAD_REQUEST);
 
     // A document saved before these fields existed reads with the defaults.
-    let old = put_sop(
-        &app,
+    let old = app.save_sop(
         &t,
         id,
         json!({ "paragraph_goals": [{ "paragraph_id": "p1", "objective_ids": [], "note": "舊的" }],
@@ -923,8 +884,7 @@ async fn a_worksheet_from_the_sop_uses_the_choices_made_in_the_steps_and_asks_no
     let app = test_app!();
     let t = app.teacher("T-STEP-15", "general").await;
     let id = ready(&app, &t, "").await;
-    put_sop(
-        &app,
+    app.save_sop(
         &t,
         id,
         json!({
@@ -1055,8 +1015,7 @@ async fn a_run_without_an_exit_ticket_is_running_until_its_worksheet_is_saved() 
     let app = test_app!();
     let t = app.teacher("T-STEP-16", "general").await;
     let id = ready(&app, &t, "").await;
-    put_sop(
-        &app,
+    app.save_sop(
         &t,
         id,
         json!({ "objectives": objectives(), "options": { "exit_ticket": false } }),
@@ -1076,22 +1035,8 @@ async fn a_run_without_an_exit_ticket_is_running_until_its_worksheet_is_saved() 
         .await
         .unwrap();
     app.start_generate(&t, ws_id).await;
-    let mut waiting = false;
-    for _ in 0..1000 {
-        waiting = sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM pg_stat_activity
-                     WHERE datname = current_database() AND wait_event_type = 'Lock'
-                       AND query LIKE '%INSERT INTO worksheet_versions%')",
-        )
-        .fetch_one(&app.db)
-        .await
-        .unwrap();
-        if waiting {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    assert!(waiting, "the run never reached the save of its worksheet");
+    // The run has reached the save of its worksheet.
+    wait_for_lock(&app, "%INSERT INTO worksheet_versions%").await;
 
     // Every step has its outcome; the worksheet is not saved yet, so the run is still going.
     let (s, polled) = app

@@ -1,12 +1,10 @@
 //! A synchronous generation keeps its model through a repair, even during an admin switch.
 
 use crate::common;
+use common::ai::ai_settings;
 
 use axum::{extract::State, http::StatusCode, routing::post, Json, Router};
-use manna_api::{
-    ai::{AiSettings, AiSource},
-    config::AiProviderKind,
-};
+use manna_api::config::AiProviderKind;
 use serde_json::{json, Value};
 use std::sync::{Arc, Mutex};
 use tokio::sync::Notify;
@@ -59,17 +57,10 @@ async fn repair_and_original_use_same_model_after_switch() {
         tokio::time::timeout(std::time::Duration::from_secs(10), stub.arrived.notified())
             .await
             .expect("provider received first request");
-        app.state.ai.set_active(
-            AiSettings {
-                kind: AiProviderKind::OpenAiCompatible,
-                model: "second-model".into(),
-                effort: "medium".into(),
-                timeout_secs: 60,
-                thinking: false,
-                compared: false,
-            },
-            AiSource::Admin,
-        );
+        app.use_model(ai_settings(
+            AiProviderKind::OpenAiCompatible,
+            "second-model",
+        ));
         stub.release.notify_one();
     };
     let (result, ()) = tokio::join!(app.post(&path, Some(&teacher), body.clone()), switch);
@@ -118,17 +109,10 @@ async fn an_objective_draft_keeps_its_model_through_its_repair() {
         tokio::time::timeout(std::time::Duration::from_secs(10), stub.arrived.notified())
             .await
             .expect("provider received the draft");
-        app.state.ai.set_active(
-            AiSettings {
-                kind: AiProviderKind::OpenAiCompatible,
-                model: "second-model".into(),
-                effort: "medium".into(),
-                timeout_secs: 60,
-                thinking: false,
-                compared: false,
-            },
-            AiSource::Admin,
-        );
+        app.use_model(ai_settings(
+            AiProviderKind::OpenAiCompatible,
+            "second-model",
+        ));
         stub.release.notify_one();
     };
     let (result, ()) = tokio::join!(

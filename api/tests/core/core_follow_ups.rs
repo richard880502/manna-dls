@@ -147,37 +147,6 @@ async fn level_three_help_layers(db: &sqlx::PgPool, focus: i64) -> Vec<i64> {
     .expect("the research view")
 }
 
-/// A unit whose pre-teaching CoRe has one focus with these answers and is completed.
-async fn pre_unit(app: &common::TestApp, t: &str, title: &str, answers: &[(&str, &str)]) -> i64 {
-    let unit = app.create_unit(t, title).await;
-    let responses: serde_json::Map<String, Value> = answers
-        .iter()
-        .map(|(q, a)| {
-            (
-                q.to_string(),
-                json!({ "answer": a, "status": "filled", "content_source": "self" }),
-            )
-        })
-        .collect();
-    let (s, v) = app
-        .put(
-            &format!("/api/units/{unit}/core/draft"),
-            Some(t),
-            json!({ "focuses": [{ "position": 1, "big_idea": "倒裝句", "responses": responses }] }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
-    let (s, v) = app
-        .post(
-            &format!("/api/units/{unit}/core/complete"),
-            Some(t),
-            json!({}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
-    unit
-}
-
 /// Starts the post-teaching revision of `unit`; the response names that version and its focuses.
 async fn start(app: &common::TestApp, t: &str, unit: i64) -> Value {
     let (s, v) = app
@@ -798,13 +767,14 @@ async fn a_dismissed_follow_up_cannot_be_opened_or_answered() {
 async fn a_post_teaching_focus_gets_no_follow_up() {
     let app = test_app!();
     let t = app.teacher("T-FU-013", "general").await;
-    let unit = pre_unit(
-        &app,
-        &t,
-        "Unit Follow Up",
-        &[("Q1", "學生能用倒裝句描述兩個優點")],
-    )
-    .await;
+    let unit = app
+        .completed_core_unit(
+            &t,
+            "Unit Follow Up",
+            "倒裝句",
+            &[("Q1", "學生能用倒裝句描述兩個優點")],
+        )
+        .await;
 
     // Manna asks about what the teacher wrote before teaching, so a focus of the post-teaching
     // revision is not one she can offer a question for.

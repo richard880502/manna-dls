@@ -4,32 +4,11 @@ import { expect, it, vi } from "vitest";
 import { Dashboard } from "../research/Dashboard";
 import type { Graph } from "../research/graphModel";
 import { mockApi, queryOf, respond, signIn, type MockCall } from "../test/mockApi";
+import { stubDownload } from "../test/download";
+import { GRAPH, edge, node } from "../test/fixtures/researchGraph";
 
 const API = "/api/research";
-const AT = "2026-11-01T00:00:00Z";
-const node = (id: string, kind: Graph["nodes"][number]["kind"], label: string, teacher: number | null, deleted = false, created = AT) =>
-  ({ id, kind, label, teacher_id: teacher, created_at: created, deleted });
-const edge = (source: string, target: string, kind: Graph["edges"][number]["kind"], created = AT) =>
-  ({ source, target, kind, created_at: created });
 const day = (d: number) => `2026-09-0${d}T02:00:00Z`;
-
-const GRAPH: Graph = {
-  nodes: [
-    node("teacher:7", "teacher", "T-07", 7),
-    node("teacher:8", "teacher", "T-08", 8),
-    node("worksheet:20", "worksheet", "Water cycle", 7),
-    node("worksheet:21", "worksheet", "Rain remix", 8),
-    node("worksheet:22", "worksheet", "Old draft", 7, true),
-    node("unit:10", "unit", "Weather", 7),
-  ],
-  edges: [
-    edge("teacher:7", "worksheet:20", "own"),
-    edge("teacher:8", "worksheet:21", "own"),
-    edge("teacher:7", "worksheet:22", "own"),
-    edge("teacher:7", "unit:10", "own"),
-    edge("worksheet:21", "worksheet:20", "remix"),
-  ],
-};
 
 /** T-07's graph: their work, the remix T-08 made of it, and T-08. */
 const TEACHER_GRAPH: Graph = {
@@ -182,49 +161,38 @@ it("opens a worksheet's line, steps back in time and jumps to its 製作歷程",
 });
 
 it("logs a downloaded picture of the graph before saving it, and saves nothing when the log fails", async () => {
-  // jsdom has no object URLs, so the file save is stubbed out and put back afterwards.
-  const createObjectURL = vi.fn<(blob: Blob) => string>(() => "blob:graph");
-  const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
-  const [originalCreate, originalRevoke] = [URL.createObjectURL, URL.revokeObjectURL];
-  URL.createObjectURL = createObjectURL;
-  URL.revokeObjectURL = vi.fn();
+  const { createObjectURL, click } = stubDownload("blob:graph");
   let refuse = false;
-  try {
-    const { calls, user } = open({
-      [`POST ${API}/graph/exports`]: () => refuse ? respond(503, { error: { code: "unavailable", message: "研究資料庫暫時無法使用。" } }) : { id: 1 },
-    });
-    await user.click(await screen.findByRole("button", { name: "圖譜" }));
-    await screen.findByRole("group", { name: /知識圖譜/ });
-    await user.click(screen.getByRole("checkbox", { name: "只看跨老師的關係" }));
-    await user.click(screen.getByRole("button", { name: "下載 SVG" }));
+  const { calls, user } = open({
+    [`POST ${API}/graph/exports`]: () => refuse ? respond(503, { error: { code: "unavailable", message: "研究資料庫暫時無法使用。" } }) : { id: 1 },
+  });
+  await user.click(await screen.findByRole("button", { name: "圖譜" }));
+  await screen.findByRole("group", { name: /知識圖譜/ });
+  await user.click(screen.getByRole("checkbox", { name: "只看跨老師的關係" }));
+  await user.click(screen.getByRole("button", { name: "下載 SVG" }));
 
-    await vi.waitFor(() => expect(click).toHaveBeenCalledTimes(1));
-    const logged = calls.callsTo("POST", `${API}/graph/exports`);
-    expect(logged).toHaveLength(1);
-    const body = logged[0]?.body as Record<string, unknown>;
-    expect(body).toMatchObject({
-      scope: "all", format: "svg", nodes: 4, edges: 3,
-      filters: { until: null, cross_only: true, show_deleted: false, hidden_nodes: [], hidden_edges: [] },
-    });
-    expect(body.sha256).toMatch(/^[0-9a-f]{64}$/);
-    // The checksum is the saved file's.
-    const saved = createObjectURL.mock.calls[0]?.[0];
-    expect(saved?.type).toBe("image/svg+xml");
-    const text = await saved!.text();
-    const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
-    expect(Array.from(digest, (b) => b.toString(16).padStart(2, "0")).join("")).toBe(body.sha256);
-    expect(text).toContain("<title>知識圖譜</title>");
-    expect(text).toContain("Rain remix");
-    expect(text).not.toContain("tabindex");
+  await vi.waitFor(() => expect(click).toHaveBeenCalledTimes(1));
+  const logged = calls.callsTo("POST", `${API}/graph/exports`);
+  expect(logged).toHaveLength(1);
+  const body = logged[0]?.body as Record<string, unknown>;
+  expect(body).toMatchObject({
+    scope: "all", format: "svg", nodes: 4, edges: 3,
+    filters: { until: null, cross_only: true, show_deleted: false, hidden_nodes: [], hidden_edges: [] },
+  });
+  expect(body.sha256).toMatch(/^[0-9a-f]{64}$/);
+  // The checksum is the saved file's.
+  const saved = createObjectURL.mock.calls[0]?.[0];
+  expect(saved?.type).toBe("image/svg+xml");
+  const text = await saved!.text();
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
+  expect(Array.from(digest, (b) => b.toString(16).padStart(2, "0")).join("")).toBe(body.sha256);
+  expect(text).toContain("<title>知識圖譜</title>");
+  expect(text).toContain("Rain remix");
+  expect(text).not.toContain("tabindex");
 
-    refuse = true;
-    await user.click(screen.getByRole("button", { name: "下載 SVG" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("研究資料庫暫時無法使用。");
-    expect(calls.callsTo("POST", `${API}/graph/exports`)).toHaveLength(2);
-    expect(click).toHaveBeenCalledTimes(1);
-  } finally {
-    URL.createObjectURL = originalCreate;
-    URL.revokeObjectURL = originalRevoke;
-    click.mockRestore();
-  }
+  refuse = true;
+  await user.click(screen.getByRole("button", { name: "下載 SVG" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("研究資料庫暫時無法使用。");
+  expect(calls.callsTo("POST", `${API}/graph/exports`)).toHaveLength(2);
+  expect(click).toHaveBeenCalledTimes(1);
 });

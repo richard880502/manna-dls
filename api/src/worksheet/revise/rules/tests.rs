@@ -81,14 +81,7 @@ fn run_on_with(
     frames_ok: bool,
 ) -> (Merged, Vec<String>) {
     let passage = "Mrs. Lin put an umbrella stand outside her shop.";
-    let section = SectionCtx {
-        passage,
-        item_count: 12,
-        needs_external: false,
-        tables_asked: false,
-        english_tables: false,
-        objectives: &[],
-    };
+    let section = SectionCtx::plain(passage, 12);
     let taken: HashSet<String> = old.items.iter().map(|i| i.id.clone()).collect();
     let printed = HashMap::from([("b2-i2".to_string(), 5)]);
     merge(
@@ -600,14 +593,7 @@ fn run_extras(raw: &RawBlockRevision, scope: &Scope) -> (Merged, Vec<String>) {
         text: "Mrs. Lin put an umbrella stand outside her shop. People used the umbrellas.".into(),
     }];
     let lexicon = lex();
-    let section = SectionCtx {
-        passage: &paragraphs[0].text,
-        item_count: 12,
-        needs_external: false,
-        tables_asked: false,
-        english_tables: false,
-        objectives: &[],
-    };
+    let section = SectionCtx::plain(&paragraphs[0].text, 12);
     let taken: HashSet<String> = old.items.iter().map(|i| i.id.clone()).collect();
     merge(
         raw,

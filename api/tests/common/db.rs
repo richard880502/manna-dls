@@ -120,6 +120,26 @@ pub async fn fix_student_order(app: &TestApp, worksheet_id: i64) {
     .await;
 }
 
+/// Waits until a request of this test's database waits for a lock in a query like `query_like`
+/// (`%` for any query).
+pub async fn wait_for_lock(app: &TestApp, query_like: &str) {
+    for _ in 0..800 {
+        let waiting: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM pg_stat_activity
+              WHERE datname = current_database() AND wait_event_type = 'Lock' AND query ILIKE $1",
+        )
+        .bind(query_like)
+        .fetch_one(&app.db)
+        .await
+        .unwrap();
+        if waiting > 0 {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    panic!("no request waited for a database lock ({query_like})");
+}
+
 /// Runs `request` while the owner's withdrawal of the shared worksheet `id` is under way: it holds
 /// its locks the way `set_share` takes them (the worksheet row, then its post) and commits only
 /// once the request waits for them, so the request first read the post as still shared.
@@ -141,25 +161,9 @@ where
     .await
     .unwrap();
     let commit = async {
-        let mut waited = false;
-        for _ in 0..250 {
-            let waiting: i64 = sqlx::query_scalar(
-                "SELECT COUNT(*) FROM pg_stat_activity
-                  WHERE datname = current_database() AND wait_event_type = 'Lock'",
-            )
-            .fetch_one(&app.db)
-            .await
-            .unwrap();
-            if waiting > 0 {
-                waited = true;
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
+        wait_for_lock(app, "%").await;
         tx.commit().await.unwrap();
-        waited
     };
-    let (result, waited) = tokio::join!(request, commit);
-    assert!(waited, "the request never waited for the withdrawal");
+    let (result, ()) = tokio::join!(request, commit);
     result
 }

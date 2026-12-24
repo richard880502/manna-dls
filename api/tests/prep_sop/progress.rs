@@ -288,15 +288,7 @@ async fn rows_from_before_progress_have_none() {
     assert!(state["progress"].is_null());
 
     // A prep turn from before: no progress, the rest as it was.
-    let (s, session) = app
-        .post(
-            "/api/prep-sessions",
-            Some(&t),
-            json!({ "kind": "activity",
-                    "material": { "title": "The Umbrella Stand", "text": passage("") } }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::CREATED, "{session}");
+    let session = app.pasted_session(&t, "activity", "").await;
     let sid = session["id"].as_i64().unwrap();
     let done = watch_session(&app, &t, sid, &mut Watch::default()).await;
     assert_eq!(last(&done)["status"], "done");
@@ -337,15 +329,7 @@ async fn watch_session(app: &common::TestApp, t: &str, id: i64, watch: &mut Watc
 async fn an_activity_plan_reads_finds_curriculum_plans_and_is_checked() {
     let app = test_app!();
     let t = app.teacher("T-PROG-5", "general").await;
-    let (s, session) = app
-        .post(
-            "/api/prep-sessions",
-            Some(&t),
-            json!({ "kind": "activity",
-                    "material": { "title": "The Umbrella Stand", "text": passage("FAKE_PACED") } }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::CREATED, "{session}");
+    let session = app.pasted_session(&t, "activity", "FAKE_PACED").await;
     let p = &last(&session)["progress"];
     assert_eq!(
         labels(p),
@@ -364,15 +348,7 @@ async fn an_activity_plan_reads_finds_curriculum_plans_and_is_checked() {
     assert_eq!(turn["progress"]["status"], "done", "{}", turn["progress"]);
 
     // A plan that fails twice: the plan step failed, with the turn's error; nothing after it.
-    let (s, session) = app
-        .post(
-            "/api/prep-sessions",
-            Some(&t),
-            json!({ "kind": "activity",
-                    "material": { "title": "The Umbrella Stand", "text": passage("FAKE_TIMEOUT") } }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::CREATED, "{session}");
+    let session = app.pasted_session(&t, "activity", "FAKE_TIMEOUT").await;
     let id = session["id"].as_i64().unwrap();
     let done = watch_session(&app, &t, id, &mut Watch::default()).await;
     let turn = last(&done);
@@ -388,16 +364,14 @@ async fn an_activity_plan_reads_finds_curriculum_plans_and_is_checked() {
 async fn a_kit_shows_its_plan_and_its_worksheet_in_one_list() {
     let app = test_app!();
     let t = app.teacher("T-PROG-6", "general").await;
-    let (s, session) = app
-        .post(
-            "/api/prep-sessions",
-            Some(&t),
+    let session = app
+        .create_prep_session(
+            &t,
             json!({ "kind": "kit", "request": "教學套件",
                     "material": { "title": "The Umbrella Stand", "text": passage("") },
                     "options": { "bloom": ["remember", "create"] } }),
         )
         .await;
-    assert_eq!(s, StatusCode::CREATED, "{session}");
     let id = session["id"].as_i64().unwrap();
     let mut watch = Watch {
         side_by_side: true,
@@ -503,15 +477,7 @@ async fn drafting_objectives_reports_its_steps_while_the_page_waits() {
 async fn a_poll_reads_progress_only_for_turns_the_page_can_still_show() {
     let app = test_app!();
     let t = app.teacher("T-PROG-9", "general").await;
-    let (s, session) = app
-        .post(
-            "/api/prep-sessions",
-            Some(&t),
-            json!({ "kind": "worksheet",
-                    "material": { "title": "The Umbrella Stand", "text": passage("") } }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::CREATED, "{session}");
+    let session = app.pasted_session(&t, "worksheet", "").await;
     let id = session["id"].as_i64().unwrap();
     watch_session(&app, &t, id, &mut Watch::default()).await;
     for kind in ["comprehension", "activity"] {

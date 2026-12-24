@@ -4,6 +4,7 @@
 //! is logged. Contract: docs/API.md「文字模型設定」.
 
 use crate::common;
+use common::ai::ai_settings;
 
 use std::sync::{Arc, Mutex};
 
@@ -12,7 +13,7 @@ use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use axum::routing::post;
 use axum::{Json, Router};
-use manna_api::ai::{AiClient, AiSettings, AiSource};
+use manna_api::ai::{AiClient, AiSource};
 use manna_api::config::{AiProviderKind, Config};
 use serde_json::{json, Value};
 use sqlx::PgPool;
@@ -114,16 +115,9 @@ async fn interactions(db: &PgPool) -> Vec<(String, String, String, String)> {
 async fn assist_request(app: &common::TestApp) -> (String, Value) {
     let t = app.teacher("T-AI", "general").await;
     let unit = app.create_unit(&t, "Unit 1").await;
-    let (s, core) = app
-        .put(
-            &format!("/api/units/{unit}/core/draft"),
-            Some(&t),
-            json!({ "focuses": [{ "position": 1, "big_idea": "倒裝句", "responses": {
-                "Q1": { "answer": "學生能用倒裝句", "status": "filled", "content_source": "self" } } }] }),
-        )
+    let focus = app
+        .save_focus(&t, unit, "倒裝句", &[("Q1", "學生能用倒裝句")])
         .await;
-    assert_eq!(s, StatusCode::OK, "{core}");
-    let focus = core["focuses"][0]["id"].as_i64().unwrap();
     (
         t,
         json!({ "unit_id": unit, "focus_id": focus, "question_id": "Q1", "level": 1 }),
@@ -637,32 +631,15 @@ async fn a_call_in_flight_finishes_and_is_recorded_with_the_model_it_started_wit
     let (stub, url) = start_stub().await;
     let app = test_app!(nchc(&url));
     let (t, assist) = assist_request(&app).await;
-    app.state.ai.set_active(
-        AiSettings {
-            kind: AiProviderKind::OpenAiCompatible,
-            model: "slow-model".into(),
-            effort: "medium".into(),
-            timeout_secs: 60,
-            thinking: false,
-            compared: false,
-        },
-        AiSource::Admin,
-    );
+    app.use_model(ai_settings(AiProviderKind::OpenAiCompatible, "slow-model"));
     let call = app.post("/api/core/assist", Some(&t), assist);
     let switch = async {
         // The call has reached the model; now the PI switches.
         stub.arrived.notified().await;
-        app.state.ai.set_active(
-            AiSettings {
-                kind: AiProviderKind::OpenAiCompatible,
-                model: "second-model".into(),
-                effort: "medium".into(),
-                timeout_secs: 60,
-                thinking: false,
-                compared: false,
-            },
-            AiSource::Admin,
-        );
+        app.use_model(ai_settings(
+            AiProviderKind::OpenAiCompatible,
+            "second-model",
+        ));
         stub.release.notify_one();
     };
     let ((s, r), ()) = tokio::join!(call, switch);

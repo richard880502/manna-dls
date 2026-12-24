@@ -5,6 +5,7 @@
 //! the PI's test of an OpenAI model that also tries the chat's call. No network.
 
 use crate::common;
+use common::ai::ai_settings;
 
 use std::sync::{Arc, Mutex};
 
@@ -13,7 +14,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::IntoResponse;
 use axum::routing::post;
 use axum::{Json, Router};
-use manna_api::ai::{AiSettings, AiSource};
+use manna_api::ai::AiSettings;
 use manna_api::config::{AiProviderKind, Config};
 use serde_json::{json, Value};
 
@@ -178,17 +179,10 @@ fn openai(url: &str) -> impl FnOnce(&mut Config) + '_ {
 }
 
 fn use_model(app: &common::TestApp, model: &str, effort: &str) {
-    app.state.ai.set_active(
-        AiSettings {
-            kind: AiProviderKind::OpenAi,
-            model: model.into(),
-            effort: effort.into(),
-            timeout_secs: 60,
-            thinking: false,
-            compared: false,
-        },
-        AiSource::Admin,
-    );
+    app.use_model(AiSettings {
+        effort: effort.into(),
+        ..ai_settings(AiProviderKind::OpenAi, model)
+    });
 }
 
 #[tokio::test]

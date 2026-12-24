@@ -9,25 +9,12 @@ import { wsBlock, worksheetContent, worksheetState, wsSheet } from "../test/fixt
 import { mockWorksheetApi as mockApi } from "../test/fixtures/prep";
 import { chooseRemix } from "../test/menus";
 import { baseRoutes, emptyLibrary, renderApp, respond, signIn, material } from "../test/mockApi";
+import { communityCard, communityPage } from "../test/fixtures/community";
 
 const BASKET_PREFIX = "manna.community.basket:";
 
-const card = (id: number, title: string, overrides: Partial<CommunityCard> = {}): CommunityCard => ({
-  id,
-  title,
-  owner_name: id === 11 ? "T-2026-007" : "一位老師",
-  shared_at: "2026-11-20T08:00:00Z",
-  saves: 0,
-  remixes: 0,
-  is_mine: false,
-  saved: false,
-  allow_remix: true,
-  output: "worksheet",
-  levels: ["standard"],
-  has_note: false,
-  cover: null,
-  ...overrides,
-});
+const card = (id: number, title: string, overrides: Partial<CommunityCard> = {}): CommunityCard =>
+  communityCard({ id, title, owner_name: id === 11 ? "T-2026-007" : "一位老師", saves: 0, remixes: 0, ...overrides });
 
 const preview = (c: CommunityCard, blocks: { id: string; label: string; title: string }[]): CommunityPreview => {
   const { cover: _cover, has_note: _note, ...meta } = c;
@@ -52,9 +39,9 @@ const blocksB = [{ id: "x1", label: "A", title: "Compare" }];
 
 const routes = (extra: Record<string, unknown> = {}) => ({
   ...baseRoutes({ community_enabled: true }),
-  "GET /api/community/worksheets": { items: [A, B], total: 2, limit: 24, offset: 0 },
-  "GET /api/community/saves": { items: [], total: 0, limit: 24, offset: 0 },
-  "GET /api/community/mine": { items: [], total: 0, limit: 24, offset: 0 },
+  "GET /api/community/worksheets": communityPage([A, B]),
+  "GET /api/community/saves": communityPage([]),
+  "GET /api/community/mine": communityPage([]),
   "GET /api/community/worksheets/11": preview(A, blocksA),
   "GET /api/community/worksheets/12": preview(B, blocksB),
   "POST /api/community/compose/availability": { available: [11, 12], unavailable: [] },
@@ -105,7 +92,7 @@ describe("社群: 挑大題", () => {
     const closed = card(11, "雨傘架的故事", { allow_remix: false });
     mockApi(
       routes({
-        "GET /api/community/worksheets": { items: [closed], total: 1, limit: 24, offset: 0 },
+        "GET /api/community/worksheets": communityPage([closed]),
         "GET /api/community/worksheets/11": preview(closed, blocksA),
       }),
     );
@@ -296,7 +283,7 @@ const ownRoutes = () => {
     images: [],
   };
   return routes({
-    "GET /api/community/mine": { items: [own], total: 1, limit: 24, offset: 0 },
+    "GET /api/community/mine": communityPage([own]),
     "GET /api/worksheets/31/sheet": wsSheet("student", {
       blocks: [
         { ...wsSheet("student").blocks[0], id: "b1", label: "A", title: "Mine one" },
@@ -356,7 +343,7 @@ describe("社群: 挑大題 on a tile (#647)", () => {
   it("has 收藏 and 拿來改 on an open one, 收藏 on a closed one and 挑大題 on her own", async () => {
     signIn();
     const items = [A, card(13, "不開放改編", { allow_remix: false }), card(14, "我自己的", { is_mine: true })];
-    mockApi(routes({ "GET /api/community/worksheets": { items, total: 3, limit: 24, offset: 0 } }));
+    mockApi(routes({ "GET /api/community/worksheets": communityPage(items) }));
     renderApp("/community");
     expect(actions(await tileOf("雨傘架的故事"))).toEqual(["收藏", "拿來改"]);
     expect(actions(await tileOf("不開放改編"))).toEqual(["收藏"]);
@@ -542,12 +529,12 @@ describe("社群: the 拿來改 menu (#653)", () => {
       "/community/teachers/card-7",
       {
         "GET /api/community/teachers/card-7": teacherCard,
-        "GET /api/community/teachers/card-7/worksheets": { items: [A], total: 1, limit: 24, offset: 0 },
+        "GET /api/community/teachers/card-7/worksheets": communityPage([A]),
       },
     ],
   ])("is the same menu on %s", async (_, path, extra) => {
     signIn();
-    mockApi(routes({ "GET /api/community/saves": { items: [A], total: 1, limit: 24, offset: 0 }, ...extra }));
+    mockApi(routes({ "GET /api/community/saves": communityPage([A]), ...extra }));
     const user = userEvent.setup();
     renderApp(path);
     const tile = await tileOf("雨傘架的故事");
@@ -579,7 +566,7 @@ describe("社群: the 拿來改 menu (#653)", () => {
     const one = card(11, "雨傘架的故事", overrides);
     mockApi(
       routes({
-        "GET /api/community/worksheets": { items: [one], total: 1, limit: 24, offset: 0 },
+        "GET /api/community/worksheets": communityPage([one]),
         "GET /api/community/worksheets/11": preview(one, blocksA),
       }),
     );

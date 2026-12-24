@@ -1,8 +1,15 @@
-import type { WorksheetContent, WorksheetImages, WorksheetState, WsAudience, WsBlock, WsItem, WsJob, WsProposal, WsSheet, WsSlotImage } from "../../api/types";
+import type { WorksheetContent, WorksheetImages, WorksheetState, WorksheetSummary, WsAudience, WsBlock, WsItem, WsJob, WsProposal, WsSheet, WsSlotImage, WsTemplateSummary } from "../../api/types";
 import { emptyBrief, emptySettings, emptyWorksheetContent } from "../../lib/worksheet";
 import type { MockCall } from "../mockApi";
 
 const SAVED_AT = "2026-11-15T08:00:00Z";
+
+/** The one-paragraph story as pasted text. */
+export const pastedUmbrella: WorksheetState["material"] = {
+  title: "The Umbrella Stand",
+  paragraphs: [{ id: "p1", text: "Mrs. Lin put an umbrella stand outside her shop." }],
+  source: { kind: "pasted", lesson_id: null, material_version_no: null, note: "" },
+};
 
 export function wsItem(id: string, prompt: string, overrides: Partial<WsItem> = {}): WsItem {
   return {
@@ -100,6 +107,41 @@ export function worksheetState(overrides: Partial<WorksheetState> = {}): Workshe
   };
 }
 
+/** A made worksheet of no lesson, as 我的備課 lists it. */
+export function worksheetSummary(overrides: Partial<WorksheetSummary> = {}): WorksheetSummary {
+  return {
+    id: 21,
+    title: "獨立的學習單",
+    filename: "x",
+    lesson: null,
+    class_id: null,
+    generated: true,
+    levels: ["standard"],
+    version_no: 1,
+    created_at: "2026-11-10T08:00:00Z",
+    updated_at: "2026-11-10T09:00:00Z",
+    prep_session_id: null,
+    ...overrides,
+  };
+}
+
+/** A personal template that has been read. */
+export function templateSummary(overrides: Partial<WsTemplateSummary> = {}): WsTemplateSummary {
+  return {
+    scope: "personal",
+    category: "",
+    tags: [],
+    id: 9,
+    title: "L2 學習單版型",
+    status: "ready",
+    section_count: 3,
+    source_material: { id: 4, title: "L2 學習單" },
+    version_no: 1,
+    updated_at: "2026-11-14T08:00:00Z",
+    ...overrides,
+  };
+}
+
 /** A queued job of worksheet 5. */
 export const wsJob = (id: number, step: WsJob["step"], extra: Partial<WsJob> = {}): WsJob => ({
   id,
@@ -136,23 +178,14 @@ export const editorBlock = (id: string, title: string, items: WsItem[], extra: P
 /** A generated worksheet as the editor opens it. */
 export function editorState(content: WorksheetContent, extra: Partial<WorksheetState> = {}): WorksheetState {
   return worksheetState({
-    id: 5,
-    title: "The Umbrella Stand",
-    filename: "The Umbrella Stand_學習單",
     generated: true,
     levels: content.levels,
     version_no: 2,
     created_at: "2026-11-18T08:00:00Z",
     updated_at: "2026-11-18T08:00:00Z",
-    material: {
-      title: "The Umbrella Stand",
-      paragraphs: [{ id: "p1", text: "Mrs. Lin put an umbrella stand outside her shop." }],
-      source: { kind: "pasted", lesson_id: null, material_version_no: null, note: "" },
-    },
-    versions_count: 1,
+    material: pastedUmbrella,
     saved_at: "2026-11-18T08:00:00Z",
     content,
-    request: "",
     ...extra,
   });
 }
@@ -245,19 +278,12 @@ export const initialImages = () =>
 
 export function pictureWorksheet(overrides: Partial<WorksheetState> = {}): WorksheetState {
   return worksheetState({
-    id: 5,
-    title: "The Umbrella Stand",
-    filename: "The Umbrella Stand_學習單",
     generated: true,
     levels: ["standard"],
     version_no: 2,
     created_at: "2026-11-17T08:00:00Z",
     updated_at: "2026-11-17T08:00:00Z",
-    material: {
-      title: "The Umbrella Stand",
-      paragraphs: [{ id: "p1", text: "Mrs. Lin put an umbrella stand outside her shop." }],
-      source: { kind: "pasted", lesson_id: null, material_version_no: null, note: "" },
-    },
+    material: pastedUmbrella,
     versions_count: 2,
     saved_at: "2026-11-17T08:00:00Z",
     content: pictureContent(),
@@ -283,7 +309,7 @@ export const umbrellaRevisionContent = (items = umbrellaRevisionItems()) =>
     wsBlock("b2", { title: "Paragraph 1: Find", instructions: "Read paragraph 1.", items }),
   ], { show_objectives: false, levels: ["standard"] });
 
-const umbrellaMaterial = (title: string): WorksheetState["material"] => ({
+export const umbrellaMaterial = (title: string): WorksheetState["material"] => ({
   title,
   paragraphs: [{ id: "p1", text: "Mrs. Lin put an umbrella stand outside her shop." }],
   source: { kind: "library", lesson_id: null, material_version_no: null, note: "", material_id: 5 },

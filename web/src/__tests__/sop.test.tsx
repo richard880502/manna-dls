@@ -6,8 +6,6 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import type {
   AiResult,
-  LessonRun,
-  RunDetail,
   SopAnalysisSuggestion,
   SopContent,
   SopCurriculumLink,
@@ -24,12 +22,13 @@ import {
   config,
   lessonDetail,
   mockApi,
-  renderApp,
   respond,
   settleAutosave,
   signIn,
   type MockCall,
+  openLesson,
 } from "../test/mockApi";
+import { lessonRun, lessonSop, runDetail, savedSop } from "../test/fixtures/lesson";
 
 const SOP = "/api/lessons/7/sop";
 const P1 = "Mrs. Lin put an umbrella stand outside her shop. A sign said, Take one if you need it.";
@@ -52,44 +51,12 @@ const material: SopMaterial = {
 };
 
 function sopState(overrides: Partial<SopState> = {}): SopState {
-  return {
-    lesson_id: 7,
-    version_no: 1,
-    versions_count: 1,
-    saved_at: "2026-11-14T08:00:00Z",
-    material,
-    content: emptyContent(),
-    today_objective: "",
-    jobs: { analysis: null, objectives: null },
-    ...overrides,
-  };
+  return lessonSop({ version_no: 1, versions_count: 1, saved_at: "2026-11-14T08:00:00Z", material, ...overrides });
 }
 
-const blankSop = sopState({ version_no: null, versions_count: 0, saved_at: null, material: null });
+const blankSop = lessonSop();
 
-const run: LessonRun = {
-  id: 9,
-  lesson_id: 7,
-  lesson_title: "第 1 課：Not only… but also",
-  unit_id: 1,
-  unit_title: "倒裝句單元",
-  started_at: "2026-11-12T01:00:00Z",
-  ended_at: null,
-  review_completed_at: null,
-  good_count: 0,
-  stuck_count: 0,
-  class_id: null,
-  class_name: null,
-};
-const runDetail: RunDetail = { ...run, events: [], plan: null, remotes: [] };
-
-/** What the server answers to a save: the content it was sent, as a new version. */
-const savedSop = (call: MockCall) => ({
-  version_no: 2,
-  versions_count: 2,
-  saved_at: "2026-11-14T09:30:00Z",
-  content: (call.body as { content: SopContent }).content,
-});
+const run = lessonRun();
 
 function routes(sop: SopState = sopState(), extra: Record<string, unknown> = {}) {
   return {
@@ -98,18 +65,12 @@ function routes(sop: SopState = sopState(), extra: Record<string, unknown> = {})
     "GET /api/units/1/core": { id: 1, unit_id: 1, focuses: [] },
     "GET /api/lessons/7/runs": [],
     "POST /api/lessons/7/runs": run,
-    "GET /api/runs/9": runDetail,
+    "GET /api/runs/9": runDetail(),
     [`GET ${SOP}`]: sop,
     [`PUT ${SOP}`]: savedSop,
     "GET /api/materials/1/annotations": [],
     ...extra,
   };
-}
-
-async function openLesson() {
-  const rendered = renderApp("/lessons/7");
-  expect(await screen.findByRole("heading", { name: "第 1 課：Not only… but also", level: 1 })).toBeInTheDocument();
-  return rendered;
 }
 
 const rail = () => within(screen.getByRole("navigation", { name: "備課步驟" }));

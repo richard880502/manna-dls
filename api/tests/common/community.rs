@@ -25,14 +25,7 @@ pub async fn generated_worksheet(app: &TestApp, t: &str, title: &str) -> i64 {
 /// [`generated_worksheet`] with `title` saved as the worksheet's own.
 pub async fn simple_worksheet(app: &TestApp, t: &str, title: &str) -> i64 {
     let id = generated_worksheet(app, t, title).await;
-    let (s, v) = app
-        .put(
-            &format!("/api/worksheets/{id}"),
-            Some(t),
-            json!({"title": title}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
+    app.save_worksheet(t, id, json!({"title": title})).await;
     id
 }
 

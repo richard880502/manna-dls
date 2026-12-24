@@ -51,14 +51,7 @@ async fn write_author_notes(app: &common::TestApp, t: &str, id: i64) {
         .expect("the generated worksheet has a 字詞表 row");
     content["blocks"][0]["scaffolds_removed"] = json!([removed_scaffold]);
     content["blocks"][0]["vocabulary_removed"] = json!([vocab]);
-    let (s, v) = app
-        .put(
-            &format!("/api/worksheets/{id}"),
-            Some(t),
-            json!({"content": content}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
+    app.save_worksheet(t, id, json!({"content": content})).await;
     let (_, v) = app.get(&format!("/api/worksheets/{id}"), Some(t)).await;
     assert_eq!(
         v["content"]["blocks"][0]["teacher_notes"],
@@ -105,19 +98,12 @@ fn without_author_notes(mut content: Value) -> Value {
 async fn private_worksheet(app: &common::TestApp, t: &str) -> i64 {
     let unit = app.create_unit(t, PRIVATE_UNIT).await;
     let lesson = app.create_lesson(t, unit, PRIVATE_LESSON).await;
-    let (s, class) = app
-        .post(
-            "/api/classes",
-            Some(t),
-            json!({"name": PRIVATE_CLASS, "class_profile": ""}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{class}");
+    let class = app.create_class(t, PRIVATE_CLASS, "").await;
     let id = app
         .create_worksheet(
             t,
             json!({
-                "lesson_id": lesson, "class_id": class["id"],
+                "lesson_id": lesson, "class_id": class,
                 "material": {"title": "The Umbrella Stand", "text": SHARED_PARAGRAPHS.join("\n\n"),
                              "source_note": PRIVATE_NOTE},
                 "request": PRIVATE_REQUEST,
@@ -125,15 +111,13 @@ async fn private_worksheet(app: &common::TestApp, t: &str) -> i64 {
         )
         .await;
     // The teacher's own seed idea (the brief) stays hers.
-    let (s, v) = app
-        .put(
-            &format!("/api/worksheets/{id}"),
-            Some(t),
-            json!({"brief": {"tasks": [], "warmup": [PRIVATE_SEED_TASK], "vocabulary": [],
+    app.save_worksheet(
+        t,
+        id,
+        json!({"brief": {"tasks": [], "warmup": [PRIVATE_SEED_TASK], "vocabulary": [],
                              "exit_ticket": []}}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
+    )
+    .await;
     app.start_generate(t, id).await;
     app.wait_worksheet_jobs(t, id).await;
     id
@@ -1273,14 +1257,8 @@ async fn the_remix_is_a_private_copy_with_none_of_the_owners_links() {
         .get(&format!("/api/worksheets/{ws}"), Some(&owner))
         .await
         .1;
-    let (s, _) = app
-        .put(
-            &format!("/api/worksheets/{copy}"),
-            Some(&me),
-            json!({"title": "My Remix"}),
-        )
+    app.save_worksheet(&me, copy, json!({"title": "My Remix"}))
         .await;
-    assert_eq!(s, StatusCode::OK);
     let after = app
         .get(&format!("/api/worksheets/{ws}"), Some(&owner))
         .await

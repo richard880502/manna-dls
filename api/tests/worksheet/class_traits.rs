@@ -5,7 +5,6 @@
 use crate::common;
 
 use axum::http::StatusCode;
-use common::fixtures::docx_xml;
 use common::fixtures::passage;
 use serde_json::{json, Value};
 
@@ -16,15 +15,7 @@ const QUIET: &str = "不愛開口，上課很安靜。";
 const NOISY: &str = "很吵，愛聊天。";
 
 async fn class(app: &common::TestApp, t: &str, profile: &str) -> i64 {
-    let (s, v) = app
-        .post(
-            "/api/classes",
-            Some(t),
-            json!({ "name": "高一仁", "class_profile": profile }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
-    v["id"].as_i64().unwrap()
+    app.create_class(t, "高一仁", profile).await
 }
 
 async fn generated(app: &common::TestApp, t: &str, class: i64, settings: Value) -> (i64, Value) {
@@ -72,17 +63,6 @@ async fn class_texts(app: &common::TestApp, module: &str, id: i64) -> Vec<String
         .collect();
     assert!(!texts.is_empty(), "no {module} call for {id}");
     texts
-}
-
-async fn docx(app: &common::TestApp, t: &str, id: i64, audience: &str) -> String {
-    let r = app
-        .get_raw(
-            &format!("/api/worksheets/{id}/export?format=docx&level=standard&audience={audience}"),
-            t,
-        )
-        .await;
-    assert_eq!(r.status, StatusCode::OK);
-    docx_xml(r.body)
 }
 
 #[tokio::test]
@@ -177,15 +157,12 @@ async fn every_writer_is_told_the_class_is_a_starting_point() {
         .await;
     assert_eq!(s, StatusCode::CREATED, "{v}");
     let session = v["session_id"].as_i64().unwrap();
-    let (s, v) = app
-        .post(
-            &format!("/api/prep-sessions/{session}/turns"),
-            Some(&t),
-            json!({ "kind": "chat", "request": "FAKE_CHAT_ASK 這份怎麼樣？" }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    app.wait_session(&t, session).await;
+    app.add_turn(
+        &t,
+        session,
+        json!({ "kind": "chat", "request": "FAKE_CHAT_ASK 這份怎麼樣？" }),
+    )
+    .await;
     let sent: Vec<Value> =
         sqlx::query_scalar("SELECT input_snapshot FROM ai_interactions WHERE module = 'prep_chat'")
             .fetch_all(&app.db)
@@ -214,7 +191,10 @@ async fn a_blank_profile_is_not_guessed_about() {
     assert!(state["content"].get("class_design").is_none(), "{state}");
     let teacher = app.sheet(&t, id, "standard", "teacher").await;
     assert!(teacher.get("design_reason").is_none(), "{teacher}");
-    assert!(!docx(&app, &t, id, "teacher").await.contains("設計理由"));
+    assert!(!app
+        .export_docx(&t, id, "standard", "teacher")
+        .await
+        .contains("設計理由"));
 }
 
 #[tokio::test]
@@ -274,25 +254,21 @@ async fn two_classes_differ_in_arrangement_and_not_in_what_is_asked() {
     let student = app.sheet(&t, id, "standard", "student").await;
     assert!(student.get("design_reason").is_none(), "{student}");
     assert!(!student.to_string().contains(reason), "{student}");
-    assert!(docx(&app, &t, id, "teacher")
+    assert!(app
+        .export_docx(&t, id, "standard", "teacher")
         .await
         .contains(&format!("設計理由：{reason}")));
-    assert!(!docx(&app, &t, id, "student").await.contains("設計理由"));
+    assert!(!app
+        .export_docx(&t, id, "standard", "student")
+        .await
+        .contains("設計理由"));
 
     // One block again: the stored arrangement, no new call.
     let before = calls(&app, "worksheet_class_design").await.len();
     assert_eq!(before, 2);
     let (_, state) = app.get(&format!("/api/worksheets/{id}"), Some(&t)).await;
     let block = state["content"]["blocks"][0]["id"].as_str().unwrap();
-    let (s, v) = app
-        .post(
-            &format!("/api/worksheets/{id}/blocks/{block}/regenerate"),
-            Some(&t),
-            json!({}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    let state = app.wait_worksheet(&t, id).await;
+    let state = app.regenerate_block(&t, id, block).await;
     assert_eq!(state["content"]["class_design"], quiet.1);
     assert_eq!(calls(&app, "worksheet_class_design").await.len(), before);
     let again = class_texts(&app, "worksheet_bloom_level", id).await;

@@ -110,14 +110,8 @@ async fn setup(app: &common::TestApp, t: &str, marker: &str) -> (i64, Value) {
             json!({ "material": { "title": "The Farm", "text": MATERIAL } }),
         )
         .await;
-    let (s, v) = app
-        .put(
-            &format!("/api/worksheets/{id}"),
-            Some(t),
-            json!({ "content": content(marker) }),
-        )
+    app.save_worksheet(t, id, json!({ "content": content(marker) }))
         .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
     let (s, check) = app
         .post(
             &format!("/api/worksheets/{id}/checks/vocabulary"),
@@ -422,14 +416,7 @@ async fn sentences_are_rewritten_whole_and_applied_as_shown() {
         .await;
     assert_eq!(versions[0]["cause"], "vocabulary");
     assert_eq!(state["undoable"], json!(["b1", "b2"]));
-    let (s, undone) = app
-        .post(
-            &format!("/api/worksheets/{id}/blocks/b2/undo"),
-            Some(&t),
-            json!({}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{undone}");
+    let undone = app.undo_block(&t, id, "b2").await;
     assert_eq!(
         prompt_of(&undone, "b2", "i5"),
         "What would happen if bees disappeared, according to the text?"
@@ -600,17 +587,7 @@ async fn glosses_print_in_every_version_chosen_and_in_docx_and_pdf() {
             sheet["blocks"][0]["glosses"],
             json!([{ "word": "abandon", "pos": "v.", "meaning_zh": "放棄", "definition_en": "" }])
         );
-        let docx = app
-            .get_raw(
-                &format!(
-                    "/api/worksheets/{id}/export?format=docx&level={level}&audience={audience}"
-                ),
-                &t,
-            )
-            .await;
-        assert_eq!(docx.status, StatusCode::OK);
-        let mut zip = zip_reader(docx.body);
-        let xml = read_entry(&mut zip, "word/document.xml");
+        let xml = app.export_docx(&t, id, level, audience).await;
         assert!(
             xml.contains("Glossary") && xml.contains("(v.) 放棄"),
             "{level}"
@@ -717,16 +694,6 @@ async fn key_vocabulary_meanings_are_not_rounds_of_glossing() {
     assert!(notes[1].contains("第 2 次"), "{notes:?}");
 }
 
-fn zip_reader(bytes: Vec<u8>) -> zip::ZipArchive<std::io::Cursor<Vec<u8>>> {
-    zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap()
-}
-
-fn read_entry(zip: &mut zip::ZipArchive<std::io::Cursor<Vec<u8>>>, name: &str) -> String {
-    let mut xml = String::new();
-    std::io::Read::read_to_string(&mut zip.by_name(name).unwrap(), &mut xml).unwrap();
-    xml
-}
-
 fn pdf_text(bytes: &[u8]) -> String {
     pdf_extract::extract_text_from_mem(bytes).unwrap_or_default()
 }
@@ -745,14 +712,7 @@ async fn a_replacement_never_rewrites_a_past_exams_sentence() {
     c["chosen"] = json!({ "settings": { "output": "pattern", "real_examples": [
         { "material_id": 1, "text": quoted, "label": "114 統測", "source": "exam" }
     ] }, "auto": [], "item_budget": 0, "reasons": [] });
-    let (s, v) = app
-        .put(
-            &format!("/api/worksheets/{id}"),
-            Some(&t),
-            json!({ "content": c }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
+    app.save_worksheet(&t, id, json!({ "content": c })).await;
     let (s, check) = app
         .post(
             &format!("/api/worksheets/{id}/checks/vocabulary"),

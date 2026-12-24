@@ -4,6 +4,7 @@
 //! habit extraction included). The OpenAI calls go to a local stand-in; no network.
 
 use crate::common;
+use common::ai::ai_settings;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -15,7 +16,7 @@ use axum::routing::post;
 use axum::{Json, Router};
 use manna_api::ai::interactions::{insert_interaction, InteractionMeta, Links};
 use manna_api::ai::pipeline::{self, parse_and_check, Outcome};
-use manna_api::ai::{AiSettings, AiSource, LlmRequest};
+use manna_api::ai::LlmRequest;
 use manna_api::config::{AiProviderKind, Config};
 use serde_json::{json, Value};
 
@@ -72,17 +73,7 @@ fn openai(url: &str) -> impl FnOnce(&mut Config) + '_ {
 }
 
 fn use_model(app: &common::TestApp, model: &str) {
-    app.state.ai.set_active(
-        AiSettings {
-            kind: AiProviderKind::OpenAi,
-            model: model.into(),
-            effort: "medium".into(),
-            timeout_secs: 60,
-            thinking: false,
-            compared: false,
-        },
-        AiSource::Admin,
-    );
+    app.use_model(ai_settings(AiProviderKind::OpenAi, model));
 }
 
 /// `(id, attempt, retry_of, status, output, check_results, usage)` of a call.
@@ -112,17 +103,14 @@ async fn a_core_assist_call_that_ran_away_is_kept_and_regenerated_once() {
     let app = test_app!();
     let t = app.teacher("T-LOG-1", "general").await;
     let unit = app.create_unit(&t, "Unit runaway").await;
-    let (s, core) = app
-        .put(
-            &format!("/api/units/{unit}/core/draft"),
-            Some(&t),
-            json!({ "focuses": [{ "position": 1, "big_idea": "倒裝句", "responses": {
-                "Q1": { "answer": "學生能用倒裝句描述兩個優點 FAKE_RUNAWAY",
-                        "status": "filled", "content_source": "self" } } }] }),
+    let focus = app
+        .save_focus(
+            &t,
+            unit,
+            "倒裝句",
+            &[("Q1", "學生能用倒裝句描述兩個優點 FAKE_RUNAWAY")],
         )
         .await;
-    assert_eq!(s, StatusCode::OK, "{core}");
-    let focus = core["focuses"][0]["id"].as_i64().unwrap();
 
     let (s, r) = app
         .post(

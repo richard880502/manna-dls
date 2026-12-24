@@ -15,7 +15,7 @@ import type {
 import { worksheetConfig } from "../components/worksheet/useWorksheet";
 import { prepConfig } from "../lib/prep";
 import { prepSession, prepTurn } from "../test/fixtures/prep";
-import { worksheetContent, worksheetState, wsSheet } from "../test/fixtures/worksheet";
+import { worksheetContent, worksheetState, wsSheet, umbrellaMaterial } from "../test/fixtures/worksheet";
 import { baseRoutes, mockApi, renderApp, respond, signIn, type MockCall } from "../test/mockApi";
 
 const S7 = "/api/prep-sessions/7";
@@ -64,11 +64,7 @@ const worksheet = (id: number, title: string, version = 3): WorksheetState => wo
   version_no: version,
   created_at: "2026-11-25T08:00:00Z",
   updated_at: "2026-11-25T08:00:00Z",
-  material: {
-    title,
-    paragraphs: [{ id: "p1", text: "Mrs. Lin put an umbrella stand outside her shop." }],
-    source: { kind: "library", lesson_id: null, material_version_no: null, note: "", material_id: 5 },
-  },
+  material: umbrellaMaterial(title),
   versions_count: version,
   saved_at: "2026-11-25T08:00:00Z",
   content: worksheetContent([], { levels: ["standard"] }),

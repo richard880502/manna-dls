@@ -64,14 +64,7 @@ async fn make_with(
         }
     })
     .await;
-    let (s, v) = app
-        .put(
-            &format!("/api/worksheets/{id}"),
-            Some(t),
-            json!({"title": title}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
+    app.save_worksheet(t, id, json!({"title": title})).await;
     id
 }
 
@@ -83,14 +76,7 @@ async fn make(app: &common::TestApp, t: &str, title: &str) -> i64 {
 async fn edit(app: &common::TestApp, t: &str, id: i64, f: impl FnOnce(&mut Value)) {
     let mut content = app.worksheet(t, id).await["content"].clone();
     f(&mut content);
-    let (s, v) = app
-        .put(
-            &format!("/api/worksheets/{id}"),
-            Some(t),
-            json!({"content": content}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
+    app.save_worksheet(t, id, json!({"content": content})).await;
 }
 
 fn block_mut<'a>(c: &'a mut Value, id: &str) -> &'a mut Value {
@@ -179,16 +165,7 @@ async fn assert_prints_everywhere(
                 assert_eq!(n, expected, "{level} {audience}");
             }
             for format in ["docx", "pdf"] {
-                let path = format!(
-                    "/api/worksheets/{id}/export?format={format}&level={level}&audience={audience}"
-                );
-                let r = app.get_raw(&path, t).await;
-                assert_eq!(
-                    r.status,
-                    StatusCode::OK,
-                    "{format} {level} {audience}: {}",
-                    String::from_utf8_lossy(&r.body)
-                );
+                let r = app.export_worksheet(t, id, format, level, audience).await;
                 assert!(r.body.len() > 500);
             }
         }
@@ -1248,32 +1225,23 @@ async fn nothing_that_belongs_to_the_owners_comes_along() {
     let me = app.teacher("T-PRIV-ME", "general").await;
     let unit = app.create_unit(&owner, "SECRET-UNIT-TITLE-FALCON").await;
     let lesson = app.create_lesson(&owner, unit, PRIVATE_LESSON).await;
-    let (s, class) = app
-        .post(
-            "/api/classes",
-            Some(&owner),
-            json!({"name": PRIVATE_CLASS, "class_profile": ""}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{class}");
+    let class = app.create_class(&owner, PRIVATE_CLASS, "").await;
     let a = make_with(
         &app,
         &owner,
         "Private A",
         &passage(""),
         &["standard"],
-        json!({"lesson_id": lesson, "class_id": class["id"], "request": PRIVATE_REQUEST}),
+        json!({"lesson_id": lesson, "class_id": class, "request": PRIVATE_REQUEST}),
     )
     .await;
-    let (s, v) = app
-        .put(
-            &format!("/api/worksheets/{a}"),
-            Some(&owner),
-            json!({"brief": {"tasks": [], "warmup": [PRIVATE_SEED_TASK], "vocabulary": [],
+    app.save_worksheet(
+        &owner,
+        a,
+        json!({"brief": {"tasks": [], "warmup": [PRIVATE_SEED_TASK], "vocabulary": [],
                              "exit_ticket": []}}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
+    )
+    .await;
     sqlx::query("UPDATE worksheets SET material = jsonb_set(material, '{source,note}', to_jsonb($2::text)) WHERE id = $1")
         .bind(a)
         .bind(PRIVATE_NOTE)
@@ -1647,15 +1615,7 @@ async fn adapt_mode_takes_the_chosen_text_and_marks_every_block_pending() {
     })
     .await;
     let new_text = "SECRET-NEW-TEXT-KITE first paragraph.\n\nSecond paragraph of the new text.";
-    let (s, m) = app
-        .post(
-            "/api/materials",
-            Some(&me),
-            json!({"kind": "text", "title": "New lesson text", "text": new_text}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{m}");
-    let material_id = m["id"].as_i64().unwrap();
+    let material_id = app.paste_id(&me, "New lesson text", new_text).await;
 
     let (s, v) = compose(
         &app,
@@ -1755,14 +1715,7 @@ async fn the_mode_and_its_text_are_checked_before_anything_is_made() {
     let other = app.teacher("T-ADP3-X", "general").await;
     let a = make(&app, &owner, "Mode check").await;
     share(&app, &owner, a, "name", true).await;
-    let (s, hers) = app
-        .post(
-            "/api/materials",
-            Some(&other),
-            json!({"kind": "text", "title": "Hers", "text": "Not yours to use."}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{hers}");
+    let hers = app.paste(&other, "Hers", "Not yours to use.").await;
     let before = count(&app, "SELECT count(*) FROM worksheets").await;
     for (body, what) in [
         (json!({"mode": "adapt"}), "no text"),
@@ -1831,14 +1784,7 @@ async fn composing_with_adapt_rewrites_every_block_for_the_new_text_and_applies_
     let a = make(&app, &owner, "E2E A").await;
     let mine = make(&app, &me, "E2E mine").await;
     share(&app, &owner, a, "name", true).await;
-    let (s, m) = app
-        .post(
-            "/api/materials",
-            Some(&me),
-            json!({"kind": "text", "title": "Her text", "text": passage("")}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{m}");
+    let m = app.paste(&me, "Her text", &passage("")).await;
 
     let (s, v) = compose(
         &app,

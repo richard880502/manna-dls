@@ -2,18 +2,15 @@ import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import { piTeacher, baseRoutes, mockApi, renderApp, respond, signIn } from "../test/mockApi";
+import { aiModelSettings } from "../test/fixtures/admin";
 
-const envValue = { provider: "openai_compatible", model: "gemma-4-31B-it", effort: "medium", timeout_secs: 120 };
-const aiModel = {
+const envValue = { provider: "openai_compatible", model: "gemma-4-31B-it", effort: "medium", timeout_secs: 120, thinking: false };
+const aiModel = aiModelSettings({
   active: envValue,
-  source: "env",
-  changed_by: null,
-  changed_at: null,
   env_default: envValue,
   providers: [{ id: "openai_compatible", label: "國網中心（NCHC）", available: true, models: ["gemma-4-31B-it"], uses_effort: false, efforts: ["default", "low", "medium", "high"], uses_thinking: true, thinking_models: [] }],
   efforts: ["low", "medium"],
-  timeout_range: { min: 30, max: 900 },
-};
+});
 const traffic = (now: object = {}, hour: object = {}) => ({
   now: { max_running: 6, running: 4, queued: 7, oldest_wait_secs: 38, queue_enabled: true, quota_blocked_secs: null, ...now },
   last_hour: {

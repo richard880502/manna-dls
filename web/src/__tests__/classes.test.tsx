@@ -4,7 +4,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
-import type { ClassDetail, CreateClassRequest, LessonRun, RunDetail, SchoolClass } from "../api/types";
+import type { ClassDetail, CreateClassRequest, LessonRun, SchoolClass } from "../api/types";
 import { emptyContent } from "../lib/sop";
 import { CURRENT_CLASS_STORAGE_KEY } from "../lib/storage";
 import {
@@ -23,6 +23,7 @@ import {
   type MockCall,
 } from "../test/mockApi";
 import { itemTexts, metaItems, rowItems } from "../test/metaList";
+import { lessonRun, runDetail } from "../test/fixtures/lesson";
 
 const class3 = schoolClass({ id: 3, name: "高一 3 班", class_profile: "三班：不太敢開口" });
 const class7 = schoolClass({ id: 7, name: "高一 7 班", class_profile: "七班：活潑、愛發言", position: 2 });
@@ -32,22 +33,7 @@ const shared = unitWith({ id: 1, title: "L3 倒裝句", classes: [classRef(class
 const onlyClass3 = unitWith({ id: 1, title: "L3 倒裝句", classes: [classRef(class3)] });
 const inLibraryOnly = unitWith({ id: 2, title: "L4 假設語氣", lesson_count: 0, core_status: "none" });
 
-const run = (overrides: Partial<LessonRun> = {}): LessonRun => ({
-  id: 9,
-  lesson_id: 7,
-  lesson_title: "第 1 課：Not only… but also",
-  unit_id: 1,
-  unit_title: "L3 倒裝句",
-  started_at: "2026-11-12T01:00:00Z",
-  ended_at: null,
-  review_completed_at: null,
-  good_count: 0,
-  stuck_count: 0,
-  class_id: null,
-  class_name: null,
-  ...overrides,
-});
-const runDetail = (r: LessonRun): RunDetail => ({ ...r, events: [], plan: null, remotes: [] });
+const run = (overrides: Partial<LessonRun> = {}): LessonRun => lessonRun({ unit_title: "L3 倒裝句", ...overrides });
 const ended = { ended_at: "2026-11-12T02:00:00Z" };
 
 /** Everything the lesson page of lesson 7 (unit 1) loads. */

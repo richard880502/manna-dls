@@ -14,6 +14,7 @@ import {
   unit,
   type MockCall,
 } from "../test/mockApi";
+import { aiModelSettings } from "../test/fixtures/admin";
 
 const CORE = "/api/units/1/core";
 const EXAMPLE = "/api/units/1/core/example";
@@ -123,18 +124,6 @@ const CSV =
   "A-Q5,Battling Fake News,龍騰英文 5,文本讀寫,讀寫任務可以帶著學生查證來源,Q5,這個重點在真實溝通裡要做什麼？,內文二,初稿,2026-11-20\n" +
   "B-Q1,Bodies Speak Louder Than Words,龍騰英文 5,口語表達,身體動作可以把抽象重點演出來,Q1,這個重點在真實溝通裡要做什麼？,內文三,初稿,2026-11-20\n";
 
-const aiValue = { provider: "fake", model: "fake-model", effort: "medium", timeout_secs: 60 };
-const aiModel = {
-  active: aiValue,
-  source: "env",
-  changed_by: null,
-  changed_at: null,
-  env_default: aiValue,
-  providers: [],
-  efforts: ["low", "medium", "high"],
-  timeout_range: { min: 30, max: 900 },
-};
-
 const pi = { ...piTeacher, research_id: "PI-01" };
 
 function adminRoutes(extra: Record<string, unknown> = {}) {
@@ -144,7 +133,7 @@ function adminRoutes(extra: Record<string, unknown> = {}) {
     "GET /api/me": pi,
     "GET /api/admin/settings": { route_choice_enabled: true },
     "GET /api/admin/accounts": [],
-    "GET /api/admin/ai-model": aiModel,
+    "GET /api/admin/ai-model": aiModelSettings(),
     "GET /api/admin/prompts": { groups: [], registry: [], try_keys: [], prompts: [] },
     "GET /api/admin/core-examples": examples,
     "POST /api/admin/core-examples/import": () => {

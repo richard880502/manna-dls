@@ -1,6 +1,6 @@
 import { act, render, screen } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router";
-import { vi } from "vitest";
+import { expect, vi } from "vitest";
 import type {
   AppConfig,
   ClassDetail,
@@ -145,6 +145,13 @@ export async function settleAutosave(_user?: unknown) {
 export function renderApp(path: string | { pathname: string; state?: unknown; key?: string }) {
   const router = createMemoryRouter([{ path: "*", element: <App /> }], { initialEntries: [path] });
   return { router, ...render(<RouterProvider router={router} />) };
+}
+
+/** Opens the page of lesson 7 and waits for its heading. */
+export async function openLesson() {
+  const rendered = renderApp("/lessons/7");
+  expect(await screen.findByRole("heading", { name: "第 1 課：Not only… but also", level: 1 })).toBeInTheDocument();
+  return rendered;
 }
 
 export function signIn(token = "test-token") {

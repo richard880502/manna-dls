@@ -7,7 +7,7 @@ use std::io::Cursor;
 use axum::http::StatusCode;
 use serde_json::{json, Value};
 
-use common::community::{ids, simple_worksheet, switch};
+use common::community::{ids, simple_worksheet, switch, unshare};
 use common::db::{count, usage};
 use common::storage::TempDir;
 use common::{Part, TestApp};
@@ -1852,14 +1852,7 @@ async fn a_linked_worksheet_shows_only_under_the_same_name_on_the_wall() {
     assert_eq!(s, StatusCode::OK);
 
     // The worksheet is withdrawn: the link is not shown any more.
-    let (s, _) = app
-        .put(
-            &format!("/api/worksheets/{ws}/share"),
-            Some(&owner),
-            json!({"shared": false}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK);
+    unshare(&app, &owner, ws).await;
     assert_eq!(related(&detail_of(&app, &reader, &id).await), Value::Null);
 
     // With the second switch off nothing of the resource side is served.
@@ -1976,12 +1969,7 @@ async fn remix_saves_once_and_reads_only_live_public_links() {
     assert_eq!(s, StatusCode::OK, "{v}");
     let (_, page) = app.get(&path, Some(&reader)).await;
     assert_eq!(page["original_links"], json!([direct]));
-    app.put(
-        &format!("/api/worksheets/{ws}/share"),
-        Some(&owner),
-        json!({"shared":false}),
-    )
-    .await;
+    unshare(&app, &owner, ws).await;
     let (_, page) = app.get(&path, Some(&reader)).await;
     assert_eq!(page, json!({"items":[],"unavailable":0}));
 }

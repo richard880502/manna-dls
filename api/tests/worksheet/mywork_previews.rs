@@ -23,24 +23,11 @@ use axum::http::{Method, StatusCode};
 use manna_api::worksheet::{store, thumbnail};
 use serde_json::{json, Value};
 
+use super::thumbnails::has_poppler;
+use common::db::usage;
 use common::fixtures::passage;
 use common::storage::TempDir;
 use common::RawResponse;
-
-fn has_poppler() -> bool {
-    if std::process::Command::new("pdftoppm")
-        .arg("-v")
-        .output()
-        .is_ok()
-    {
-        return true;
-    }
-    if std::env::var_os("CI").is_some() {
-        panic!("pdftoppm (poppler-utils) must be installed for the preview tests in CI");
-    }
-    eprintln!("pdftoppm (poppler-utils) is not installed here: checking the 503 instead");
-    false
-}
 
 /// A session from pasted material whose first turn is `kind`, finished.
 async fn session(app: &common::TestApp, t: &str, body: Value) -> Value {
@@ -78,13 +65,6 @@ async fn thumbnail(
 
 fn json_of(r: &RawResponse) -> Value {
     serde_json::from_slice(&r.body).unwrap_or(Value::Null)
-}
-
-async fn exports_logged(app: &common::TestApp) -> i64 {
-    sqlx::query_scalar("SELECT COUNT(*) FROM usage_logs WHERE event = 'worksheet_exported'")
-        .fetch_one(&app.db)
-        .await
-        .unwrap()
 }
 
 // ---------------------------------------------------------------- the list
@@ -192,15 +172,9 @@ async fn a_card_lists_every_worksheet_its_turns_made() {
     let id = ws["id"].as_i64().unwrap();
     let first = ws["turns"][0]["worksheet"]["id"].as_i64().unwrap();
 
-    let (s, v) = app
-        .post(
-            &format!("/api/prep-sessions/{id}/turns"),
-            Some(&t),
-            json!({ "kind": "comprehension" }),
-        )
+    let done = app
+        .add_turn(&t, id, json!({ "kind": "comprehension" }))
         .await;
-    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    let done = app.wait_session(&t, id).await;
     let next = done["turns"].as_array().unwrap().last().unwrap().clone();
     assert_eq!(next["status"], "done", "{next}");
     let second = next["worksheet"]["id"].as_i64().unwrap();
@@ -340,7 +314,11 @@ async fn only_the_owner_gets_a_thumbnail_and_it_is_not_an_export() {
         let (s, _) = app.delete(&format!("/api/worksheets/{id}"), Some(&t)).await;
         assert_eq!(s, StatusCode::OK);
     }
-    assert_eq!(exports_logged(&app).await, 0, "a preview is not an export");
+    assert_eq!(
+        usage(&app, "worksheet_exported").await.len(),
+        0,
+        "a preview is not an export"
+    );
 }
 
 #[tokio::test]
@@ -376,7 +354,7 @@ async fn a_matching_etag_is_answered_without_rendering() {
         thumbnail(&app, id, Some(&t), Some(&stale)).await.status,
         StatusCode::NOT_MODIFIED
     );
-    assert_eq!(exports_logged(&app).await, 0);
+    assert_eq!(usage(&app, "worksheet_exported").await.len(), 0);
 }
 
 #[tokio::test]
@@ -415,5 +393,5 @@ async fn a_worksheet_being_made_has_no_thumbnail_yet() {
     let r = thumbnail(&app, id, Some(&t), None).await;
     assert_eq!(r.status, StatusCode::CONFLICT, "{}", json_of(&r));
     assert!(kept(&dir, id).is_empty(), "nothing is rendered meanwhile");
-    assert_eq!(exports_logged(&app).await, 0);
+    assert_eq!(usage(&app, "worksheet_exported").await.len(), 0);
 }

@@ -13,6 +13,7 @@ import {
   signIn,
   type MockCall,
 } from "../test/mockApi";
+import { communityMine, communityPage, myCard as emptyCard } from "../test/fixtures/community";
 
 /** The four items in the order the home page lists them; only 「我的關鍵字」 is finished. */
 const setupItems = [
@@ -38,43 +39,10 @@ const fourTags = [
 ];
 
 /** A card with nothing turned on: the welcome step must render without asking for anything else. */
-const myCard = {
-  research_id: "T-2026-001",
-  public_name: null,
-  card_key: "c1",
-  avatar: null,
-  intro: "",
-  show_intro: false,
-  stage: "",
-  show_stage: false,
-  subject: "",
-  show_subject: false,
-  show_years: false,
-  years: null,
-  tags: [],
-  hidden: false,
-  text_shown: true,
-};
+const myCard = emptyCard();
 
 /** One unshared worksheet, so 我的分享 shows its empty hint instead of a list. */
-const mineItem = {
-  id: 31,
-  title: "我的學習單",
-  updated_at: "2026-11-21T08:00:00Z",
-  shared: false,
-  shared_at: null,
-  name: null,
-  allow_remix: true,
-  saves: 0,
-  remixes: 0,
-  output: "worksheet",
-  levels: ["standard"],
-  cover: null,
-  hidden: false,
-  note: "",
-  links: [],
-  images: [],
-};
+const mineItem = communityMine();
 
 /** Tags come back renumbered from the labels we sent, like the real endpoint does. */
 const saveTags = (call: MockCall) => ({
@@ -344,9 +312,9 @@ describe("onboarding setup (#313 B)", () => {
 
     mockApi({
       ...baseRoutes({ community_enabled: true }),
-      "GET /api/community/worksheets": () => ({ items: [], total: 0, limit: 24, offset: 0 }),
-      "GET /api/community/saves": () => ({ items: [], total: 0, limit: 24, offset: 0 }),
-      "GET /api/community/mine": () => ({ items: [mineItem], total: 1, limit: 24, offset: 0 }),
+      "GET /api/community/worksheets": () => communityPage([]),
+      "GET /api/community/saves": () => communityPage([]),
+      "GET /api/community/mine": () => communityPage([mineItem]),
     });
     signIn();
     const mine = renderApp("/community?tab=mine");

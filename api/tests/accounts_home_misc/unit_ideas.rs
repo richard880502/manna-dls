@@ -2,16 +2,13 @@
 //! Each test gets its own database.
 
 use crate::common;
+use common::core::filled;
 
 use axum::http::StatusCode;
 use chrono::{DateTime, Utc};
 use serde_json::{json, Value};
 
 use common::TestApp;
-
-fn filled(answer: &str) -> Value {
-    json!({ "answer": answer, "status": "filled", "content_source": "self" })
-}
 
 async fn save(app: &TestApp, token: &str, unit: i64, focuses: Value) -> Value {
     let (s, core) = app

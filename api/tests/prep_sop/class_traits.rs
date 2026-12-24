@@ -23,23 +23,14 @@ fn logged_chars(class_text: &str) -> usize {
 
 /// A finished 課堂活動 for a class with `profile`: `(session, turn)`.
 async fn activity(app: &common::TestApp, t: &str, profile: &str, marker: &str) -> (i64, Value) {
-    let (s, class) = app
-        .post(
-            "/api/classes",
-            Some(t),
-            json!({ "name": "高一仁", "class_profile": profile }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{class}");
-    let (s, v) = app
-        .post(
-            "/api/prep-sessions",
-            Some(t),
-            json!({ "kind": "activity", "class_id": class["id"],
+    let class = app.create_class(t, "高一仁", profile).await;
+    let v = app
+        .create_prep_session(
+            t,
+            json!({ "kind": "activity", "class_id": class,
                     "material": { "title": "The Umbrella Stand", "text": passage(marker) } }),
         )
         .await;
-    assert_eq!(s, StatusCode::CREATED, "{v}");
     let id = v["id"].as_i64().unwrap();
     let done = app.wait_session(t, id).await;
     let turn = last_turn(&done);

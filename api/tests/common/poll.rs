@@ -53,6 +53,45 @@ impl TestApp {
         self.wait_worksheet(token, id).await
     }
 
+    /// Regenerates one block (202), waits for the jobs and returns the worksheet.
+    pub async fn regenerate_block(&self, token: &str, id: i64, block: &str) -> Value {
+        let (s, v) = self
+            .post(
+                &format!("/api/worksheets/{id}/blocks/{block}/regenerate"),
+                Some(token),
+                json!({}),
+            )
+            .await;
+        assert_eq!(s, StatusCode::ACCEPTED, "{v}");
+        self.wait_worksheet(token, id).await
+    }
+
+    /// Takes back the last change of one block (200) and returns the worksheet.
+    pub async fn undo_block(&self, token: &str, id: i64, block: &str) -> Value {
+        let (s, v) = self
+            .post(
+                &format!("/api/worksheets/{id}/blocks/{block}/undo"),
+                Some(token),
+                json!({}),
+            )
+            .await;
+        assert_eq!(s, StatusCode::OK, "{v}");
+        v
+    }
+
+    /// Makes the other two versions (202), waits for the jobs and returns the worksheet.
+    pub async fn differentiate(&self, token: &str, id: i64) -> Value {
+        let (s, v) = self
+            .post(
+                &format!("/api/worksheets/{id}/differentiate"),
+                Some(token),
+                json!({}),
+            )
+            .await;
+        assert_eq!(s, StatusCode::ACCEPTED, "{v}");
+        self.wait_worksheet(token, id).await
+    }
+
     pub async fn wait_session(&self, token: &str, id: i64) -> Value {
         self.poll_until(
             &format!("/api/prep-sessions/{id}"),
@@ -61,6 +100,19 @@ impl TestApp {
             "prep session",
         )
         .await
+    }
+
+    /// Sends a turn (202), waits for it and returns the session.
+    pub async fn add_turn(&self, token: &str, session: i64, body: Value) -> Value {
+        let (s, v) = self
+            .post(
+                &format!("/api/prep-sessions/{session}/turns"),
+                Some(token),
+                body,
+            )
+            .await;
+        assert_eq!(s, StatusCode::ACCEPTED, "{v}");
+        self.wait_session(token, session).await
     }
 
     pub async fn wait_worksheet_jobs(&self, token: &str, id: i64) -> Value {

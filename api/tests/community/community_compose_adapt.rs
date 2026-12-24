@@ -240,14 +240,7 @@ async fn every_block_is_revised_in_turn_and_applied(app: common::TestApp) {
     assert_eq!(versions(&app, ws).await, versions_before + 3);
 
     // The teacher can still take one back (復原), like any adopted proposal.
-    let (s, v) = app
-        .post(
-            &format!("/api/worksheets/{ws}/blocks/{}/undo", blocks[2]),
-            Some(&t),
-            json!({}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
+    app.undo_block(&t, ws, &blocks[2]).await;
     // And the suggestion cards the page lists are not left open for the teacher to press.
     let (_, open) = app
         .get(&format!("/api/worksheets/{ws}/proposals"), Some(&t))
@@ -345,14 +338,7 @@ async fn a_block_taken_out_meanwhile_is_skipped() {
         .as_array_mut()
         .unwrap()
         .retain(|b| b["id"] != blocks[1].as_str());
-    let (s, v) = app
-        .put(
-            &format!("/api/worksheets/{ws}"),
-            Some(&t),
-            json!({"content": content, "base_version_no": st["version_no"]}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
+    app.save_content(&t, ws, &content, &st["version_no"]).await;
     new_passage(&app, &t, ws, "").await;
     begin(&app, ws, tid, &blocks).await;
     let done = until_ended(&app, &t, ws).await;

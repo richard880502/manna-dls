@@ -4,7 +4,7 @@ use axum::http::StatusCode;
 use manna_api::AppState;
 use serde_json::{json, Value};
 
-use super::TestApp;
+use super::{Part, TestApp};
 
 pub const UMBRELLA_1: &str = "Mrs. Lin put an umbrella stand outside her shop on a rainy Monday. A sign said, “Take one if you need it.”";
 pub const UMBRELLA_2: &str = "Her neighbors laughed at the idea. They were sure that every umbrella would be gone within a week.";
@@ -126,6 +126,12 @@ pub fn pdf(pages: &[Vec<Vec<&str>>]) -> Vec<u8> {
             stream.len()
         ));
     }
+    pdf_file(&objects)
+}
+
+/// The PDF file of these objects, numbered from 1 (the first is the catalog), with its
+/// cross-reference table.
+pub fn pdf_file(objects: &[String]) -> Vec<u8> {
     let mut out = b"%PDF-1.4\n".to_vec();
     let mut offsets = Vec::new();
     for (i, object) in objects.iter().enumerate() {
@@ -147,6 +153,19 @@ pub fn pdf(pages: &[Vec<Vec<&str>>]) -> Vec<u8> {
         .as_bytes(),
     );
     out
+}
+
+/// `POST /api/materials/upload` of one file (200): the teacher's new material.
+pub async fn upload(app: &TestApp, t: &str, filename: &str, data: &[u8]) -> Value {
+    let (s, v) = app
+        .post_multipart(
+            "/api/materials/upload",
+            Some(t),
+            &[Part::File("file", filename, data)],
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    v
 }
 
 /// A page with a single paragraph of lines, or with no text at all.
@@ -264,20 +283,18 @@ impl TestApp {
 
     /// A ready template extracted from a pasted two-section worksheet.
     pub async fn ready_template(&self, t: &str) -> i64 {
-        let (s, m) = self
-            .post(
-                "/api/materials",
-                Some(t),
-                json!({ "kind": "text", "title": "L2 Reading Worksheet",
-                        "text": "Name: ____\n\n## Warm-up: [主題]\nWhat do you know?\n\n## Reading: [主題]\n1. Why?" }),
+        let m = self
+            .paste_id(
+                t,
+                "L2 Reading Worksheet",
+                "Name: ____\n\n## Warm-up: [主題]\nWhat do you know?\n\n## Reading: [主題]\n1. Why?",
             )
             .await;
-        assert_eq!(s, StatusCode::OK, "{m}");
         let (s, v) = self
             .post(
                 "/api/worksheet-templates",
                 Some(t),
-                json!({ "material_id": m["id"] }),
+                json!({ "material_id": m }),
             )
             .await;
         assert_eq!(s, StatusCode::ACCEPTED, "{v}");

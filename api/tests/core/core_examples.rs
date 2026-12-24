@@ -540,17 +540,14 @@ async fn views_record_the_version_focus_and_unit_type() {
     let unit = app.create_unit(&teacher, "Unit Zeta Writing").await;
 
     // A draft with one focus, saved the way the AI call log tests save one.
-    let (s, draft) = app
-        .put(
-            &format!("/api/units/{unit}/core/draft"),
-            Some(&teacher),
-            json!({ "focuses": [{ "position": 1, "big_idea": "倒裝句", "responses": {
-                "Q1": { "answer": "學生能用倒裝句描述兩個優點",
-                        "status": "filled", "content_source": "self" } } }] }),
+    let focus = app
+        .save_focus(
+            &teacher,
+            unit,
+            "倒裝句",
+            &[("Q1", "學生能用倒裝句描述兩個優點")],
         )
         .await;
-    assert_eq!(s, StatusCode::OK, "{draft}");
-    let focus = draft["focuses"][0]["id"].as_i64().unwrap();
 
     // The one view row records the version shown, the question and the focus.
     let (s, v) = app
@@ -567,17 +564,14 @@ async fn views_record_the_version_focus_and_unit_type() {
 
     // A focus of another teacher is not recorded.
     let other_unit = app.create_unit(&other, "Unit Zeta Writing").await;
-    let (s, draft) = app
-        .put(
-            &format!("/api/units/{other_unit}/core/draft"),
-            Some(&other),
-            json!({ "focuses": [{ "position": 1, "big_idea": "倒裝句", "responses": {
-                "Q1": { "answer": "學生能用倒裝句描述兩個優點",
-                        "status": "filled", "content_source": "self" } } }] }),
+    let other_focus = app
+        .save_focus(
+            &other,
+            other_unit,
+            "倒裝句",
+            &[("Q1", "學生能用倒裝句描述兩個優點")],
         )
         .await;
-    assert_eq!(s, StatusCode::OK, "{draft}");
-    let other_focus = draft["focuses"][0]["id"].as_i64().unwrap();
     let (s, v) = app
         .get(
             &format!("/api/units/{unit}/core/example?question_id=Q1&focus_id={other_focus}"),

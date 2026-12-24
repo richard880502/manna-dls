@@ -494,17 +494,17 @@ const CORE_CELL_COLUMNS: [&str; 20] = [
 /// research export has an `answer_saved` and a `help_layer` event for that cell.
 async fn core_cell_with_help(app: &common::TestApp, token: &str) -> (i64, i64) {
     let unit = app.create_unit(token, "植物的光合作用").await;
-    let (status, core) = app
-        .put(
-            &format!("/api/units/{unit}/core/draft"),
-            Some(token),
-            json!({ "focuses": [{ "position": 1, "big_idea": "植物的光合作用", "responses": {
-                "Q1": { "answer": "先讓學生分享自己曬過太陽的經驗，再引入光合作用的說法。",
-                        "status": "filled", "content_source": "self" } } }] }),
+    let focus_id = app
+        .save_focus(
+            token,
+            unit,
+            "植物的光合作用",
+            &[(
+                "Q1",
+                "先讓學生分享自己曬過太陽的經驗，再引入光合作用的說法。",
+            )],
         )
         .await;
-    assert_eq!(status, StatusCode::OK, "{core}");
-    let focus_id = core["focuses"][0]["id"].as_i64().unwrap();
     let (status, assist) = app
         .post(
             "/api/core/assist",
