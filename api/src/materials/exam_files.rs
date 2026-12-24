@@ -37,10 +37,12 @@ const NOT_PAPERS: [&str; 15] = [
     "反映",
 ];
 const PAPER_WORDS: [&str; 2] = ["試題", "試卷"];
+/// Files in these categories show sample questions, so their text never makes them papers.
+const NOT_BY_TEXT: [&str; 3] = ["課綱", "詞彙表", "考試說明"];
 /// How far into the text 「114 學年度」 is looked for.
 const YEAR_WITHIN: usize = 1_500;
 /// Raise when a file is read differently here, so that every file is read again.
-const RULES_VERSION: i32 = 1;
+const RULES_VERSION: i32 = 2;
 /// The advisory lock that lets one request rebuild at a time.
 const SYNC_LOCK: i64 = 0x4558_414D_0676;
 
@@ -141,13 +143,16 @@ fn year_of(names: Names, paragraphs: &[Paragraph]) -> Option<u32> {
     })
 }
 
-/// Whether the file is a paper, a 參考試卷 included. The text decides only when the names say
-/// nothing.
+/// Whether the file is a paper, a 參考試卷 included. The text decides only when neither the names
+/// nor the category say.
 fn is_paper(names: Names, paragraphs: &[Paragraph]) -> bool {
     if names.has(&NOT_PAPERS) {
         return false;
     }
-    names.has(&PAPER_WORDS) || names.has(&[SAMPLE_WORD]) || {
+    if names.has(&PAPER_WORDS) || names.has(&[SAMPLE_WORD]) {
+        return true;
+    }
+    !NOT_BY_TEXT.contains(&names.category) && {
         let lines: Vec<String> = paragraphs
             .iter()
             .flat_map(|p| p.text.lines())
@@ -860,6 +865,33 @@ mod tests {
             );
             assert_eq!(f.sample, title.contains("參考試卷"), "{title}");
             assert_eq!(f.since, title.contains("起適用"), "{title}");
+        }
+    }
+
+    #[test]
+    fn the_text_decides_only_where_papers_are_filed() {
+        let text = "第 1 至 2 題為題組\n1. Who sells the kites?\n2. When is the fair?";
+        let paragraphs = [Paragraph {
+            id: "p1".into(),
+            no: 1,
+            text: text.into(),
+            page: None,
+            group: None,
+            front: false,
+        }];
+        let role = |category: &str| {
+            let names = Names {
+                title: "英語文課程綱要",
+                filename: None,
+                tags: &[],
+                category,
+            };
+            facts(names, &paragraphs).role
+        };
+        assert_eq!(role(TVET), Role::Paper);
+        assert_eq!(role("其他"), Role::Paper);
+        for category in ["課綱", "詞彙表", GUIDE] {
+            assert_eq!(role(category), Role::Other, "{category}");
         }
     }
 

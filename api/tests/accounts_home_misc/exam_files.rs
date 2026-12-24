@@ -34,6 +34,9 @@ const READING: &str = "閱讀測驗（第 3–4 題）";
 async fn admin_upload(app: &common::TestApp, kb: &str, title: &str, category: &str) -> i64 {
     let text = if title.ends_with("試題") {
         PAPER.join("\n\n")
+    } else if category == "課綱" {
+        // It shows what questions may look like, and is no paper for that.
+        "第1至2題為題組\n\n1. Who sells the kites?\n\n2. When is the fair?".to_string()
     } else {
         format!("This invented file stands for {title}.")
     };
