@@ -5,6 +5,7 @@ import type { PrepTurn, SiopCheck, SiopCheckItem } from "../../api/types";
 import { RATING_LABEL, SIOP_WORDS, checkGroups, checkIsStale, planEditedSince, prepConfig } from "../../lib/prep";
 import { ErrorText, MannaWorking } from "../common";
 import { QueueLine } from "../RunProgress";
+import { useAction } from "../../lib/useAction";
 
 /** The newer of two looks at a turn's check: a later run, or the same run once it finished. */
 function newer(a: SiopCheck | null, b: SiopCheck | null): SiopCheck | null {
@@ -60,8 +61,7 @@ export function SiopCheckPanel({
   const [local, setLocal] = useState<SiopCheck | null>(null);
   /** Whether the teacher opened the results: a new run (重新檢核) shows open again when it is done. */
   const [open, setOpen] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { busy, error, setError, run } = useAction();
   const [pollError, setPollError] = useState<string | null>(null);
   const check = newer(turn.siop_check ?? null, local);
   const running = check?.status === "running";
@@ -90,15 +90,9 @@ export function SiopCheckPanel({
   }
 
   async function rerun() {
-    setBusy(true);
-    setError(null);
-    try {
+    await run(async () => {
       setLocal(await api.rerunSiopCheck(sessionId, turn.id));
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
+    });
   }
 
   const button = (label: string) => (

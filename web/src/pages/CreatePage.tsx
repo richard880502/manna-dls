@@ -59,9 +59,8 @@ import {
   TOTAL_MIN,
   compactCounts,
   countsFor,
-  countsLine,
   countsTotal,
-  estimatedMinutes,
+  planSummary,
   type BloomPresetId,
   type FullCounts,
 } from "../lib/bloom";
@@ -69,11 +68,6 @@ import { MATERIAL_TEXT_MAX } from "../lib/materials";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
 import { useLoad } from "../lib/useLoad";
 import { useWorksheetActivity } from "../lib/useWorksheetActivity";
-
-/** 「8 題，記憶 1、理解 2、應用 2、分析 2、評鑑 1，約 20 分鐘」 */
-export function summaryLine(total: number, counts: FullCounts): string {
-  return [`${total} 題`, countsLine(counts), `約 ${estimatedMinutes(total)} 分鐘`].filter(Boolean).join("，");
-}
 
 /**
  * The generator for one tool (like Eduaide's): 「來做一份 <tool ▾>」, a 內容 card (內容目標 and
@@ -382,7 +376,7 @@ function Generator({ tool }: { tool: Tool }) {
   const summary = mimic
     ? [sample ? styleLine(sampleName(sample)) : null, needed].filter(Boolean).join("，")
     : fields.bloom
-      ? summaryLine(total, counts)
+      ? planSummary(counts).join("，")
       : `${TOOL_NAME[tool]}：${TOOL_BLURB[tool]}`;
 
   // Writing her own objectives closes Manna's drafts. The panel opens right under the fields.

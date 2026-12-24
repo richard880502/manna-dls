@@ -623,9 +623,7 @@ export function StageObjectives({ sop, todayObjective, lessonId }: StageObjectiv
                     key={slot.home}
                     label={objectiveTypeLabel(slot.kind)}
                     job={slot.pending}
-                    onCancelled={() => {
-                      if (slot.pending) void sop.refreshJob(slot.pending.id);
-                    }}
+                    onCancelled={(id) => void sop.refreshJob(id)}
                     onAgain={() => retryRedo(sop, "objectives", slot.pending)}
                   />
                 );

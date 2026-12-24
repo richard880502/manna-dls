@@ -10,7 +10,7 @@ import type {
   WsSheetBlock,
 } from "../../api/types";
 import { isDiscover } from "../pattern";
-import { BLOCK_KIND_LABEL, LEVELS, LEVEL_LABEL } from "./labels";
+import { LEVELS, LEVEL_LABEL } from "./labels";
 
 /** Writing lines under a 簡答題, the same in every version (`ANSWER_LINES` on the server). */
 const LINES = 3;
@@ -212,12 +212,6 @@ export function withoutOwnNumber(prompt: string): string {
   if (/^[0-9]/.test(rest)) return prompt;
   const trimmed = rest.trimStart();
   return trimmed === "" ? prompt : trimmed;
-}
-
-/** The name of a block in the teacher's words, e.g. 「A 暖身」. */
-export function blockName(block: WsBlock, label: string): string {
-  const kind = BLOCK_KIND_LABEL[block.kind];
-  return label ? `${label} ${kind}` : kind;
 }
 
 export function moveBlock(blocks: WsBlock[], id: string, toIndex: number): WsBlock[] {

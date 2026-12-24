@@ -1,4 +1,4 @@
-import { shortDateTime } from "../lib/time";
+import { shortDateTime, millis } from "../lib/time";
 import { InlineConfirm } from "../components/InlineConfirm";
 import { MY_WORK_VIEW_KEY, readStored, writeStored } from "../lib/storage";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -25,6 +25,7 @@ import { LEVEL_LABEL } from "../lib/worksheet";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
 import { MetaList } from "../components/MetaList";
 import { NewPrepMenu } from "../components/shell/NewPrepMenu";
+import { materialTitle } from "../lib/materials";
 
 /** The filter chips. 學習單 covers every worksheet-making kind and the standalone worksheets. */
 type Filter = "all" | "worksheet" | "activity" | "ask" | "stepwise";
@@ -107,7 +108,7 @@ type Item =
  */
 function sessionDetail(s: PrepSessionSummary): string[] {
   const title = sessionTitle(s);
-  const material = s.material ? s.material.title.trim() || "未命名教材" : null;
+  const material = s.material ? materialTitle(s.material) : null;
   let about: string | null = null;
   if (material !== null) {
     if (material !== title) about = `教材：${material}`;
@@ -235,11 +236,6 @@ function shareChoices(item: Item, worksheets: WorksheetSummary[]): ShareChoice[]
   return w ? [{ worksheet: w, label: worksheetName(w) }] : [];
 }
 
-const time = (iso: string) => {
-  const t = Date.parse(iso);
-  return Number.isNaN(t) ? 0 : t;
-};
-
 /**
  * 我的備課: every prep session, every worksheet made outside one and every 逐步設計 lesson, newest
  * first, as cards or a list. What is not done yet says 「草稿」. Every item has 刪除: a session's
@@ -314,7 +310,7 @@ export function PrepListPage() {
         (l): Item => ({ type: "lesson", key: `l${l.id}`, at: l.updated_at, filters: ["stepwise"], lesson: l }),
       ),
     ];
-    return all.sort((a, b) => time(b.at) - time(a.at));
+    return all.sort((a, b) => millis(b.at) - millis(a.at));
   }, [sessions, worksheets, lessons]);
 
   const count = (f: Filter) => (items ? items.filter((i) => f === "all" || i.filters.includes(f)).length : 0);

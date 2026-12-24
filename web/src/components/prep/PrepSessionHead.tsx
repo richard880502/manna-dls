@@ -12,6 +12,7 @@ import { useStoredFlag } from "../../lib/useStoredFlag";
 import { DELETE_CONFIRM, PREP_SESSIONS_CHANGED, sessionTitle } from "../../lib/prep";
 import type { RefObject } from "react";
 import type { SchoolClass } from "../../api/types";
+import { materialTitle } from "../../lib/materials";
 
 export function PrepSessionHead({
   ids,
@@ -76,7 +77,7 @@ export function PrepSessionHead({
     ...(session.class && !(classes ?? []).some((c) => c.id === session.class?.id) ? [session.class] : []),
   ];
   const contextSummary = [
-    session.material ? `教材：${session.material.title.trim() || "未命名教材"}` : session.topic ? `主題：${session.topic}` : null,
+    session.material ? `教材：${materialTitle(session.material)}` : session.topic ? `主題：${session.topic}` : null,
     classOptions.length > 0 ? `班級：${classOptions.find((c) => c.id === session.class?.id)?.name ?? NO_CLASS_LABEL}` : null,
     session.template ? `版型：${session.template.title}` : null,
   ]
@@ -183,7 +184,7 @@ export function PrepSessionHead({
           <span className="prep-context-item">
             教材：
             <button type="button" className="text-link" onClick={() => setViewing(session.material!.id)}>
-              {session.material.title.trim() || "未命名教材"}
+              {materialTitle(session.material)}
             </button>
             {typeof session.material_selected === "number" && typeof session.material_paragraphs === "number" && (
               <span className="prep-selected">，{selectedLine(session.material_selected, session.material_paragraphs)}</span>

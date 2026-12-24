@@ -1,5 +1,5 @@
 import { useId, useMemo, useRef, useState, type ReactNode } from "react";
-import { api, errorMessage } from "../../api/client";
+import { api } from "../../api/client";
 import type { MaterialDetail } from "../../api/types";
 import {
   BACK_STEP,
@@ -22,6 +22,7 @@ import { useLoad } from "../../lib/useLoad";
 import { Dialog, DialogCancel } from "../Dialog";
 import { ErrorText, Loading } from "../common";
 import { LINK_NEEDS_TEXT } from "../library/labels";
+import { useAction } from "../../lib/useAction";
 
 /**
  * Before generating a material of more than 40 paragraphs: it is only said, never refused. The
@@ -173,8 +174,7 @@ export function ParagraphPickerDialog({
   const [picked, setPicked] = useState<Set<string> | null>(null);
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
-  const [saving, setSaving] = useState(false);
-  const [saveError, setSaveError] = useState<string | null>(null);
+  const { busy: saving, error: saveError, run } = useAction();
   const paragraphs = useMemo(() => detail?.paragraphs ?? [], [detail]);
   const chosen = useMemo(() => picked ?? initialSelection(paragraphs, initial), [picked, initial, paragraphs]);
   const runs = useMemo(() => paragraphRuns(paragraphs), [paragraphs]);
@@ -218,15 +218,10 @@ export function ParagraphPickerDialog({
 
   async function save() {
     if (chosen.size === 0 || saving) return;
-    setSaving(true);
-    setSaveError(null);
-    try {
+    await run(async () => {
       await onSave(selectionToSave(paragraphs, chosen));
       onClose();
-    } catch (err) {
-      setSaveError(errorMessage(err));
-      setSaving(false);
-    }
+    }, { keepBusyOnSuccess: true });
   }
 
   return (
@@ -347,8 +342,7 @@ export function MaterialTextDialog({
   const { detail, error } = useMaterialDetail(materialId);
   const [title, setTitle] = useState<string | null>(null);
   const [text, setText] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-  const [saveError, setSaveError] = useState<string | null>(null);
+  const { busy: saving, error: saveError, run } = useAction();
   const editable = detail?.origin === "paste" || detail?.origin === "url";
   const link = detail?.origin === "url" ? detail.url : null;
   const shownTitle = title ?? detail?.title ?? "";
@@ -357,9 +351,7 @@ export function MaterialTextDialog({
 
   async function save() {
     if (!detail || shownText.trim() === "" || saving) return;
-    setSaving(true);
-    setSaveError(null);
-    try {
+    await run(async () => {
       const saved = await api.updateLibraryMaterial(detail.id, {
         title: shownTitle.trim(),
         text: shownText,
@@ -367,10 +359,7 @@ export function MaterialTextDialog({
       });
       await onSaved(saved);
       onClose();
-    } catch (err) {
-      setSaveError(errorMessage(err));
-      setSaving(false);
-    }
+    }, { keepBusyOnSuccess: true });
   }
 
   return (

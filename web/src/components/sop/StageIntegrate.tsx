@@ -127,7 +127,7 @@ export function StageIntegrate({ sop, onGoToStage }: StageProps) {
                 label={`第 ${p.no} 段`}
                 job={offer.job}
                 onAgain={() => again(p, null)}
-                onCancelled={() => void sop.refreshJob(offer.job.id)}
+                onCancelled={(id) => void sop.refreshJob(id)}
               />
             )}
             {offer?.kind === "entry" && (

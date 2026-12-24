@@ -1,9 +1,9 @@
 import { useId, useState, type ReactNode } from "react";
-import { errorMessage } from "../../api/client";
 import type { DraftDecision, DraftEvidence, DraftFixAt, DraftReview } from "../../api/types";
 import { RATING_LABEL } from "../../lib/prep";
 import { ErrorText } from "../common";
 import { RevisionHelp } from "./RevisionHelp";
+import { useAction } from "../../lib/useAction";
 
 export const DECISIONS = {
   revise: "我會修改",
@@ -76,20 +76,13 @@ export function ItemDecisions({ item, previous, label, onSave }: {
   const id = useId();
   const [keepOpen, setKeepOpen] = useState(false);
   const [reason, setReason] = useState(previous?.reason ?? "");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const { busy, error, run } = useAction();
 
   async function save(choice: DraftDecision["choice"]) {
-    setBusy(true);
-    setError("");
-    try {
+    await run(async () => {
       await onSave({ item_id: item, choice, reason: choice === "keep" ? reason.trim() : "" });
       setKeepOpen(false);
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
+    });
   }
   return (
     <div className="draft-review-decisions" role="group" aria-label={`處理 ${label}`}>

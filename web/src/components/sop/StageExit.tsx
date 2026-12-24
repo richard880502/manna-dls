@@ -191,9 +191,7 @@ export function StageExit({ sop, lessonId }: { sop: SopController; lessonId: num
                 key={slot.home}
                 label={kind ? exitKindLabel(kind) : "題目"}
                 job={slot.pending}
-                onCancelled={() => {
-                  if (slot.pending) void sop.refreshJob(slot.pending.id);
-                }}
+                onCancelled={(id) => void sop.refreshJob(id)}
                 onAgain={() => retryRedo(sop, "exit_ticket", slot.pending)}
               />
             );

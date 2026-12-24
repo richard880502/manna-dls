@@ -3,7 +3,7 @@
 // from the choices made on the way.
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type {
   AiResult,
   SopAnalysisSuggestion,
@@ -756,6 +756,20 @@ describe("step 7: Exit ticket and 產生學習單", () => {
     await waitFor(() => expect(router.state.location.pathname).toBe("/worksheets/12"));
     expect(api.lastBody("POST", "/api/worksheets")).toEqual({ lesson_id: 7 });
     expect(api.callsTo("POST", "/api/worksheets/12/generate")).toHaveLength(1);
+  });
+
+  it("產生學習單 puts the focus on 產生 when nothing is left to save", async () => {
+    signIn();
+    mockApi(routes(sopState()));
+    const user = userEvent.setup();
+    await open();
+    await goToStep(user, /Exit ticket/);
+    // As in a browser: each step renders by itself under the click (act would render them together).
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", false);
+    vi.stubGlobal("event", new MouseEvent("click"));
+    within(document.querySelector(".stage-nav") as HTMLElement).getByRole("button", { name: "產生學習單" }).click();
+    const dialog = within(await screen.findByRole("dialog", { name: "用這些設定產生學習單" }));
+    expect(dialog.getByRole("button", { name: "產生" })).toHaveFocus();
   });
 
   it("step 3 has 顯示學習目標, step 5 the scaffolds' options, step 6 暖身: all saved in the SOP", async () => {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ownNumber, printedNumbers, renumberRefs, withoutOwnNumber } from "../lib/worksheet";
 
-// Mirrors api/src/worksheet/assemble.rs (renumber_refs): the sheet numbers questions through the
+// Mirrors api/src/worksheet/assemble/project.rs (renumber_refs): the sheet numbers questions through the
 // whole worksheet, the model names them by their number in the block.
 describe("renumberRefs", () => {
   const printed = new Map([

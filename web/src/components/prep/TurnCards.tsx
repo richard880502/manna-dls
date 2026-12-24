@@ -11,6 +11,7 @@ import {
 import { PictureOutcomeList } from "./ImageAttach";
 import { SectionTools } from "./SectionTools";
 import { FollowUps } from "./ChatCard";
+import { materialTitle } from "../../lib/materials";
 
 /** 找教學資源: curriculum rows, the teacher's own materials, and the note. */
 export function ResourcesCard({
@@ -42,7 +43,7 @@ export function ResourcesCard({
             {resources.materials.map((m) => (
               <li key={m.id}>
                 <button type="button" className="text-link" onClick={() => onOpenMaterial(m.id)}>
-                  {m.title.trim() || "未命名教材"}
+                  {materialTitle(m)}
                 </button>
               </li>
             ))}

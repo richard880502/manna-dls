@@ -2,7 +2,7 @@ import type { LibraryScope } from "./materials";
 import type { WsBlockKind } from "./worksheet";
 import type { QueueInfo } from "./worksheetRequests";
 
-// ---- 我的學習單版型（docs/WORKSHEET_TEMPLATES_CONTRACT.md）----
+// ---- 我的學習單版型（docs/api/worksheets.md 「Phase 2.5：我的學習單版型」）----
 
 export type WsTemplateStatus = "extracting" | "ready" | "failed";
 

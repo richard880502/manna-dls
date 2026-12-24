@@ -13,6 +13,7 @@ import { usedByText } from "../lib/classes";
 import { UNIT_IDEAS_STATUS } from "../lib/labels";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
 import { MetaList } from "../components/MetaList";
+import { useAction } from "../lib/useAction";
 
 /** 加到班級: which classes use one unit. Each tick is saved at once. */
 function AssignClasses({
@@ -85,8 +86,7 @@ function NewUnitForm({
   const [title, setTitle] = useState("");
   /** "" = 先放在備課庫，不加入班級. */
   const [classId, setClassId] = useState("");
-  const [creating, setCreating] = useState(false);
-  const [createError, setCreateError] = useState<string | null>(null);
+  const { busy: creating, error: createError, setError: setCreateError, run } = useAction();
   const requestClose = useDialogGuard({ busy: creating, dirty: title.trim() !== "" || classId !== "" });
 
   async function onCreate(event: FormEvent) {
@@ -98,14 +98,9 @@ function NewUnitForm({
     }
     const body: CreateUnitRequest = { title: trimmed };
     if (classId) body.class_id = Number(classId);
-    setCreating(true);
-    setCreateError(null);
-    try {
+    await run(async () => {
       onCreated(await api.createUnit(body));
-    } catch (err) {
-      setCreateError(errorMessage(err));
-      setCreating(false);
-    }
+    }, { keepBusyOnSuccess: true });
   }
 
   return (
@@ -326,21 +321,10 @@ export function LibraryPage() {
                   </button>
                   <MoreMenu
                     label={`更多動作「${unit.title}」`}
+                    opener={rowOpener}
                     items={[
-                      {
-                        label: "改名",
-                        onSelect: (from) => {
-                          rowOpener.current = from;
-                          setRenaming(unit);
-                        },
-                      },
-                      {
-                        label: "刪除",
-                        onSelect: (from) => {
-                          rowOpener.current = from;
-                          setDeleting({ ...unit, classes: used });
-                        },
-                      },
+                      { label: "改名", onSelect: () => setRenaming(unit) },
+                      { label: "刪除", onSelect: () => setDeleting({ ...unit, classes: used }) },
                     ]}
                   />
                 </div>

@@ -74,11 +74,11 @@ export function versionCode(
   return i < 0 ? null : String.fromCharCode(65 + i);
 }
 
+/** The image types a picture on a worksheet may be. */
+export const PICTURE_ACCEPT = "image/png,image/jpeg,image/webp,image/gif";
+
 /** What the student sheet prints: 「Version A」 (「Version」 keeps it apart from the block letters). */
 export const studentVersionName = (code: string) => `Version ${code}`;
-
-/** The code in the teacher's words: 「A 版」. */
-export const versionLabel = (code: string) => `${code} 版`;
 
 /**
  * A version in the teacher's words with the code its student sheet prints (#538): 「基礎版（A）」,

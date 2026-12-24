@@ -576,7 +576,7 @@ export interface WorksheetState extends WorksheetSummary {
   /** 有上一版可以復原的區塊 id */
   undoable: string[];
   sop_sync: { linked: boolean; changes: number };
-  /** 照哪個版型產生（docs/WORKSHEET_TEMPLATES_CONTRACT.md） */
+  /** 照哪個版型產生（docs/api/worksheets.md 「Phase 2.5：我的學習單版型」） */
   template: WsTemplateRef | null;
   /** 給 Manna 的要求（≤2000），送給每一步的模型 */
   request: string;

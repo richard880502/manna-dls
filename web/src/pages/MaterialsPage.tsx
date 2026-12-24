@@ -10,7 +10,6 @@ import {
   LINK_NEEDS_TEXT,
   PASTE_TO_USE,
   PREVIEW,
-  cardTitle,
   needsPastedText,
   unusableReason,
   usableMaterial,
@@ -21,7 +20,6 @@ import { MaterialTextDialog } from "../components/material/LongMaterial";
 import {
   ADD_WAY_LABEL,
   MaterialAddForm,
-  titleOf,
   useMaterialLibrary,
   type AddWay,
 } from "../components/material/MaterialLibrary";
@@ -30,7 +28,7 @@ import { OcrFollow } from "../components/material/Ocr";
 import { OncePerPage } from "../components/OncePerPage";
 import { RenameDialog } from "../components/RenameDialog";
 import { useApp } from "../context/AppContext";
-import { MATERIAL_TITLE_MAX, formatBytes } from "../lib/materials";
+import { MATERIAL_TITLE_MAX, formatBytes, materialTitle } from "../lib/materials";
 import { ocrOpen } from "../lib/ocr";
 import { can } from "../lib/permissions";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
@@ -138,7 +136,7 @@ function MyMaterials() {
             onAdded={(m) => {
               setAdding(null);
               setReading(ocrOpen(m.ocr) ? m : null);
-              listChanged(`已加入「${titleOf(m)}」。`);
+              listChanged(`已加入「${materialTitle(m)}」。`);
             }}
           />
         </Dialog>
@@ -154,7 +152,7 @@ function MyMaterials() {
           material={reading}
           onDone={(m) => {
             setReading(null);
-            listChanged(`「${titleOf(m)}」的文字辨識好了。${m.ocr?.error ? m.ocr.error : ""}`);
+            listChanged(`「${materialTitle(m)}」的文字辨識好了。${m.ocr?.error ? m.ocr.error : ""}`);
           }}
         />
       )}
@@ -165,7 +163,7 @@ function MyMaterials() {
         refreshSignal={changed}
         empty={<p className="empty-line">還沒有教材。{library && "上傳檔案、貼上文字或加入網址，就能在出題和學習單裡取用。"}</p>}
         renderActions={(card) => {
-          const title = cardTitle(card);
+          const title = materialTitle(card);
           return (
             <>
               <button
@@ -204,21 +202,10 @@ function MyMaterials() {
               )}
               <MoreMenu
                 label={`更多動作「${title}」`}
+                opener={opener}
                 items={[
-                  {
-                    label: "改名",
-                    onSelect: (from) => {
-                      opener.current = from;
-                      setRenaming(card);
-                    },
-                  },
-                  {
-                    label: "刪除",
-                    onSelect: (from) => {
-                      opener.current = from;
-                      setDeleting(card);
-                    },
-                  },
+                  { label: "改名", onSelect: () => setRenaming(card) },
+                  { label: "刪除", onSelect: () => setDeleting(card) },
                 ]}
               />
               {/* Last, so it takes the line under the buttons rather than splitting them. */}
@@ -249,7 +236,7 @@ function MyMaterials() {
           onSave={async (title) => {
             const saved = await api.updateLibraryMaterial(renaming.id, { title });
             setRenaming(null);
-            listChanged(`已改名為「${titleOf(saved)}」。`);
+            listChanged(`已改名為「${materialTitle(saved)}」。`);
           }}
         />
       )}
@@ -264,7 +251,7 @@ function MyMaterials() {
           onSaved={(saved) => {
             // The card has text once the list is read again; then its 用這篇出題 opens.
             setJustFilled(saved.id);
-            listChanged(`已存好「${titleOf(saved)}」的內文，選一個出題方式。`);
+            listChanged(`已存好「${materialTitle(saved)}」的內文，選一個出題方式。`);
           }}
         />
       )}
@@ -276,7 +263,7 @@ function MyMaterials() {
           onDone={() => {
             if (viewing === deleting.id) setViewing(null);
             setDeleting(null);
-            listChanged(`已永久刪除「${titleOf(deleting)}」。`);
+            listChanged(`已永久刪除「${materialTitle(deleting)}」。`);
           }}
         />
       )}

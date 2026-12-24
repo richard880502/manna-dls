@@ -204,9 +204,7 @@ export function StageWarmup({ sop, lessonId }: { sop: SopController; lessonId: n
                 key={slot.home}
                 label={`暖身活動 ${slot.home + 1}`}
                 job={slot.pending}
-                onCancelled={() => {
-                  if (slot.pending) void sop.refreshJob(slot.pending.id);
-                }}
+                onCancelled={(id) => void sop.refreshJob(id)}
                 onAgain={() => retryRedo(sop, "warmup", slot.pending)}
               />
             );
@@ -293,9 +291,7 @@ export function StageWarmup({ sop, lessonId }: { sop: SopController; lessonId: n
           <RedoPending
             label="關鍵字彙"
             job={vocabularySlot.pending}
-            onCancelled={() => {
-              if (vocabularySlot.pending) void sop.refreshJob(vocabularySlot.pending.id);
-            }}
+            onCancelled={(id) => void sop.refreshJob(id)}
             onAgain={() => retryRedo(sop, "warmup", vocabularySlot.pending)}
           />
         )}

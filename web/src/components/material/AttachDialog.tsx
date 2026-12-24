@@ -1,6 +1,6 @@
 import { useId, useRef, useState } from "react";
 import type { MaterialPurpose } from "../../api/types";
-import { MATERIAL_TEXT_MAX, MATERIAL_TITLE_MAX, UPLOAD_WARNING } from "../../lib/materials";
+import { MATERIAL_TEXT_MAX, MATERIAL_TITLE_MAX, UPLOAD_WARNING, materialTitle } from "../../lib/materials";
 import { Dialog } from "../Dialog";
 import { Icon, type IconName } from "../Icon";
 import { useFirstOnPage } from "../OncePerPage";
@@ -57,7 +57,7 @@ export function PrivacyReminder() {
 /** What a choice shows on its chip. */
 export function choiceTitle(choice: MaterialChoice): string {
   if (choice.way === "paste") return choice.title.trim() || "貼上的文字";
-  return choice.picked?.title.trim() || "未命名教材";
+  return materialTitle(choice.picked);
 }
 
 /**

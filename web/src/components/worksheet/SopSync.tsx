@@ -4,6 +4,7 @@ import type { SopSyncPreview } from "../../api/types";
 import { ErrorText } from "../common";
 import { Dialog } from "../Dialog";
 import type { WorksheetController } from "./useWorksheet";
+import { useAction } from "../../lib/useAction";
 
 const ACTION_LABEL = { add: "新增到課例", update: "更新課例", remove: "從課例拿掉" } as const;
 
@@ -93,19 +94,13 @@ function SyncDialog({
   const [picked, setPicked] = useState<Set<string>>(
     () => new Set(preview.changes.filter((c) => c.action !== "remove").map((c) => c.key)),
   );
-  const [sending, setSending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { busy: sending, error, run } = useAction();
 
   async function confirm() {
-    setSending(true);
-    setError(null);
-    try {
+    await run(async () => {
       await api.applyWorksheetSopSync(worksheetId, [...picked], preview);
       onDone();
-    } catch (err) {
-      setError(errorMessage(err));
-      setSending(false);
-    }
+    }, { keepBusyOnSuccess: true });
   }
 
   return (

@@ -1,8 +1,10 @@
 import { MannaWorking } from "../common";
 import { useBlobUrl } from "../../lib/useBlobUrl";
 import { useId, useState } from "react";
-import { api, errorMessage } from "../../api/client";
+import { api } from "../../api/client";
 import type { WorksheetImages, WsImageSlotKind, WsImageStatus, WsSheetImage, WsSlotImage } from "../../api/types";
+import { PICTURE_ACCEPT } from "../../lib/worksheet";
+import { useAction } from "../../lib/useAction";
 
 /**
  * 學習單的圖片 (docs/API.md「學習單的圖片」): one picture slot of a block, drawn after the block's
@@ -66,31 +68,21 @@ export interface PictureActions {
   disabled?: boolean;
 }
 
-const ACCEPT = "image/png,image/jpeg,image/webp,image/gif";
-
 function Tools({ view, actions, name }: { view: PictureView; actions: PictureActions; name: string }) {
   const ids = useId();
   const [hinting, setHinting] = useState(false);
   const [hint, setHint] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { busy, error, run: runAction } = useAction();
   const enabled = actions.images?.enabled ?? false;
   const left = actions.images?.regenerations_left ?? 0;
   const open = isOpenStatus(view.status);
   const off = busy || actions.disabled === true;
 
   async function run(call: () => Promise<WorksheetImages>) {
-    setBusy(true);
-    setError(null);
-    try {
+    const result = await runAction(async () => {
       actions.onImages(await call());
-      return true;
-    } catch (err) {
-      setError(errorMessage(err));
-      return false;
-    } finally {
-      setBusy(false);
-    }
+    });
+    return result.ok;
   }
 
   const redraw = async () => {
@@ -145,7 +137,7 @@ function Tools({ view, actions, name }: { view: PictureView; actions: PictureAct
         換成我的圖
         <input
           type="file"
-          accept={ACCEPT}
+          accept={PICTURE_ACCEPT}
           className="sr-only"
           aria-label={`換成我的圖 ${name}`}
           disabled={off}

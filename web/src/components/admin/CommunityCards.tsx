@@ -4,7 +4,7 @@ import { useAction } from "../../lib/useAction";
 import { useLoad } from "../../lib/useLoad";
 import { date } from "../../lib/time";
 import type { AdminCommunityCard, AdminCommunityCardReport } from "../../api/types";
-import { ErrorText, Loading } from "../common";
+import { ErrorText, Loading, ShowMoreButton } from "../common";
 import { Avatar } from "../avatar/Avatar";
 
 type Filter = "all" | "shown" | "hidden" | "reported";
@@ -195,16 +195,7 @@ export function CommunityCards() {
         </ul>
       )}
       {list !== null && cards.data !== null && list.length < cards.data.total && (
-        <p className="lib-more">
-          <button
-            type="button"
-            className="secondary-button"
-            disabled={more.busy || refresh.busy}
-            onClick={() => void loadMore()}
-          >
-            {more.busy ? "載入中…" : "顯示更多"}
-          </button>
-        </p>
+        <ShowMoreButton busy={more.busy} disabled={more.busy || refresh.busy} onMore={() => void loadMore()} />
       )}
     </section>
   );

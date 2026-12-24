@@ -4,6 +4,7 @@ import { MAX_TAG_CHARS, MAX_TAGS, type TeacherTag } from "../../api/types";
 import { ErrorText, Loading } from "../common";
 import type { KeywordsOnCard } from "./myCard";
 import { WhoSees } from "./ProfileRow";
+import { useAction } from "../../lib/useAction";
 
 /** Shown as one-click starters, so an empty set is not a blank page. */
 export const KEYWORD_EXAMPLES: readonly string[] = ["高二英文", "技高", "閱讀理解", "學測作文"];
@@ -26,8 +27,7 @@ export function KeywordsEditor(props: {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const [draft, setDraft] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const { busy, error, setError, run } = useAction();
 
   useEffect(() => {
     let alive = true;
@@ -50,20 +50,14 @@ export function KeywordsEditor(props: {
 
   async function save(next: string[]) {
     if (tags === null) return;
-    setBusy(true);
-    setError(null);
-    try {
+    await run(async () => {
       const res = await api.saveMyTags(next);
       setTags(res.tags);
       setDraft("");
       onChange?.(res.tags);
       // The sidebar keeps its own copy of the tags, so tell it to refresh.
       window.dispatchEvent(new Event("manna:tags-changed"));
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
+    });
   }
 
   function add(label: string) {
@@ -90,15 +84,7 @@ export function KeywordsEditor(props: {
 
   async function toggleOnCard(id: number, on: boolean) {
     if (card === null) return;
-    setBusy(true);
-    setError(null);
-    try {
-      await card.setOnCard(id, on);
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
+    await run(() => card.setOnCard(id, on));
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {

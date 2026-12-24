@@ -1,6 +1,7 @@
 import { SPLIT_KEY, readStored, writeStored } from "../../lib/storage";
 // 學習單（左）與對話（右）並排時，中間可拖動的分隔線：記住左邊學習單佔容器寬度的百分比。
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { remPx } from "./useSheetScale";
 
 export const DEFAULT_SHARE = 60; // the worksheet on the left, 3:2
 // The panes pad 1.5rem per side (not the 2.5rem page gutter), so 22rem leaves ~19rem of conversation: the
@@ -9,14 +10,6 @@ export const MIN_CHAT_REM = 22;
 export const MIN_SHEET_REM = 32;
 const STEP = 2;
 const BIG_STEP = 10;
-
-function remPx(): number {
-  try {
-    return parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
-  } catch {
-    return 16;
-  }
-}
 
 /** The worksheet (left) pane's allowed share, percent. Too narrow for both minimums → only the default. */
 export function boundsFor(width: number): { min: number; max: number } {

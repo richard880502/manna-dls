@@ -24,7 +24,7 @@ import {
 import { PLATFORM_TEMPLATE_DELETE_NOTE, PlatformDeleteDialog } from "../components/library/PlatformDeleteDialog";
 import { Tabs } from "../components/Tabs";
 import { DeleteMaterialDialog } from "../components/material/DeleteMaterialDialog";
-import { MaterialAddForm, titleOf, useMaterialLibrary } from "../components/material/MaterialLibrary";
+import { MaterialAddForm, useMaterialLibrary } from "../components/material/MaterialLibrary";
 import { MaterialViewer } from "../components/material/MaterialViewer";
 import { OcrFollow } from "../components/material/Ocr";
 import { OncePerPage } from "../components/OncePerPage";
@@ -35,6 +35,7 @@ import { ocrFailed, ocrFailedLine, ocrOpen } from "../lib/ocr";
 import { NO_TEXT_MESSAGE, TEMPLATES_INTRO, templateDeleteConsequences } from "../lib/templates";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
 import { MetaList } from "../components/MetaList";
+import { materialTitle } from "../lib/materials";
 
 const TABS: ReadonlyArray<readonly [TemplateArea, string]> = [
   ["platform", TEMPLATE_AREA_LABEL.platform],
@@ -189,7 +190,7 @@ function OrphanSamples({
       </p>
       <ul className="orphan-list">
         {samples.map((m) => {
-          const title = titleOf(m);
+          const title = materialTitle(m);
           const added = `${m.origin === "upload" ? "上傳" : "加入"}於 ${date(m.created_at)}`;
           const meta = m.filename && m.filename !== m.title.trim() ? [m.filename, added] : [added];
           return (
@@ -400,29 +401,15 @@ function Templates() {
                 {tab === "platform" && card.scope === "platform" && manages && (
                   <MoreMenu
                     label={`更多動作「${title}」`}
-                    items={[
-                      {
-                        label: "刪除",
-                        onSelect: (from) => {
-                          opener.current = from;
-                          setDeletingPlatform(card);
-                        },
-                      },
-                    ]}
+                    opener={opener}
+                    items={[{ label: "刪除", onSelect: () => setDeletingPlatform(card) }]}
                   />
                 )}
                 {tab === "mine" && card.scope === "personal" && (
                   <MoreMenu
                     label={`更多動作「${title}」`}
-                    items={[
-                      {
-                        label: "刪除",
-                        onSelect: (from) => {
-                          opener.current = from;
-                          setDeleting(card);
-                        },
-                      },
-                    ]}
+                    opener={opener}
+                    items={[{ label: "刪除", onSelect: () => setDeleting(card) }]}
                   />
                 )}
                 {rowError?.id === card.id && <ErrorText message={rowError.message} />}
@@ -438,7 +425,7 @@ function Templates() {
             onView={(id) => setViewing((cur) => (cur === id ? null : id))}
             onDeleted={(sample) => {
               if (viewing === sample.id) setViewing(null);
-              setNotice(`已永久刪除「${titleOf(sample)}」。`);
+              setNotice(`已永久刪除「${materialTitle(sample)}」。`);
             }}
           />
         )}

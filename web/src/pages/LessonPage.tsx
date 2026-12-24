@@ -23,6 +23,7 @@ import { startOrResumeRun } from "../lib/runs";
 import { STAGES, stageName, type StageKey } from "../lib/sop";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
 import { useLoad, useLoadRetry } from "../lib/useLoad";
+import { useAction } from "../lib/useAction";
 
 /** The lesson's worksheets before they load, or when they could not be listed. */
 const NO_WORKSHEETS: WorksheetSummary[] = [];
@@ -137,24 +138,18 @@ function LessonWorkspace({ lessonId }: { lessonId: number }) {
   // The list is a convenience; the lesson page does not depend on it.
   const listed = useLoad(() => api.listWorksheets(lessonId), lessonId, { optional: true }).data;
   const worksheets = Array.isArray(listed) ? listed : NO_WORKSHEETS;
-  const [makingWorksheet, setMakingWorksheet] = useState(false);
-  const [worksheetError, setWorksheetError] = useState<string | null>(null);
+  const { busy: makingWorksheet, error: worksheetError, setError: setWorksheetError, run } = useAction();
   const [summaryOpen, setSummaryOpen] = useState(false);
 
   /** 產生學習單: saves what is pending, then shows what the worksheet will use (the steps' choices). */
   async function makeWorksheet() {
-    setWorksheetError(null);
-    setMakingWorksheet(true);
-    try {
+    const saved = await run(async () => {
       const failed = await saveAll();
-      if (failed) {
-        setWorksheetError(`沒有儲存成功，所以還沒建立學習單：${failed}`);
-        return;
-      }
-      setSummaryOpen(true);
-    } finally {
-      setMakingWorksheet(false);
-    }
+      if (failed) setWorksheetError(`沒有儲存成功，所以還沒建立學習單：${failed}`);
+      return !failed;
+    });
+    // Opened after the action: while it is busy the dialog's 產生 is disabled and could not take the focus.
+    if (saved.ok && saved.value) setSummaryOpen(true);
   }
 
   /**
@@ -162,9 +157,7 @@ function LessonWorkspace({ lessonId }: { lessonId: number }) {
    * it, nothing asked again. 調整設定: makes it and opens the generator's form with the same choices.
    */
   async function createFromLesson(generate: boolean) {
-    setWorksheetError(null);
-    setMakingWorksheet(true);
-    try {
+    await run(async () => {
       const failed = await saveAll();
       if (failed) {
         setWorksheetError(`沒有儲存成功，所以還沒建立學習單：${failed}`);
@@ -182,11 +175,7 @@ function LessonWorkspace({ lessonId }: { lessonId: number }) {
         }
       }
       navigate(`/worksheets/${created.id}`);
-    } catch (err) {
-      setWorksheetError(errorMessage(err));
-    } finally {
-      setMakingWorksheet(false);
-    }
+    });
   }
 
   /** Leaving a field saves the SOP now, without waiting for the timer. */

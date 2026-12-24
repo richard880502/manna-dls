@@ -8,6 +8,7 @@ import { Dialog } from "../Dialog";
 import { ErrorText } from "../common";
 import { useWorksheetImage } from "./SlotPicture";
 import { Icon } from "../Icon";
+import { useAction } from "../../lib/useAction";
 
 /**
  * 修改歷程 (docs/API.md「修改歷程與採用過往的版本」): every earlier state of one block, newest
@@ -106,10 +107,9 @@ function BlockHistoryDialog({
   onAdopted: (adopted: WsBlockAdopted) => void;
 }) {
   const [history, setHistory] = useState<WsBlockHistory | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const { busy, error, setError, run } = useAction();
   const [at, setAt] = useState(0);
   const [asking, setAsking] = useState(false);
-  const [busy, setBusy] = useState(false);
   const beforeRef = useRef(beforeOpen);
   useEffect(() => {
     beforeRef.current = beforeOpen;
@@ -128,7 +128,7 @@ function BlockHistoryDialog({
     return () => {
       alive = false;
     };
-  }, [worksheetId, blockId]);
+  }, [worksheetId, blockId, setError]);
 
   const steps = history?.steps ?? [];
   const position = Math.min(at, Math.max(steps.length - 1, 0));
@@ -140,9 +140,7 @@ function BlockHistoryDialog({
 
   async function adopt() {
     if (!step) return;
-    setBusy(true);
-    setError(null);
-    try {
+    const result = await run(async () => {
       const done = await api.adoptWorksheetBlockVersion(
         worksheetId,
         blockId,
@@ -151,12 +149,8 @@ function BlockHistoryDialog({
           : { version_no: step.version_no! },
       );
       onAdopted(done);
-    } catch (err) {
-      setError(errorMessage(err));
-      setAsking(false);
-    } finally {
-      setBusy(false);
-    }
+    });
+    if (!result.ok) setAsking(false);
   }
 
   const needsAsk = step ? step.adopt.warn_older || step.adopt.draws_pictures : false;

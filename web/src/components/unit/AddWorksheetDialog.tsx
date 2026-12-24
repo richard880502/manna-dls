@@ -6,6 +6,7 @@ import { ErrorText, Loading } from "../common";
 import { Dialog } from "../Dialog";
 import { MetaList } from "../MetaList";
 import { shortDateTime } from "../../lib/time";
+import { useAction } from "../../lib/useAction";
 
 /**
  * 加入已做好的學習單: the teacher's made worksheets that are in no lesson yet, newest first; 加入
@@ -24,8 +25,7 @@ export function AddWorksheetDialog({
 }) {
   const [sheets, setSheets] = useState<WorksheetSummary[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { busy, error, run } = useAction();
   const alive = useRef(true);
 
   useEffect(() => {
@@ -51,18 +51,10 @@ export function AddWorksheetDialog({
 
   async function add(w: WorksheetSummary) {
     const name = w.title.trim() || "未命名的學習單";
-    setBusy(true);
-    setError(null);
-    try {
+    await run(async () => {
       const lesson = await api.addWorksheetToUnit(unitId, w.id);
       onAdded(lesson, name);
-    } catch (err) {
-      // onAdded unmounts this dialog: only touch state while it is still here.
-      if (alive.current) {
-        setError(errorMessage(err));
-        setBusy(false);
-      }
-    }
+    }, { keepBusyOnSuccess: true });
   }
 
   return (

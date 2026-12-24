@@ -47,7 +47,7 @@ when `CI` is set, where they fail. Tests always use the fake AI provider; no net
 | `DATABASE_URL` | – (required) | |
 | `PORT` | `8080` | listens on `0.0.0.0` |
 | `STATIC_DIR` | `./web-dist` | built frontend; a missing directory only yields 404s |
-| `AI_PROVIDER` | `none` | `anthropic` \| `openai_compatible` \| `fake` \| `none` (`none` → AI endpoints answer `status: "disabled"`) |
+| `AI_PROVIDER` | `none` | `anthropic` \| `openai` \| `openai_compatible` \| `fake` \| `none` (`none` → AI endpoints answer `status: "disabled"`) |
 | `AI_MODEL` | `claude-opus-5-5` (anthropic), `fake-model` (fake) | required for `openai_compatible` |
 | `AI_EFFORT` | `medium` | anthropic `output_config.effort`: `low`…`max` |
 | `AI_TIMEOUT_SECS` | `60` | per provider call; a timeout pauses AI (status `timeout`), no retry on another model |

@@ -5,7 +5,7 @@ import { api, errorMessage } from "../../api/client";
 import type { CommunityMine, CommunityShareState } from "../../api/types";
 import { useApp } from "../../context/AppContext";
 import { scrollToEl } from "../../lib/scroll";
-import { ErrorText, Loading } from "../common";
+import { ErrorText, Loading, ShowMoreButton } from "../common";
 import { Counts } from "./Counts";
 import { Cover } from "./Cover";
 import { outputLabel, ownNameShown } from "./labels";
@@ -234,13 +234,7 @@ export function MineTab() {
           })}
         </ul>
       )}
-      {items !== null && items.length < total && (
-        <p className="lib-more">
-          <button type="button" className="secondary-button" disabled={loadingMore} onClick={() => void loadMore()}>
-            {loadingMore ? "載入中…" : "顯示更多"}
-          </button>
-        </p>
-      )}
+      {items !== null && items.length < total && <ShowMoreButton busy={loadingMore} onMore={() => void loadMore()} />}
       {communityResourcesEnabled && <MyResources />}
       {picking && <OwnPicker item={picking} onClose={() => setPicking(null)} />}
       {dialog && (

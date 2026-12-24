@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, errorMessage } from "../../api/client";
+import { api } from "../../api/client";
 import type { ComposeAdaptation, WsBlock } from "../../api/types";
 import { usePoll } from "../../lib/usePoll";
 import { ErrorText, MannaWorking } from "../common";
+import { useAction } from "../../lib/useAction";
 
 /** How often the adaptation is asked for while it runs. Tests shorten it. */
 export const adaptConfig = { pollMs: 2000 };
@@ -93,8 +94,7 @@ export function AdaptBanner({
   onChange: () => Promise<void>;
 }) {
   const [dismissed, setDismissed] = useState(() => wasDismissed(worksheetId));
-  const [error, setError] = useState<string | null>(null);
-  const [stopping, setStopping] = useState(false);
+  const { busy: stopping, error, run } = useAction();
   if (!adaptation || (adaptation.finished && dismissed)) return null;
 
   const done = adaptation.adjusted + adaptation.failed + adaptation.skipped;
@@ -113,16 +113,10 @@ export function AdaptBanner({
             className="secondary-button small-button"
             disabled={stopping}
             onClick={async () => {
-              setStopping(true);
-              setError(null);
-              try {
+              await run(async () => {
                 await api.cancelComposeAdaptation(worksheetId);
                 await onChange();
-              } catch (e) {
-                setError(errorMessage(e));
-              } finally {
-                setStopping(false);
-              }
+              });
             }}
           >
             停止調整

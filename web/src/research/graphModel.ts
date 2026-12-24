@@ -1,6 +1,11 @@
 /** The research dashboard's graph (#366): what GET /api/research/graph returns and the pure
  *  helpers the graph view draws from. No DOM and no d3 here, so it is tested on its own. */
 
+import { dayOf } from "./dashboardModel";
+
+/** The day (YYYY-MM-DD, Taiwan time) a point or edge was made. */
+export { dayOf };
+
 export type NodeKind =
   | "teacher" | "unit" | "lesson" | "own_material" | "platform_material"
   | "worksheet" | "activity" | "curriculum" | "resource";
@@ -191,10 +196,6 @@ export function layoutScope(model: Model, crossOnly: boolean): { nodes: GraphNod
     && model.byId.get(edge.target)!.kind === "worksheet");
   return { nodes: model.nodes.filter((node) => ids.has(node.id)), edges: [...edges, ...owned] };
 }
-
-const DAY = new Intl.DateTimeFormat("sv-SE", { timeZone: "Asia/Taipei" });
-/** The day (YYYY-MM-DD, Taiwan time) a point or edge was made. */
-export const dayOf = (created: string) => DAY.format(new Date(created));
 
 /** Every day on which a point or edge of the graph was made, oldest first: the time slider's stops. */
 export function days(graph: Graph): string[] {

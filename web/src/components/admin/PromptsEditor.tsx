@@ -7,6 +7,7 @@ import { matchesAll } from "../../lib/search";
 import { checkVariables, lineDiff } from "../../lib/promptCheck";
 import { ErrorText, Loading, Notice } from "../common";
 import { Icon } from "../Icon";
+import { useAction } from "../../lib/useAction";
 
 const UNREGISTERED = "未登記";
 const NOTE_MAX = 200;
@@ -248,8 +249,7 @@ function PromptCard({
   const [systemText, setSystemText] = useState(prompt.system_text);
   const [userTemplate, setUserTemplate] = useState(prompt.user_template);
   const [note, setNote] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { busy, error, run } = useAction();
   const [saved, setSaved] = useState<string | null>(null);
   // A new version (saved here, or restored from the history) becomes what the editor shows.
   const [shownVersion, setShownVersion] = useState(prompt.version_no);
@@ -265,10 +265,7 @@ function PromptCard({
   const blank = !systemText.trim() || (!userOptional && !userTemplate.trim());
 
   async function save() {
-    setBusy(true);
-    setError(null);
-    setSaved(null);
-    try {
+    await run(async () => {
       const result = await api.admin.createPrompt({
         prompt_key: prompt.prompt_key,
         system_text: systemText,
@@ -278,11 +275,7 @@ function PromptCard({
       setSaved(`已儲存為 v${result.version_no}，之後的 AI 呼叫會立刻使用這一版。`);
       setNote("");
       onSaved(result);
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
+    }, { onStart: () => setSaved(null) });
   }
 
   return (
@@ -367,10 +360,9 @@ function PromptCard({
 function History({ prompt, onRestored }: { prompt: PromptVersion; onRestored: (p: PromptVersion) => void }) {
   const [versions, setVersions] = useState<PromptVersion[] | null>(null);
   const [open, setOpen] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { busy, error, setError, run } = useAction();
   const [selected, setSelected] = useState<number | null>(null);
   const [confirming, setConfirming] = useState(false);
-  const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<string | null>(null);
 
   // Opens (and reloads when a new version was saved from the editor).
@@ -384,15 +376,13 @@ function History({ prompt, onRestored }: { prompt: PromptVersion; onRestored: (p
     return () => {
       alive = false;
     };
-  }, [open, prompt.prompt_key, prompt.version_no]);
+  }, [open, prompt.prompt_key, prompt.version_no, setError]);
 
   const current = versions?.find((v) => v.version_no === prompt.version_no) ?? prompt;
   const old = versions?.find((v) => v.version_no === selected) ?? null;
 
   async function restore(from: PromptVersion) {
-    setBusy(true);
-    setError(null);
-    try {
+    await run(async () => {
       const saved = await api.admin.createPrompt({
         prompt_key: from.prompt_key,
         system_text: from.system_text,
@@ -404,11 +394,7 @@ function History({ prompt, onRestored }: { prompt: PromptVersion; onRestored: (p
       setConfirming(false);
       setSelected(null);
       onRestored(saved);
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
+    });
   }
 
   return (
@@ -542,8 +528,7 @@ function TryRun({
   const [question, setQuestion] = useState("");
   const [profile, setProfile] = useState("");
   const [core, setCore] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { busy, error, run: runAction } = useAction();
   const [result, setResult] = useState<TryResponse | null>(null);
   const idBase = `try-${promptKey}`;
   const needsQuestion = promptKey === "prep_ask";
@@ -551,10 +536,7 @@ function TryRun({
   const ready = passage.trim() !== "" && (!needsQuestion || question.trim() !== "");
 
   async function run() {
-    setBusy(true);
-    setError(null);
-    setResult(null);
-    try {
+    await runAction(async () => {
       setResult(
         await api.admin.tryPrompt(promptKey, {
           system_text: systemText,
@@ -567,11 +549,7 @@ function TryRun({
           },
         }),
       );
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
+    }, { onStart: () => setResult(null) });
   }
 
   return (

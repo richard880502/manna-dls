@@ -9,6 +9,7 @@ import { ErrorText } from "../common";
 import { SheetPreview } from "../prep/SheetPreview";
 import { useLoad } from "../../lib/useLoad";
 import { sheetBlocks } from "../../lib/worksheet";
+import { useAction } from "../../lib/useAction";
 
 /**
  * 版本紀錄 (docs/API.md「版本紀錄與還原整份學習單」): every version of the whole worksheet, newest
@@ -160,14 +161,13 @@ export function VersionHistoryDialog({
 }) {
   const ids = useId();
   const [rows, setRows] = useState<WsVersionRow[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const { busy, error, setError, run } = useAction();
   const [picked, setPicked] = useState<number | null>(null);
   const [audience, setAudience] = useState<WsAudience>("student");
   const [level, setLevel] = useState<WsLevel | undefined>(undefined);
   const [sheet, setSheet] = useState<{ no: number; sheet: WsSheet } | null>(null);
   const [sheetError, setSheetError] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
-  const [busy, setBusy] = useState(false);
   const [onlySnapshots, setOnlySnapshots] = useState(false);
   const [open, setOpen] = useState<ReadonlySet<number>>(new Set());
   const [renaming, setRenaming] = useState<string | null>(null);
@@ -201,7 +201,7 @@ export function VersionHistoryDialog({
     return () => {
       alive = false;
     };
-  }, [worksheetId]);
+  }, [worksheetId, setError]);
 
   useEffect(() => {
     if (picked === null) return undefined;
@@ -267,34 +267,22 @@ export function VersionHistoryDialog({
   async function renameSnapshot() {
     const snap = row?.snapshot;
     if (!snap || renaming === null) return;
-    setBusy(true);
-    setError(null);
-    try {
+    await run(async () => {
       const done = await api.renameWorksheetSnapshot(worksheetId, snap.id, renaming);
       changeSnapshot(done.version_no, { id: done.id, name: done.name });
       setRenaming(null);
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
+    });
   }
 
   async function removeSnapshot() {
     const snap = row?.snapshot;
     if (!snap || !row) return;
-    setBusy(true);
-    setError(null);
-    try {
+    const result = await run(async () => {
       await api.removeWorksheetSnapshot(worksheetId, snap.id);
       changeSnapshot(row.version_no, null);
       setRemoving(false);
-    } catch (err) {
-      setError(errorMessage(err));
-      setRemoving(false);
-    } finally {
-      setBusy(false);
-    }
+    });
+    if (!result.ok) setRemoving(false);
   }
 
   function pick(no: number) {
@@ -332,16 +320,10 @@ export function VersionHistoryDialog({
 
   async function restore() {
     if (picked === null || latest === null) return;
-    setBusy(true);
-    setError(null);
-    try {
+    const result = await run(async () => {
       onRestored(await api.restoreWorksheetVersion(worksheetId, picked, latest));
-    } catch (err) {
-      setError(errorMessage(err));
-      setAsking(false);
-    } finally {
-      setBusy(false);
-    }
+    });
+    if (!result.ok) setAsking(false);
   }
 
   return (

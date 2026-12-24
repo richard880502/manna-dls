@@ -1,12 +1,13 @@
 import { dateTime } from "../../lib/time";
 import { useRef, useState } from "react";
-import { api, errorMessage } from "../../api/client";
+import { api } from "../../api/client";
 import type { MemoryScopeCode, TeacherMemory } from "../../api/types";
 import { ErrorText, Loading, Notice } from "../common";
 import { matchesAll } from "../../lib/search";
 import { Dialog } from "../Dialog";
 import { MemorySuggestionCards } from "../memory/MemorySuggestions";
 import type { Habits } from "./useHabits";
+import { useAction } from "../../lib/useAction";
 
 const DEFAULT_MAX = 100;
 /** The search box shows once there are this many habits (#285: with one or two it is only noise). */
@@ -30,26 +31,16 @@ const CLOSED_GROUP = "固定類型（選項數、說明語言等）";
  */
 export function TeacherMemories({ habits, saving = false }: { habits: Habits; saving?: boolean }) {
   const { data, draft, candidate, queued } = habits;
-  const [working, setWorking] = useState(false);
   const [organising, setOrganising] = useState(false);
   const [removing, setRemoving] = useState<TeacherMemory | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const { busy: working, error, run: runAction } = useAction();
   const [message, setMessage] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const field = useRef<HTMLTextAreaElement>(null);
   const busy = saving || working;
 
   async function run(action: () => Promise<void>) {
-    setWorking(true);
-    setError(null);
-    setMessage(null);
-    try {
-      await action();
-    } catch (e) {
-      setError(errorMessage(e));
-    } finally {
-      setWorking(false);
-    }
+    await runAction(() => action(), { onStart: () => setMessage(null) });
   }
 
   async function organise() {

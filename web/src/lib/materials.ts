@@ -17,6 +17,9 @@ import { ocrBadge, ocrOpen } from "./ocr";
 export const MATERIAL_TEXT_MAX = 50000;
 export const MATERIAL_TITLE_MAX = 300;
 
+/** A material's name; also when none is picked yet. */
+export const materialTitle = (m: { title: string } | null | undefined) => m?.title.trim() || "未命名教材";
+
 export const KIND_LABEL: Record<MaterialKind, string> = {
   text: "貼上的文字",
   document: "文件",

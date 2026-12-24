@@ -1,6 +1,6 @@
 import { useId, useState, type ReactNode } from "react";
 import type { ResourceCard, ResourceSort } from "../../api/types";
-import { ErrorText, LoadError, Loading } from "../common";
+import { ErrorText, LoadError, Loading, ShowMoreButton } from "../common";
 import { SearchField } from "../search/SearchField";
 import { useSearchSort } from "../search/useSearchSort";
 import { useSearchText } from "../search/useSearchText";
@@ -105,11 +105,7 @@ export function ResourceTab({
         </ul>
       )}
       {items !== null && items.length < list.total && (
-        <p className="lib-more">
-          <button type="button" className="secondary-button" disabled={list.loadingMore} onClick={() => void list.loadMore()}>
-            {list.loadingMore ? "載入中…" : "顯示更多"}
-          </button>
-        </p>
+        <ShowMoreButton busy={list.loadingMore} onMore={() => void list.loadMore()} />
       )}
       {shown && (
         <ResourceDetailDialog

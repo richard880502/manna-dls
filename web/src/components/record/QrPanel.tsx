@@ -2,12 +2,13 @@ import { clock } from "../../lib/time";
 import { useNow } from "../../lib/useNow";
 import qrcode from "qrcode-generator";
 import { useMemo, useState } from "react";
-import { api, errorMessage } from "../../api/client";
+import { api } from "../../api/client";
 import type { Pairing, RemoteDevice } from "../../api/types";
 import { DEVICE_TYPE_LABELS } from "../../lib/labels";
 import { logScaffold } from "../../lib/scaffold";
 import { ErrorText, Notice } from "../common";
 import { MetaList } from "../MetaList";
+import { useAction } from "../../lib/useAction";
 
 /** Draws `value` as a QR code (SVG rects, no innerHTML). */
 export function QrCode({ value, label, size = 220 }: { value: string; label: string; size?: number }) {
@@ -55,38 +56,24 @@ interface QrPanelProps {
 /** 手機遙控：show a single-use QR code (10 minutes), list paired phones, revoke. */
 export function QrPanel({ runId, remotes, onChanged }: QrPanelProps) {
   const [pairing, setPairing] = useState<Pairing | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { busy, error, run } = useAction();
   const [notice, setNotice] = useState<string | null>(null);
   const [now, refreshNow] = useNow(pairing !== null);
 
   async function create() {
-    setBusy(true);
-    setError(null);
-    setNotice(null);
-    try {
+    await run(async () => {
       setPairing(await api.createPairing(runId));
       refreshNow();
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
+    }, { onStart: () => setNotice(null) });
   }
 
   async function revoke() {
-    setBusy(true);
-    setError(null);
-    try {
+    await run(async () => {
       const res = await api.revokePairing(runId);
       setPairing(null);
       setNotice(`已撤銷：${res.revoked_pairings} 個 QR Code、${res.revoked_remotes} 支遙控器。`);
       onChanged();
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
+    });
   }
 
   const remainingMs = pairing ? Date.parse(pairing.expires_at) - now : 0;

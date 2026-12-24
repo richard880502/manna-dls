@@ -4,6 +4,7 @@ import { api, errorMessage } from "../../api/client";
 import { MAX_TAG_CHARS, MAX_TAGS, type TeacherTag } from "../../api/types";
 import { useStoredFlag } from "../../lib/useStoredFlag";
 import { Icon } from "../Icon";
+import { useAction } from "../../lib/useAction";
 
 const FOLD_KEY = "manna.aboutMe.open";
 
@@ -18,8 +19,7 @@ export function AboutMe({ className }: { className?: string }) {
   const [tags, setTags] = useState<TeacherTag[] | null>(null);
   const [adding, setAdding] = useState(false);
   const [text, setText] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { busy, error, setError, run } = useAction();
   const [reload, setReload] = useState(0);
   const addRef = useRef<HTMLButtonElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -34,7 +34,7 @@ export function AboutMe({ className }: { className?: string }) {
     return () => {
       current = false;
     };
-  }, [reload]);
+  }, [reload, setError]);
 
   useEffect(() => {
     if (adding) inputRef.current?.focus();
@@ -52,17 +52,10 @@ export function AboutMe({ className }: { className?: string }) {
   const save = async (labels: string[]): Promise<boolean> => {
     // Never PUT while the current set is unknown: that would replace it with a partial one.
     if (tags === null) return false;
-    setBusy(true);
-    setError(null);
-    try {
+    const result = await run(async () => {
       setTags((await api.saveMyTags(labels)).tags);
-      return true;
-    } catch (e) {
-      setError(errorMessage(e));
-      return false;
-    } finally {
-      setBusy(false);
-    }
+    });
+    return result.ok;
   };
 
   const stopAdding = () => {

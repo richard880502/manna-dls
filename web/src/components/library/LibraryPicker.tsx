@@ -6,7 +6,7 @@ import type {
   MaterialCard as MaterialCardData,
   TemplateCard as TemplateCardData,
 } from "../../api/types";
-import { LoadError, Loading } from "../common";
+import { LoadError, Loading, ShowMoreButton } from "../common";
 import { Dialog } from "../Dialog";
 import { Cover } from "../community/Cover";
 import type { PickedMaterial } from "../material/MaterialChooser";
@@ -28,13 +28,13 @@ import {
   TEMPLATE_AREA_LABEL,
   VIEW_SOURCE,
   VIEW_TEMPLATE,
-  cardTitle,
   templateCardTitle,
   unusableReason,
   usableMaterial,
   type MaterialArea,
   type TemplateArea,
 } from "./labels";
+import { materialTitle } from "../../lib/materials";
 
 /** A chosen card (or a material read by id) as the article slot keeps it. */
 export const pickedOf = (m: {
@@ -180,11 +180,7 @@ function SavedTemplateBrowser({
         </ul>
       )}
       {list.items !== null && list.items.length < list.total && (
-        <p className="lib-more">
-          <button type="button" className="secondary-button" disabled={list.loadingMore} onClick={() => void list.loadMore()}>
-            {list.loadingMore ? "載入中…" : "顯示更多"}
-          </button>
-        </p>
+        <ShowMoreButton busy={list.loadingMore} onMore={() => void list.loadMore()} />
       )}
     </div>
   );
@@ -230,7 +226,7 @@ export function LibraryPicker(props: PickerProps) {
               </p>
             }
             renderActions={(card) => {
-              const title = cardTitle(card);
+              const title = materialTitle(card);
               const usable = usableMaterial(card);
               return (
                 <>

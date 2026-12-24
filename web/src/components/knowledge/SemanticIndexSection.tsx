@@ -7,14 +7,14 @@ import type {
 } from "../../api/types";
 import { ErrorText,Loading,Notice } from "../common";
 import { count } from "./knowledgeLabels";
+import { useAction } from "../../lib/useAction";
 
 /** How often the status is polled while an indexing run is in progress. */
 const EMBEDDING_POLL_MS = 1500;
 
 export function SemanticIndexSection({ revision }: { revision: number }) {
   const [status, setStatus] = useState<EmbeddingStatus | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const { busy, error, setError, run } = useAction();
 
   const load = useCallback((signal: AbortSignal) => api.knowledge.embeddings()
     .then((next) => {
@@ -24,7 +24,7 @@ export function SemanticIndexSection({ revision }: { revision: number }) {
     })
     .catch((err: unknown) => {
       if (!signal.aborted) setError(errorMessage(err));
-    }), []);
+    }), [setError]);
 
   // Reload after every import: the import starts an indexing run in the background.
   useEffect(() => {
@@ -37,15 +37,9 @@ export function SemanticIndexSection({ revision }: { revision: number }) {
   usePoll(running, load, EMBEDDING_POLL_MS, { scope: revision });
 
   async function rebuild() {
-    setBusy(true);
-    setError(null);
-    try {
+    await run(async () => {
       setStatus(await api.knowledge.rebuildEmbeddings());
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
+    });
   }
 
   const heading = <h2 id="kb-semantic-heading">語意索引</h2>;

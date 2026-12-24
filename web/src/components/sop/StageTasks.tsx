@@ -567,9 +567,7 @@ export function StageTasks({ sop, onGoToStage, lessonId }: StageProps & { lesson
               key={slot.home}
               label={members.length > 0 ? `第 ${members.join("、")} 段的問題或任務` : "問題或任務"}
               job={slot.pending}
-              onCancelled={() => {
-                if (slot.pending) void sop.refreshJob(slot.pending.id);
-              }}
+              onCancelled={(id) => void sop.refreshJob(id)}
               onAgain={() => retryRedo(sop, "tasks", slot.pending)}
             />
           );

@@ -11,20 +11,10 @@ import {
 import { UNIT_TYPES, UNIT_TYPE_LABELS } from "../../lib/core";
 import { InlineConfirm } from "../InlineConfirm";
 import { ErrorText, Loading, Notice } from "../common";
+import { useAction } from "../../lib/useAction";
 
 /** 表單內容：新增與修改共用；修改時範例編號唯讀。 */
-interface ExampleDraft {
-  code: string;
-  source_unit: string;
-  textbook: string;
-  unit_type: UnitType;
-  big_idea: string;
-  question_id: QuestionId;
-  question_prompt: string;
-  body: string;
-  version_label: string;
-  revised_on: string;
-}
+type ExampleDraft = Omit<CoreExampleInput, "revised_on"> & { revised_on: string };
 
 function emptyDraft(): ExampleDraft {
   return {
@@ -283,13 +273,11 @@ export function CoreExamplesAdmin() {
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<CoreExample | null>(null);
   const [draft, setDraft] = useState<ExampleDraft>(emptyDraft);
-  const [formError, setFormError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
+  const { busy: saving, error: formError, setError: setFormError, run: runSave } = useAction();
   const [confirmCode, setConfirmCode] = useState<string | null>(null);
   const [file, setFile] = useState<File | null>(null);
-  const [importBusy, setImportBusy] = useState(false);
   const [importResult, setImportResult] = useState<CoreExampleImportResult | null>(null);
-  const [importError, setImportError] = useState<string | null>(null);
+  const { busy: importBusy, error: importError, setError: setImportError, run: runImportAction } = useAction();
   const editButtons = useRef(new Map<string, HTMLButtonElement>());
   const addButtonRef = useRef<HTMLButtonElement | null>(null);
   /** Code of the example whose 修改 button should get focus after the list re-renders. */
@@ -365,9 +353,7 @@ export function CoreExamplesAdmin() {
   }
 
   async function save() {
-    setSaving(true);
-    setFormError(null);
-    try {
+    await runSave(async () => {
       const input = toInput(draft);
       if (editing) await api.admin.updateCoreExample(editing.code, input, editing.version);
       else await api.admin.createCoreExample(input);
@@ -375,11 +361,7 @@ export function CoreExamplesAdmin() {
       await reload();
       // Set after the reload so the re-rendered list already has the button to focus.
       focusCode.current = input.code;
-    } catch (err) {
-      setFormError(errorMessage(err));
-    } finally {
-      setSaving(false);
-    }
+    });
   }
 
   async function retire(code: string) {
@@ -410,18 +392,11 @@ export function CoreExamplesAdmin() {
       setImportError("請先選擇範例 CSV 檔案。");
       return;
     }
-    setImportBusy(true);
-    setImportError(null);
-    setImportResult(null);
-    try {
+    await runImportAction(async () => {
       const result = await api.admin.importCoreExamples(await file.text(), dryRun);
       setImportResult(result);
       if (!dryRun) await reload();
-    } catch (err) {
-      setImportError(errorMessage(err));
-    } finally {
-      setImportBusy(false);
-    }
+    }, { onStart: () => setImportResult(null) });
   }
 
   const groups = examples ? groupExamples(examples) : [];

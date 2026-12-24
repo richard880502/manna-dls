@@ -3,7 +3,7 @@ import { Link } from "react-router";
 import { api } from "../../api/client";
 import { useApp } from "../../context/AppContext";
 import { sessionTitle } from "../../lib/prep";
-import { shortDate } from "../../lib/time";
+import { shortDate, millis } from "../../lib/time";
 import { useLoad } from "../../lib/useLoad";
 import { Loading } from "../common";
 
@@ -15,11 +15,6 @@ interface Row {
   href: string;
   at: string;
 }
-
-const time = (iso: string) => {
-  const t = Date.parse(iso);
-  return Number.isNaN(t) ? 0 : t;
-};
 
 /**
  * 「最近備課」: her three latest preps, the same items 我的備課 lists and the sidebar counts (#566):
@@ -41,7 +36,7 @@ export function RecentPreps() {
           .filter((w) => w.prep_session_id == null)
           .map((w) => ({ key: `w${w.id}`, title: w.title || "未命名的學習單", href: `/worksheets/${w.id}`, at: w.updated_at })),
         ...data[2].map((l) => ({ key: `l${l.id}`, title: l.title, href: `/lessons/${l.id}`, at: l.updated_at })),
-      ].sort((a, b) => time(b.at) - time(a.at))
+      ].sort((a, b) => millis(b.at) - millis(a.at))
     : null;
   return (
     <section className="home-card recent-preps" aria-labelledby={`${id}-title`}>

@@ -227,16 +227,6 @@
   font-size: var(--text-lg);
 }
 
-.home-eyebrow {
-  color: var(--color-accent-text);
-  font-size: var(--text-xs);
-  font-weight: var(--weight-strong);
-}
-
-.home-card h2.home-eyebrow {
-  font-size: var(--text-xs);
-}
-
 /* ---------- the strip: what happened lately ---------- */
 .activity-strip ul {
   display: grid;

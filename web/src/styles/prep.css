@@ -55,18 +55,6 @@
   }
 }
 
-/* ================= the material slot (shared with 學習單) ================= */
-.material-chooser,
-.material-paste {
-  display: grid;
-  gap: var(--space-xs);
-  min-width: 0;
-}
-
-.material-chooser .material-ways {
-  margin-top: 0;
-}
-
 /* ================= 課堂活動：一部分一部分地改 (#351) ================= */
 /* The part being edited or asked about: a hairline frame like a field group (the rule around an
  * open form), never a card inside the activity card. */
@@ -262,13 +250,6 @@
   border-color: var(--color-manna-ink);
 }
 
-/* 差異化學習單's 「以第 N 版為基礎」 (#538): which version it continues, quieter than the label. */
-.prep-chip-note {
-  margin-left: var(--space-xs);
-  font-size: var(--text-sm);
-  font-weight: var(--weight-regular);
-}
-
 /* 接著可以問 (#330): one suggestion per line, the whole line pressable; a long one wraps inside its
  * own box, so the boxes never stand uneven side by side. */
 .prep-chips.is-stacked {
@@ -296,10 +277,6 @@
   .prep-chip:not(:disabled):hover {
     background: var(--color-manna-wash-2);
   }
-}
-
-.prep-recent {
-  margin-top: var(--space-2xl);
 }
 
 /* ================= the conversation ================= */
@@ -485,11 +462,6 @@
   font-size: var(--text-sm);
   font-weight: var(--weight-strong);
   overflow-wrap: anywhere;
-}
-
-.prep-version {
-  color: var(--color-muted);
-  font-size: var(--text-sm);
 }
 
 .prep-sheet {
@@ -1096,10 +1068,8 @@
   max-height: none;
 }
 
-.prep-composer-size {
-  position: absolute;
-  top: var(--space-2xs);
-  right: var(--space-2xs);
+.prep-composer-size,
+.prep-attach {
   display: inline-grid;
   place-items: center;
   width: 2rem;
@@ -1112,14 +1082,22 @@
   cursor: pointer;
 }
 
+.prep-composer-size {
+  position: absolute;
+  top: var(--space-2xs);
+  right: var(--space-2xs);
+}
+
 @media (hover: hover) and (pointer: fine) {
-  .prep-composer-size:hover {
+  .prep-composer-size:hover,
+  .prep-attach:hover:not(:disabled) {
     background: var(--color-paper-2);
     color: var(--color-ink);
   }
 }
 
-.prep-composer-size:focus-visible {
+.prep-composer-size:focus-visible,
+.prep-attach:focus-visible {
   outline: var(--focus-ring);
   outline-offset: 1px;
 }
@@ -1134,10 +1112,6 @@
   display: flex;
   align-items: center;
   gap: var(--space-xs);
-}
-
-.prep-composer-tools .prep-bar-mode {
-  margin-bottom: 0;
 }
 
 .prep-composer-hint {
@@ -1173,10 +1147,6 @@
   }
 }
 
-.prep-bottom-status {
-  margin-top: var(--space-2xs);
-}
-
 .prep-disclaimer {
   margin-top: var(--space-md);
   color: var(--color-muted);
@@ -1190,30 +1160,9 @@
   background: var(--color-accent-wash);
 }
 
+/* The rest of its look is shared with .prep-composer-size above. */
 .prep-attach {
-  display: inline-grid;
   flex: none;
-  place-items: center;
-  width: 2rem;
-  height: 2rem;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-control);
-  background: transparent;
-  color: var(--color-muted);
-  cursor: pointer;
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .prep-attach:hover:not(:disabled) {
-    background: var(--color-paper-2);
-    color: var(--color-ink);
-  }
-}
-
-.prep-attach:focus-visible {
-  outline: var(--focus-ring);
-  outline-offset: 1px;
 }
 
 .prep-attach:disabled {
@@ -1360,10 +1309,6 @@
 
 /* ================= phone ================= */
 @media (max-width: 47.5rem) {
-  .prep-home-head h1 {
-    font-size: var(--text-2xl);
-  }
-
   .prep-bubble {
     max-width: 92%;
   }
@@ -1392,10 +1337,6 @@
 /* A new turn scrolls into view below the sticky top bar. */
 .prep-turn {
   scroll-margin-top: 72px;
-}
-
-.prep-bar-mode {
-  margin-bottom: var(--space-xs);
 }
 
 /* Tool chat: the worksheet the bar works on, what a turn changed, what it could not change. */

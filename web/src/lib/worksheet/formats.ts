@@ -17,7 +17,7 @@ export const optionLabel = (index: number) => `(${String.fromCharCode(65 + (inde
 /**
  * A letter label at the start of a choice the model (or a teacher) wrote: 「(A) …」「（A）…」, 「A. …」
  * 「A) …」「A: …」 (a space after these) or 「A．…」「A、…」「A：…」. The server uses the same pattern
- * (`OPTION_LABEL` in api/src/worksheet/assemble.rs).
+ * (`OPTION_LABEL` in api/src/worksheet/assemble/labels.rs).
  */
 const OPTION_LABEL =
   /^[ \t]*(?:[(（][ \t]*([A-Za-z])[ \t]*[)）][ \t]*|([A-Za-z])(?:[.):][ \t]+|[．、：][ \t]*))([^ \t][\s\S]*)$/;

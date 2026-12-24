@@ -89,7 +89,6 @@ import {
   SHEET_KINDS,
   MODE_Q,
   MIMIC_PLACEHOLDER,
-  NO_EDIT,
   QUICK_PLACEHOLDER,
   VOCAB_PLACEHOLDER,
   REQUEST_LABEL,
@@ -119,7 +118,7 @@ import {
   type StepKey,
   type StudentLevel,
 } from "../../lib/start";
-import { StartAnswers, StartCard, StartOption, StartOptions } from "./StartCard";
+import { NoEdit, StartAnswers, StartCard, StartOption, StartOptions } from "./StartCard";
 import { StartDrafts, useStartFlow } from "./useStartFlow";
 import { PASTED_KEY, useGuidedDraft } from "./useGuidedDraft";
 import { StartSettings, presetTitle } from "./StartSettings";
@@ -330,6 +329,15 @@ export function GuidedStart({
     setPatternSuggestions(null);
   }
 
+  /** An article was chosen in one of the two dialogs. */
+  function articleChosen(next: MaterialChoice) {
+    changeChoice(next);
+    setError(null);
+    setLater(false);
+    setDialog(null);
+    setEditing(null);
+  }
+
   /** 修改課文: pasted text in its own dialog; a library material (pasted before) in the text editor. */
   function openEdit() {
     if (choice?.way === "paste") openDialog({ slot: "article", way: "paste" });
@@ -425,12 +433,19 @@ export function GuidedStart({
     void send();
   }
 
-  /** The material fields as the drafts and the word suggestions are asked with. */
-  function materialRequest(attached: NonNullable<typeof material>) {
+  /** The attached material, the paragraphs picked from it and the class. */
+  function attachedFields(attached: NonNullable<typeof material>) {
     return {
       ...attached,
       ...(selection && "material_id" in attached ? { paragraph_ids: selection } : {}),
       ...(classId !== null ? { class_id: classId } : {}),
+    };
+  }
+
+  /** The material fields as the drafts and the word suggestions are asked with. */
+  function materialRequest(attached: NonNullable<typeof material>) {
+    return {
+      ...attachedFields(attached),
       ...(typed || levelPrefix ? { request: [levelPrefix, typed].filter(Boolean).join("\n") } : {}),
     };
   }
@@ -440,9 +455,7 @@ export function GuidedStart({
     if (!material) return;
     void askRule.ask(
       {
-        ...material,
-        ...(selection && "material_id" in material ? { paragraph_ids: selection } : {}),
-        ...(classId !== null ? { class_id: classId } : {}),
+        ...attachedFields(material),
         pattern: cleanPattern(pattern),
         examples: parsedExamples.examples,
         ...(examPicks.length > 0 ? { real_examples: examPicks.length } : {}),
@@ -564,11 +577,7 @@ export function GuidedStart({
 
   const quietRow =
     editingStep !== null && current === editingStep ? (
-      <div className="start-quiet">
-        <button type="button" className="text-link is-plain" onClick={() => setEditing(null)}>
-          {NO_EDIT}
-        </button>
-      </div>
+      <NoEdit onClick={() => setEditing(null)} />
     ) : null;
 
   /**
@@ -796,39 +805,23 @@ export function GuidedStart({
           setEditing(null);
         }}
         quiet={
-          editingStep === "words" && (
-            <div className="start-quiet">
-              <button
-                type="button"
-                className="text-link is-plain"
-                onClick={() => {
-                  setWords(wordsBefore.current);
-                  setRealPicks(picksBefore.current);
-                  setEditing(null);
-                }}
-              >
-                {NO_EDIT}
-              </button>
-            </div>
-          )
+          editingStep === "words" &&
+          notEditing(() => {
+            setWords(wordsBefore.current);
+            setRealPicks(picksBefore.current);
+          })
         }
       />
     );
   }
 
   const notEditing = (restore: () => void) => (
-    <div className="start-quiet">
-      <button
-        type="button"
-        className="text-link is-plain"
-        onClick={() => {
-          restore();
-          setEditing(null);
-        }}
-      >
-        {NO_EDIT}
-      </button>
-    </div>
+    <NoEdit
+      onClick={() => {
+        restore();
+        setEditing(null);
+      }}
+    />
   );
 
   function patternCard() {
@@ -972,13 +965,7 @@ export function GuidedStart({
   }
 
   /** The quiet way out of a setting's card: nothing changes. */
-  const settingQuiet = (
-    <div className="start-quiet">
-      <button type="button" className="text-link is-plain" onClick={settled}>
-        {NO_EDIT}
-      </button>
-    </div>
-  );
+  const settingQuiet = <NoEdit onClick={settled} />;
 
   function lessonCard() {
     return (
@@ -1097,13 +1084,7 @@ export function GuidedStart({
           kind="material"
           returnFocus={returnFocus}
           onClose={() => setDialog(null)}
-          onPickMaterial={(card) => {
-            changeChoice({ way: "library", picked: pickedOf(card), title: "", text: "" });
-            setError(null);
-            setLater(false);
-            setDialog(null);
-            setEditing(null);
-          }}
+          onPickMaterial={(card) => articleChosen({ way: "library", picked: pickedOf(card), title: "", text: "" })}
         />
       )}
       {dialog?.slot === "article" && dialog.way !== "library" && (
@@ -1112,13 +1093,7 @@ export function GuidedStart({
           pasted={choice?.way === "paste" ? { title: choice.title, text: choice.text } : undefined}
           returnFocus={returnFocus}
           onClose={() => setDialog(null)}
-          onChoice={(next) => {
-            changeChoice(next);
-            setError(null);
-            setLater(false);
-            setDialog(null);
-            setEditing(null);
-          }}
+          onChoice={articleChosen}
         />
       )}
       {dialog?.slot === "edit-text" && (

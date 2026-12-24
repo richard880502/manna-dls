@@ -1,11 +1,12 @@
 import { useId, useRef, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router";
-import { api, errorMessage } from "../../api/client";
+import { api } from "../../api/client";
 import type { SaveSopMaterialRequest, Unit } from "../../api/types";
 import { useLoad } from "../../lib/useLoad";
 import { ErrorText } from "../common";
 import { useDialogGuard } from "../Dialog";
 import { materialFields, type MaterialChoice } from "../material/MaterialChooser";
+import { useAction } from "../../lib/useAction";
 
 /** The article's title as the teacher sees it (a pasted text may have none). */
 function articleTitleOf(choice: MaterialChoice | null): string {
@@ -49,8 +50,7 @@ export function StepwiseForm({
   /** null: the teacher has not typed here, so the default shows. */
   const [unitTitle, setUnitTitle] = useState<string | null>(null);
   const [lessonTitle, setLessonTitle] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { busy, error, setError, run } = useAction();
   /** What is already made when a later step fails, so 再試一次 does not make a second one. */
   const made = useRef<{ unitId?: number; lessonId?: number }>({});
   const dirty = mode !== null || unitId !== null || unitTitle !== null || lessonTitle !== null;
@@ -80,9 +80,7 @@ export function StepwiseForm({
       setError("請輸入課例名稱。");
       return;
     }
-    setBusy(true);
-    setError(null);
-    try {
+    await run(async () => {
       if (made.current.lessonId === undefined) {
         if (made.current.unitId === undefined) {
           made.current.unitId =
@@ -96,10 +94,7 @@ export function StepwiseForm({
       const material = sopMaterialOf(choice);
       if (material) await api.saveSopMaterial(made.current.lessonId, material);
       navigate(`/lessons/${made.current.lessonId}`);
-    } catch (err) {
-      setError(errorMessage(err));
-      setBusy(false);
-    }
+    }, { keepBusyOnSuccess: true });
   }
 
   return (

@@ -3,7 +3,7 @@ import { api, errorMessage } from "../../api/client";
 import type { ResourceMine } from "../../api/types";
 import { date } from "../../lib/time";
 import { ConfirmDeleteDialog } from "../ConfirmDeleteDialog";
-import { ErrorText, Loading } from "../common";
+import { ErrorText, Loading, ShowMoreButton } from "../common";
 import { Counts } from "./Counts";
 import { ownNameShown } from "./labels";
 import { useApp } from "../../context/AppContext";
@@ -158,13 +158,7 @@ export function MyResources() {
           ))}
         </ul>
       )}
-      {items !== null && items.length < total && (
-        <p className="lib-more">
-          <button type="button" className="secondary-button" disabled={loadingMore} onClick={() => void loadMore()}>
-            {loadingMore ? "載入中…" : "顯示更多"}
-          </button>
-        </p>
-      )}
+      {items !== null && items.length < total && <ShowMoreButton busy={loadingMore} onMore={() => void loadMore()} />}
       {editing && (
         <ResourceDialog
           item={editing}

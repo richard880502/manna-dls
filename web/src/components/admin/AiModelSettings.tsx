@@ -4,6 +4,7 @@ import { api, errorMessage } from "../../api/client";
 import type { AiModelProvider, AiModelSettings as Settings } from "../../api/types";
 import { ErrorText, Loading, Notice } from "../common";
 import { defaultEffort, effortFor, effortLabel, effortName, effortShort } from "./effort";
+import { useAction } from "../../lib/useAction";
 
 const OTHER = "__other__";
 
@@ -36,9 +37,8 @@ function describe(s: Settings, value: Settings["active"]): string {
 export function AiModelSettings({ onChanged }: { onChanged?: () => void } = {}) {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [form, setForm] = useState<ReturnType<typeof initialForm> | null>(null);
-  const [busy, setBusy] = useState(false);
+  const { busy, error, setError, run } = useAction();
   const [confirmReset, setConfirmReset] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
   useEffect(() => {
@@ -54,7 +54,7 @@ export function AiModelSettings({ onChanged }: { onChanged?: () => void } = {}) 
     return () => {
       alive = false;
     };
-  }, []);
+  }, [setError]);
 
   if (!settings || !form) {
     return (
@@ -96,10 +96,7 @@ export function AiModelSettings({ onChanged }: { onChanged?: () => void } = {}) 
 
   async function apply() {
     if (!canSubmit || !provider) return;
-    setBusy(true);
-    setError(null);
-    setMessage(null);
-    try {
+    await run(async () => {
       const saved = await api.admin.saveAiModel({
         provider: provider.id,
         model,
@@ -112,29 +109,22 @@ export function AiModelSettings({ onChanged }: { onChanged?: () => void } = {}) 
       onChanged?.();
       const seconds = ((saved.test_latency_ms ?? 0) / 1000).toFixed(1);
       setMessage(`測試成功（約 ${seconds} 秒），已套用。新的 AI 要求會用這個模型。`);
-    } catch (e) {
-      setError(errorMessage(e));
-    } finally {
-      setBusy(false);
-    }
+    }, { onStart: () => setMessage(null) });
   }
 
   async function reset() {
-    setBusy(true);
-    setError(null);
-    setMessage(null);
-    setConfirmReset(false);
-    try {
+    await run(async () => {
       const saved = await api.admin.resetAiModel();
       setSettings(saved);
       setForm(initialForm(saved));
       onChanged?.();
       setMessage("已恢復成環境變數的預設模型。");
-    } catch (e) {
-      setError(errorMessage(e));
-    } finally {
-      setBusy(false);
-    }
+    }, {
+      onStart: () => {
+        setMessage(null);
+        setConfirmReset(false);
+      },
+    });
   }
 
   const fromAdmin = settings.source === "admin";

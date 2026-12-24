@@ -5,6 +5,7 @@ import type { MemoryCandidate, MemorySuggestion } from "../../api/types";
 import { SENT_EVENT } from "../../lib/memory";
 import { ErrorText, Notice } from "../common";
 import { Dialog } from "../Dialog";
+import { useAction } from "../../lib/useAction";
 
 /** Manna detects in the background; ask again a few times after something was sent (tests shorten it). */
 export const memorySuggestionsConfig = { pollAtMs: [2500, 7000, 18000, 40000] };
@@ -178,19 +179,10 @@ function HabitEditDialog({
 }) {
   const [text, setText] = useState(`之後${start.statement}`);
   const [candidate, setCandidate] = useState<MemoryCandidate | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { busy, error, run: runAction } = useAction();
 
   async function run(action: () => Promise<void>) {
-    setBusy(true);
-    setError(null);
-    try {
-      await action();
-    } catch (e) {
-      setError(errorMessage(e));
-    } finally {
-      setBusy(false);
-    }
+    await runAction(() => action());
   }
 
   const close = () => {

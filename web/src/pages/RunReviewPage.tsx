@@ -24,6 +24,7 @@ import { runQueueScope } from "../lib/runs";
 import { logScaffold } from "../lib/scaffold";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
 import { MetaList } from "../components/MetaList";
+import { useAction } from "../lib/useAction";
 
 const FOLLOWUP_MAX_CHARS = 2000;
 
@@ -252,8 +253,7 @@ export function RunReviewPage() {
   const { loadError, setLoadError, attempt, retryLoad } = useLoadRetry();
   const send = useCallback((ops: Parameters<typeof api.syncRunEvents>[1]) => api.syncRunEvents(runId, ops), [runId]);
   const [state, sync] = useRecordSync(runQueueScope(runId), send);
-  const [busy, setBusy] = useState(false);
-  const [actionError, setActionError] = useState<string | null>(null);
+  const { busy, error: actionError, setError: setActionError, run: runAction } = useAction();
   const shownLogged = useRef(false);
 
   // Cards with unsaved 補寫 (R2): saved before 完成課後補寫, and leaving asks first.
@@ -312,36 +312,23 @@ export function RunReviewPage() {
 
   /** 完成課後補寫: pending card edits are saved first; if one fails, nothing is completed. */
   async function complete() {
-    setBusy(true);
-    setActionError(null);
-    const failed = await savePendingCards();
-    if (failed) {
-      setActionError(`${failed}，所以還沒完成課後補寫。請看該張書籤的訊息後再試一次。`);
-      setBusy(false);
-      return;
-    }
-    try {
+    await runAction(async () => {
+      const failed = await savePendingCards();
+      if (failed) {
+        setActionError(`${failed}，所以還沒完成課後補寫。請看該張書籤的訊息後再試一次。`);
+        return;
+      }
       const run = await api.completeReview(runId);
       setDetail((d) => (d ? { ...d, ...run } : d));
-    } catch (err) {
-      setActionError(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
+    });
   }
 
   async function endNow() {
-    setBusy(true);
-    setActionError(null);
-    try {
+    await runAction(async () => {
       await sync.flush();
       const run = await api.endRun(runId);
       setDetail((d) => (d ? { ...d, ...run } : d));
-    } catch (err) {
-      setActionError(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
+    });
   }
 
   if (loadError) return <LoadError message={loadError} retry={retryLoad} />;

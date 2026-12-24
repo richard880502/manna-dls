@@ -252,8 +252,8 @@ export function RedoPending({
   label: string;
   job: SopJob | null;
   onAgain: () => void;
-  /** Called after the queued job was cancelled, so the page asks for the job again at once. */
-  onCancelled?: () => void;
+  /** Called with the job's id after it was cancelled in the queue, so the page asks for it again at once. */
+  onCancelled?: (jobId: number) => void;
 }) {
   const elapsed = useElapsedSeconds(job?.started_at, job?.status === "running");
   if (!job) return null;
@@ -264,7 +264,7 @@ export function RedoPending({
           Manna 正在重新建議：{label}
         </MannaWorking>
         {job.queue ? (
-          <QueueLine queue={job.queue} onCancelled={onCancelled} />
+          <QueueLine queue={job.queue} onCancelled={() => onCancelled?.(job.id)} />
         ) : (
           <p>{job.phase || "正在處理"}…（已經 {elapsed} 秒）</p>
         )}

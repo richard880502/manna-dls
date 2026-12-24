@@ -1,7 +1,7 @@
 import { useState, type ChangeEvent } from "react";
-import { errorMessage } from "../../api/client";
 import type { ImportResult } from "../../api/types";
 import { ErrorText, Notice } from "../common";
+import { useAction } from "../../lib/useAction";
 
 export function CsvImport({
   title,
@@ -15,9 +15,8 @@ export function CsvImport({
   upload: (csv: string) => Promise<ImportResult>;
 }) {
   const [file, setFile] = useState<File | null>(null);
-  const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<ImportResult | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const { busy, error, setError, run } = useAction();
 
   function onFile(e: ChangeEvent<HTMLInputElement>) {
     setFile(e.target.files?.[0] ?? null);
@@ -30,16 +29,10 @@ export function CsvImport({
       setError("請先選擇 CSV 檔案。");
       return;
     }
-    setBusy(true);
-    setError(null);
-    try {
+    await run(async () => {
       const text = await file.text();
       setResult(await upload(text));
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
+    });
   }
 
   return (

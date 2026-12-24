@@ -7,6 +7,7 @@ import { LibraryPicker } from "../library/LibraryPicker";
 import { PICK_TEMPLATE } from "../library/labels";
 import { ATTACH_LABEL, MaterialChip } from "../material/AttachDialog";
 import { LibraryStep } from "../material/MaterialChooser";
+import { materialTitle } from "../../lib/materials";
 
 export type { PickedTemplate, Sample } from "../../api/types";
 
@@ -26,7 +27,7 @@ export const templateSample = (t: Pick<TemplateCard, "id" | "title" | "section_c
 
 /** What the sample is called: the file's (material's) name or the template's title. */
 export const sampleName = (s: Sample): string =>
-  s.kind === "template" ? templateTitle(s.template) : s.material.title.trim() || "未命名教材";
+  s.kind === "template" ? templateTitle(s.template) : materialTitle(s.material);
 
 /** The request fields for a sample. */
 export const sampleFields = (s: Sample): { template_id: number } | { template_material_id: number } =>
