@@ -14,6 +14,7 @@ use crate::cefr::{self, Cefr};
 use crate::vocabulary::{self, Lexicon};
 use crate::worksheet::{
     ExampleKind, ExampleSource, PatternApproach, PatternAsk, PatternExample, RealExample,
+    RealSource,
 };
 
 const ABOUT_CONTRAST: &str = "How is the last sentence different?";
@@ -51,7 +52,7 @@ pub struct PatternFacts {
     pub ask: PatternAsk,
     pub fixed: Vec<Slot>,
     pub article: Vec<ArticleSentence>,
-    /// The exam sentences the teacher picked: all of them are examples.
+    /// The real examples the teacher picked: all of their sentences are examples.
     pub picked: Vec<RealExample>,
     /// Words above this level of the 大考中心 list make a check question too hard.
     pub level_cap: u8,
@@ -165,14 +166,17 @@ fn push(
 }
 
 /// The teacher's picks, however many there are already; one the textbook has too gets the
-/// exam's source.
+/// pick's source.
 fn push_picked(list: &mut Vec<PatternExample>, picked: &[RealExample]) {
     for pick in picked.iter().filter(|p| p.kind == ExampleKind::Sentence) {
         let example = PatternExample {
             text: pick.text.clone(),
-            source: ExampleSource::Exam,
+            source: match pick.source {
+                RealSource::Exam => ExampleSource::Exam,
+                RealSource::Tatoeba | RealSource::Gum => ExampleSource::Corpus,
+            },
             paragraph_id: None,
-            label: Some(pick.label.clone()),
+            label: pick.printed_source().map(str::to_string),
         };
         match list.iter_mut().find(|e| same_sentence(&e.text, &pick.text)) {
             Some(same) => *same = example,
@@ -181,7 +185,7 @@ fn push_picked(list: &mut Vec<PatternExample>, picked: &[RealExample]) {
     }
 }
 
-/// The sentences of the sheet: the textbook's, the exam sentences the teacher picked, then the
+/// The sentences of the sheet: the textbook's, the real sentences the teacher picked, then the
 /// article's the model picked, then new ones of the model's until there are enough. Fixed words
 /// alone do not make a sentence of the article an example (「have」 stands in many that do not
 /// have 「have + p.p.」), so the code adds none.

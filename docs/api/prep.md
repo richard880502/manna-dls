@@ -42,7 +42,7 @@ interface PrepSessionOptions {     // 出題選項；沒有設定的鍵不會出
   words?: string[];                // 單字學習單要教的字（1–12；規則見 worksheets.md「單字學習單」）
   word_extras?: ("synonyms" | "sorting" | "concept_map")[];   // 單字學習單的加選活動
   pattern?: WsPatternAsk;          // 句型學習單的句型與規則（見 worksheets.md「句型學習單」）
-  real_examples?: RealExample[];   // 勾選的歷屆試題（只需送 material_id、text、word；見 worksheets.md「歷屆試題例句」）
+  real_examples?: RealExample[];   // 勾選的例句（送 source、material_id 或 key、text、word、note；見 worksheets.md「例句」）
 }
 interface PrepSessionSummary {
   id: number; title: string;

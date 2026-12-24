@@ -1,7 +1,7 @@
 //! Exam files among the platform's materials (#676): which are papers (試卷), which are files
 //! about an exam (評分原則, 考試說明, 答案, ...), and which of those belong to which paper. The
 //! naming rules here are the only ones: the sentence search
-//! (`worksheet::exam_sentences::papers`) reads them too.
+//! (`worksheet::examples::exams::papers`) reads them too.
 
 use std::sync::LazyLock;
 

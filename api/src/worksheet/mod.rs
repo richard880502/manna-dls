@@ -14,7 +14,7 @@ pub mod bloom;
 pub mod checks;
 pub mod comments;
 pub mod differentiate;
-pub mod exam_sentences;
+pub mod examples;
 pub mod export;
 pub mod fake;
 pub mod frames;
@@ -64,7 +64,7 @@ pub use model::{
     TABLE_ROWS, VERBAL_KINDS,
 };
 pub use model::{
-    normalise_examples, source_mark, split_options, still_hold, ExampleKind, RealExample,
+    normalise_examples, source_mark, split_options, still_hold, Credit, ExampleKind, RealExample,
     RealSource, MAX_PATTERN_PICKS, MAX_WORD_PICKS, MSG_NO_KEY,
 };
 pub use model::{

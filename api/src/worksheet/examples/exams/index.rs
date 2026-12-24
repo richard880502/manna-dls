@@ -6,8 +6,7 @@ use std::collections::BTreeSet;
 
 use sqlx::{PgPool, Postgres, QueryBuilder};
 
-use crate::worksheet::checks::pattern_words::word_spans;
-use crate::worksheet::checks::sheet_text::tokens;
+use crate::worksheet::examples::query::words;
 
 /// The advisory lock under which one material is rewritten ("exam").
 const LOCK: i32 = 0x6578_616d;
@@ -30,15 +29,6 @@ pub struct Document {
     pub ocr: bool,
     pub fingerprint: String,
     pub entries: Vec<Entry>,
-}
-
-/// The words of `text` as they are looked up: every way matching cuts it.
-fn words(text: &str) -> BTreeSet<String> {
-    tokens(text)
-        .into_iter()
-        .chain(word_spans(text))
-        .map(|(_, _, word)| word.to_lowercase().replace('’', "'"))
-        .collect()
 }
 
 /// Puts `document` in the place of what was stored of the material, `None` removing it: one

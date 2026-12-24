@@ -12,7 +12,7 @@ pub mod core;
 pub mod core_follow_ups;
 mod draft_reviews;
 pub mod embeddings;
-pub mod exam_sentences;
+pub mod example_sentences;
 pub mod feedback;
 mod google_login;
 mod home;
@@ -636,7 +636,7 @@ pub fn api_router() -> Router<AppState> {
         .route("/word-suggestions", post(word_suggestions::suggest))
         .route("/pattern-suggestions", post(pattern_suggestions::suggest))
         .route("/pattern-rule", post(pattern_suggestions::rule))
-        .route("/exam-sentences", post(exam_sentences::search))
+        .route("/example-sentences", post(example_sentences::search))
         // 內容目標與語言目標的草擬（SIOP G2、G3）
         .route("/objective-drafts", post(objectives::draft))
         .route(
@@ -689,6 +689,10 @@ pub fn api_router() -> Router<AppState> {
             post(admin::retire_demo_knowledge),
         )
         .route("/admin/knowledge/items", get(knowledge::browse_items))
+        .route(
+            "/admin/hidden-examples",
+            get(example_sentences::hidden_list).put(example_sentences::set_hidden),
+        )
         // 教材與範本管理 (Phase 2.9; PI or 知識庫管理員)
         .route(
             "/admin/library",

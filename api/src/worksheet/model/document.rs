@@ -634,7 +634,7 @@ pub enum WordStep {
     Synonyms,
     Sorting,
     ConceptMap,
-    /// 歷屆試題: the picks the teacher made beyond the words' own sentences.
+    /// 例句: the picks the teacher made beyond the words' own sentences.
     Exams,
     Write,
     Share,
@@ -685,8 +685,17 @@ pub enum ExampleSource {
     Article,
     /// A past exam paper the teacher picked from (歷屆試題).
     Exam,
+    /// A corpus sentence the teacher picked.
+    Corpus,
     #[default]
     Ai,
+}
+
+impl ExampleSource {
+    /// Picked by the teacher from the real examples.
+    pub fn is_picked(self) -> bool {
+        matches!(self, Self::Exam | Self::Corpus)
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
@@ -696,7 +705,7 @@ pub struct PatternExample {
     pub source: ExampleSource,
     /// The article's paragraph, for [`ExampleSource::Article`].
     pub paragraph_id: Option<String>,
-    /// 「114 統測」, for [`ExampleSource::Exam`].
+    /// The printed source of a picked sentence: 「114 統測」, or a noted corpus sentence's.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub label: Option<String>,
 }

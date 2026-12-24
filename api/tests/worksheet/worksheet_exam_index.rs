@@ -4,7 +4,8 @@
 use crate::common;
 
 use common::TestApp;
-use manna_api::worksheet::exam_sentences::{scan, search, sync, sync_as, Asked, Row};
+use manna_api::worksheet::examples::exams::{scan, search, sync, sync_as, Row};
+use manna_api::worksheet::examples::Asked;
 use serde_json::{json, Value};
 
 const PAPERS: [(&str, &str); 3] = [
@@ -63,7 +64,7 @@ fn words(list: &[&str]) -> Asked {
 }
 
 async fn texts(app: &TestApp, word: &str) -> Vec<String> {
-    found(app, words(&[word])).await["groups"][0]["hits"]
+    found(app, words(&[word])).await[0]["hits"]
         .as_array()
         .map(|hits| {
             hits.iter()
@@ -125,8 +126,7 @@ async fn the_index_gives_what_a_scan_gives() {
         assert_eq!(through, whole, "{asked:?}");
     }
     let protect = found(&app, words(&["protect"])).await;
-    assert_eq!(protect["papers"], 3);
-    assert_eq!(protect["groups"][0]["hits"].as_array().unwrap().len(), 3);
+    assert_eq!(protect[0]["hits"].as_array().unwrap().len(), 3);
 }
 
 #[tokio::test]
@@ -161,7 +161,7 @@ async fn the_index_follows_the_materials() {
         .await
         .unwrap();
     let v = found(&app, words(&["library"])).await;
-    assert_eq!(v["groups"][0]["hits"][0]["label"], "111 統測");
+    assert_eq!(v[0]["hits"][0]["label"], "111 統測");
 
     sqlx::query("UPDATE materials SET category = '考試說明' WHERE id = $1")
         .bind(ids[2])
@@ -176,7 +176,8 @@ async fn the_index_follows_the_materials() {
         .execute(&app.db)
         .await
         .unwrap();
-    assert_eq!(found(&app, words(&["kind"])).await["papers"], 1);
+    assert_eq!(texts(&app, "kind").await, Vec::<String>::new());
+    assert_eq!(texts(&app, "protect").await.len(), 2);
 
     // Raised cutting rules: every material again.
     let before = state(&app).await;

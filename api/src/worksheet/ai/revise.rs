@@ -22,7 +22,7 @@ use crate::queue::handlers::REF_WORKSHEET_PROPOSAL;
 use crate::text::{clip_chars, lines_or, or_none, NONE};
 use crate::validation::max_chars_400;
 use crate::worksheet::checks::pattern_leak::{LeakRule, MSG_WOULD_TELL};
-use crate::worksheet::checks::real_quotes::{rewrites_an_exam, MSG_MISQUOTE};
+use crate::worksheet::checks::real_quotes::rewrites_a_quote;
 use crate::worksheet::checks::SectionCtx;
 use crate::worksheet::comments::{self, Comment, Field, STATUS_OPEN};
 use crate::worksheet::images::actions;
@@ -45,7 +45,7 @@ const MSG_INTERNAL: &str = "處理這次修改時發生錯誤。請再請 Manna 
 const MSG_NOTHING_TO_DO: &str = "請寫下想怎麼改這一區，或先在這一區加一則勾了「提供給 AI」的註記。";
 
 /// Why a changed block cannot be proposed: it tells a pattern's rule too early, or rewrites a
-/// past exam's sentence.
+/// real example.
 fn refusal(content: &Content, revised: &Block) -> Option<&'static str> {
     let mut after = content.clone();
     if let Some(b) = after.blocks.iter_mut().find(|b| b.id == revised.id) {
@@ -54,7 +54,7 @@ fn refusal(content: &Content, revised: &Block) -> Option<&'static str> {
     if LeakRule::of(content).is_some_and(|rule| rule.adds_leak(content, &after)) {
         Some(MSG_WOULD_TELL)
     } else {
-        rewrites_an_exam(content, &after).then_some(MSG_MISQUOTE)
+        rewrites_a_quote(content, &after)
     }
 }
 

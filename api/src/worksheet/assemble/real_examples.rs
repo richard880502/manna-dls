@@ -1,7 +1,7 @@
-//! What both fixed-step sheets print of the teacher's picks (歷屆試題, #643). Code writes it all:
-//! the text is the paper's, with its source.
+//! What both fixed-step sheets print of the teacher's picks (例句, #643 and #674). Code writes it
+//! all: the text is the source's, with the source where it is printed.
 
-use crate::worksheet::{source_mark, AnswerFormat, ExampleKind, Item, RealExample, MSG_NO_KEY};
+use crate::worksheet::{AnswerFormat, ExampleKind, Item, RealExample, MSG_NO_KEY};
 
 /// A picked question as `item`: a choice question when its text splits into its options,
 /// else a short one with the whole text.
@@ -11,7 +11,7 @@ pub fn ask_question(item: &mut Item, example: &RealExample) {
         Some(_) => AnswerFormat::Choice,
         None => AnswerFormat::Short,
     });
-    item.prompt = format!("{}{}", example.quote(), source_mark(&example.label));
+    item.prompt = format!("{}{}", example.quote(), example.mark());
     item.options = options
         .unwrap_or_default()
         .into_iter()
@@ -32,15 +32,17 @@ fn beginning(text: &str) -> String {
     }
 }
 
-/// For the teacher only: where each example is from, and that a question has no key.
+/// For the teacher only: where each example whose source is printed is from, and that a
+/// question has no key.
 pub fn sources_note(examples: &[&RealExample]) -> String {
-    if examples.is_empty() {
-        return String::new();
-    }
     let sources: Vec<String> = examples
         .iter()
+        .filter(|e| e.printed_source().is_some())
         .map(|e| format!("{} {}", beginning(&e.text), e.full_source()))
         .collect();
+    if sources.is_empty() {
+        return String::new();
+    }
     let mut note = format!("出處：{}", sources.join("；"));
     if examples.iter().any(|e| e.kind == ExampleKind::Question) {
         note.push('\n');

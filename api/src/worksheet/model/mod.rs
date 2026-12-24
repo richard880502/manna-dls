@@ -41,7 +41,7 @@ pub use labels_settings::{
     PATTERN_EXAMPLE_CHARS, PATTERN_RULE_CHARS,
 };
 pub use real_examples::{
-    normalise_examples, source_mark, split_options, still_hold, ExampleKind, RealExample,
+    normalise_examples, source_mark, split_options, still_hold, Credit, ExampleKind, RealExample,
     RealSource, MAX_PATTERN_PICKS, MAX_WORD_PICKS, MSG_NO_KEY,
 };
 pub use rules::{

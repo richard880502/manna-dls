@@ -17,7 +17,7 @@ use crate::worksheet::{PatternAsk, MSG_NEED_PATTERN};
 use crate::AppState;
 
 const MSG_NEEDS_MATERIAL: &str = "挑句型需要教材：請上傳檔案、從教材庫選，或貼上課文。";
-const MSG_USE_PICKS: &str = "這篇文章裡沒有這個句型，會用你選的歷屆試題句子。";
+const MSG_USE_PICKS: &str = "這篇文章裡沒有這個句型，會用你選的例句。";
 
 #[derive(Debug, Deserialize)]
 pub struct SuggestPatterns {

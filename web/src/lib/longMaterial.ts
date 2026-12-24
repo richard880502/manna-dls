@@ -6,7 +6,7 @@ import { readAsks } from "./pictureAsks";
 import { TIERED_NAME, TOOL_CHIP, type HomeTool, type ReadingMode, type SheetKind, type Tool } from "./create";
 import { VOCAB_NAME, orderedExtras } from "./vocab";
 import { cleanPattern, PATTERN_NAME, fullAsk, ruleKey } from "./pattern";
-import { picksFromSession, readPicks, type ExamSearch, type PickedExample } from "./realExamples";
+import { picksFromSession, readPicks, readSearch, type ExampleSearch, type PickedExample } from "./realExamples";
 import type { FixedPresetId } from "./bloom";
 import type { ChatTool } from "./start";
 
@@ -183,9 +183,9 @@ export interface HomeDraft {
   patternSuggestions?: PatternSuggestions | null;
   /** The rule as Manna wrote it and the teacher changed it. */
   patternRule?: PatternRuleDraft | null;
-  /** 歷屆試題例句: the ticked sentences and what the last search answered (both sheet kinds). */
+  /** 例句: the ticked sentences and what the last search answered (both sheet kinds). */
   realPicks?: PickedExample[];
-  examSearch?: ExamSearch | null;
+  exampleSearch?: ExampleSearch | null;
 }
 
 export interface WordSuggestions {
@@ -275,7 +275,7 @@ function asDraft(value: unknown): HomeDraft | null {
       v.patternSuggestions && Array.isArray(v.patternSuggestions.patterns) ? v.patternSuggestions : null,
     patternRule: v.patternRule && typeof v.patternRule.form === "string" ? v.patternRule : null,
     realPicks: readPicks(v.realPicks),
-    examSearch: v.examSearch && Array.isArray(v.examSearch.groups) ? v.examSearch : null,
+    exampleSearch: readSearch(v.exampleSearch),
   };
 }
 

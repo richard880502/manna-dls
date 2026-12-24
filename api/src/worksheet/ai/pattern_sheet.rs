@@ -57,7 +57,7 @@ pub(super) fn sheet_ask(input: &RunInput) -> Option<&PatternAsk> {
         .or(input.worksheet.settings.pattern.as_ref())
 }
 
-/// The exam picks of the sheet: those it was made with, like its pattern.
+/// The picks of the sheet: those it was made with, like its pattern.
 fn sheet_picks(input: &RunInput) -> Vec<RealExample> {
     let chosen = input.content.chosen.as_ref();
     picks_of(
@@ -67,7 +67,7 @@ fn sheet_picks(input: &RunInput) -> Vec<RealExample> {
     )
 }
 
-/// The picked exam sentences of `settings` that belong to no word.
+/// The picked examples of `settings` that belong to no word.
 fn picks_of(settings: &Settings) -> Vec<RealExample> {
     let picks = settings.real_examples.iter();
     picks.filter(|e| e.word.is_none()).cloned().collect()

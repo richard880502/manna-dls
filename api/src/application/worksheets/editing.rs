@@ -10,7 +10,7 @@ use crate::materials::PastedMaterial;
 use crate::serde_support::double_option;
 use crate::validation::max_chars_400;
 use crate::worksheet::ai as ws_ai;
-use crate::worksheet::exam_sentences;
+use crate::worksheet::examples;
 use crate::worksheet::template::{prefill_settings, store as tpl_store};
 use crate::worksheet::{
     auto_filename, auto_title, safe_filename, still_hold, suggest_direct, Brief, Content, Material,
@@ -93,7 +93,7 @@ pub async fn save(state: &AppState, teacher_id: i64, id: i64, req: SaveWorksheet
         settings.real_examples = still_hold(&settings.real_examples, false);
     }
     let known = still_hold(&ws.settings.real_examples, same_pattern);
-    exam_sentences::resolve(db, &mut settings.real_examples, &known, pattern.as_deref()).await?;
+    examples::resolve(db, &mut settings.real_examples, &known, pattern.as_deref()).await?;
     let request = match &req.request {
         Some(r) => Some(checked_request(r.as_deref().unwrap_or_default())?),
         None => None,

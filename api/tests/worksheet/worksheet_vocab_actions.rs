@@ -14,7 +14,7 @@ use common::fixtures::block;
 
 const SHA: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 
-fn vocabulary_csv() -> String {
+pub(crate) fn vocabulary_csv() -> String {
     let rows = [
         "the,the,1,art.,base,",
         "a,a/an,1,art.,base,",

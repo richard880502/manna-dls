@@ -2,6 +2,7 @@ import type {
   CurriculumQuery,
   CurriculumSearchResult,
   EmbeddingStatus,
+  HiddenExample,
   KnowledgeImportResult,
   KnowledgeItemRow,
   KnowledgeItemsQuery,
@@ -11,7 +12,7 @@ import type {
   VocabularyItemsQuery,
   VocabularyRow,
 } from "./types";
-import { get, importCsv, post, request } from "./http";
+import { get, importCsv, post, put, request } from "./http";
 
 export const knowledgeApi = {
   // 知識庫與詞彙（Phase 2.0）：教師查詢
@@ -30,6 +31,10 @@ export const knowledgeApi = {
       post<EmbeddingStatus>("/admin/knowledge/embeddings/rebuild", { force }),
     retireDemo: (dryRun: boolean) =>
       request<RetireDemoResult>("POST", "/admin/knowledge/retire-demo", { query: { dry_run: String(dryRun) } }),
+    hiddenExamples: () => get<{ items: HiddenExample[] }>("/admin/hidden-examples"),
+    /** 隱藏或恢復顯示一個例句（試題的不能隱藏） */
+    setExampleHidden: (key: string, hidden: boolean) =>
+      put<{ key: string; hidden: boolean }>("/admin/hidden-examples", { key, hidden }),
     items: (query: KnowledgeItemsQuery = {}) =>
       get<Page<KnowledgeItemRow>>("/admin/knowledge/items", query),
     vocabulary: (query: VocabularyItemsQuery = {}) =>

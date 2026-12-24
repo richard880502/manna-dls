@@ -22,7 +22,7 @@ use crate::sop::{self, store as sop_store};
 use crate::teaching_context::{owned_class, owned_lesson};
 use crate::validation::max_chars_400;
 use crate::worksheet::ai::RunInput;
-use crate::worksheet::exam_sentences;
+use crate::worksheet::examples;
 use crate::worksheet::material::{SOURCE_LIBRARY, SOURCE_PASTED};
 use crate::worksheet::store;
 use crate::worksheet::template::prefill_settings;
@@ -289,7 +289,7 @@ impl<'a> WorksheetService<'a> {
         check_template_output(template.is_some(), &settings)?;
         let mut settings = settings;
         let pattern = settings.pattern.as_ref().map(|p| p.pattern.clone());
-        exam_sentences::resolve(
+        examples::resolve(
             db,
             &mut settings.real_examples,
             &overrides.known_examples,

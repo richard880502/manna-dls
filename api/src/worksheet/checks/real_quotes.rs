@@ -1,5 +1,5 @@
-//! A sentence printed as a past exam's must stay the paper's (歷屆試題, #643): no change Manna
-//! makes may put the source after other words.
+//! A real example on a sheet must stay as its source has it (例句, #643 and #674): no change
+//! Manna makes may put a source after other words, or reword a sentence printed without one.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
@@ -7,14 +7,21 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 use super::pattern_leak::student_texts;
-use crate::worksheet::{source_mark, Block, Content, Output, RealExample};
+use crate::worksheet::checks::sheet_text::tokens;
+use crate::worksheet::{source_mark, Block, Content, Output, RealExample, RealSource};
 
 /// Anything that reads as an exam's source, however the brackets are typed.
 static EXAM_MARK: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"[（(]\s*\d{2,3}\s*(?:學測|統測(?:外語群)?)\s*[）)]").unwrap());
+/// The number before a line of a list.
+static LINE_NUMBER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\s*\d+\.\s*").unwrap());
 
 pub const MSG_MISQUOTE: &str =
     "歷屆試題的句子要和原文一樣，不能改寫。可以刪掉這一句，或寫成沒有出處的新句子。";
+pub const MSG_REWORDED: &str = "例句要和原文一樣，不能改寫。可以刪掉這一句，或自己在學習單上修改。";
+
+/// Of a sentence's words, the share a new line has to have to be a rewording of it.
+const REWORDING_PERCENT: usize = 70;
 
 /// How often the source `label` stands in `block` more often than a picked text of it does.
 fn unbacked(block: &Block, label: &str, picks: &[&RealExample]) -> i64 {
@@ -40,29 +47,88 @@ fn unbacked(block: &Block, label: &str, picks: &[&RealExample]) -> i64 {
     count(&mark) - whole - asked
 }
 
-/// Whether `after` prints a source over words that are not the paper's, where `before` did not.
-pub fn misquotes(before: &Content, after: &Content, examples: &[RealExample]) -> bool {
+/// The lines students read in `block`, without their numbers: deleting one line of a list
+/// renumbers the others, which are not new for that.
+fn lines(block: &Block) -> Vec<&str> {
+    student_texts(block)
+        .into_iter()
+        .flat_map(str::lines)
+        .map(|line| LINE_NUMBER.find(line).map_or(line, |m| &line[m.end()..]))
+        .collect()
+}
+
+/// Whether `text` has most of the words of `sentence`.
+fn rewords(text: &str, sentence: &str) -> bool {
+    let mut left: HashMap<String, usize> = HashMap::new();
+    for (_, _, word) in tokens(text) {
+        *left.entry(word).or_default() += 1;
+    }
+    let words = tokens(sentence);
+    let shared = words
+        .iter()
+        .filter(|(_, _, word)| {
+            left.get_mut(word)
+                .is_some_and(|n| std::mem::replace(n, n.saturating_sub(1)) > 0)
+        })
+        .count();
+    shared * 100 >= words.len() * REWORDING_PERCENT
+}
+
+/// Whether `sentence`, which has no source to show it, stands less often in `after` while a new
+/// line there says nearly the same.
+fn reworded(before: &Block, after: &Block, sentence: &str) -> bool {
+    let count =
+        |lines: &[&str]| -> usize { lines.iter().map(|l| l.matches(sentence).count()).sum() };
+    let (was, now) = (lines(before), lines(after));
+    if count(&now) >= count(&was) {
+        return false;
+    }
+    let old: HashSet<&str> = was.into_iter().collect();
+    now.iter()
+        .any(|line| !old.contains(line) && rewords(line, sentence))
+}
+
+/// Why `after` misquotes an example that `before` did not: it prints a source over words that
+/// are not the source's, or rewords a corpus sentence printed without one.
+pub fn misquotes(
+    before: &Content,
+    after: &Content,
+    examples: &[RealExample],
+) -> Option<&'static str> {
     let mut by_label: HashMap<&str, Vec<&RealExample>> = HashMap::new();
+    let mut unmarked = Vec::new();
     let mut seen = HashSet::new();
     for e in examples {
-        // The same text picked for two words stands once.
-        if seen.insert((&e.label, &e.text)) {
-            by_label.entry(&e.label).or_default().push(e);
+        match e.printed_source() {
+            // The same text picked for two words stands once.
+            Some(label) if seen.insert((label, &e.text)) => {
+                by_label.entry(label).or_default().push(e)
+            }
+            Some(_) => {}
+            None => unmarked.push(e),
         }
     }
-    after.blocks.iter().any(|block| {
-        by_label.iter().any(|(label, picks)| {
-            let was = before
-                .block(&block.id)
-                .map_or(0, |b| unbacked(b, label, picks));
-            unbacked(block, label, picks) > was.max(0)
-        })
+    after.blocks.iter().find_map(|block| {
+        let was = before.block(&block.id);
+        let marked = by_label.iter().find(|(label, picks)| {
+            let had = was.map_or(0, |b| unbacked(b, label, picks));
+            unbacked(block, label, picks) > had.max(0)
+        });
+        if let Some((_, picks)) = marked {
+            let corpus = picks.iter().any(|p| p.source != RealSource::Exam);
+            return Some(if corpus { MSG_REWORDED } else { MSG_MISQUOTE });
+        }
+        let was = was?;
+        unmarked
+            .iter()
+            .any(|p| reworded(was, block, &p.text))
+            .then_some(MSG_REWORDED)
     })
 }
 
 /// Whether a block of `after` has an exam source no pick has, and more of them than before.
 fn invents_a_source(before: &Content, after: &Content, examples: &[RealExample]) -> bool {
-    let picked: Vec<String> = examples.iter().map(|e| source_mark(&e.label)).collect();
+    let picked: Vec<String> = examples.iter().map(RealExample::mark).collect();
     let foreign = |block: &Block| -> usize {
         student_texts(block)
             .iter()
@@ -78,12 +144,12 @@ fn invents_a_source(before: &Content, after: &Content, examples: &[RealExample])
 
 /// [`misquotes`] against the picks the sheet was made with. On the fixed-step sheets, where
 /// every exam source is the server's, a source no pick has is refused too.
-pub fn rewrites_an_exam(before: &Content, after: &Content) -> bool {
-    before.chosen.as_ref().is_some_and(|c| {
-        let picks = &c.settings.real_examples;
-        let fixed_steps = matches!(c.settings.output, Output::Vocabulary | Output::Pattern);
-        misquotes(before, after, picks) || fixed_steps && invents_a_source(before, after, picks)
-    })
+pub fn rewrites_a_quote(before: &Content, after: &Content) -> Option<&'static str> {
+    let c = before.chosen.as_ref()?;
+    let picks = &c.settings.real_examples;
+    let fixed_steps = matches!(c.settings.output, Output::Vocabulary | Output::Pattern);
+    misquotes(before, after, picks)
+        .or_else(|| (fixed_steps && invents_a_source(before, after, picks)).then_some(MSG_MISQUOTE))
 }
 
 #[cfg(test)]
@@ -120,13 +186,17 @@ mod tests {
         let picks = [pick("The red kite flew away.", ExampleKind::Sentence)];
         let before = content("\"The red kite flew away.\"（114 統測） What flew?", &[]);
         let changed = content("\"The kite flew away.\"（114 統測） What flew?", &[]);
-        assert!(misquotes(&before, &changed, &picks));
+        assert_eq!(misquotes(&before, &changed, &picks), Some(MSG_MISQUOTE));
         for fine in [
             "\"The red kite flew away.\"（114 統測） What is red?",
             "The kite flew away. What flew?",
             "What flew?",
         ] {
-            assert!(!misquotes(&before, &content(fine, &[]), &picks), "{fine}");
+            assert_eq!(
+                misquotes(&before, &content(fine, &[]), &picks),
+                None,
+                "{fine}"
+            );
         }
     }
 
@@ -153,8 +223,54 @@ mod tests {
         let picks = [pick(text, ExampleKind::Question)];
         let prompt = "The kite is ___.（114 統測）";
         let before = content(prompt, &["red", "blue", "old", "new"]);
-        assert!(!misquotes(&before, &before, &picks));
+        assert_eq!(misquotes(&before, &before, &picks), None);
         let changed = content(prompt, &["red", "green", "old", "new"]);
-        assert!(misquotes(&before, &changed, &picks));
+        assert_eq!(misquotes(&before, &changed, &picks), Some(MSG_MISQUOTE));
+    }
+
+    fn corpus_pick(note: bool) -> RealExample {
+        RealExample {
+            source: RealSource::Tatoeba,
+            key: "tatoeba:1".to_string(),
+            label: "CK, Tatoeba #1, CC BY 2.0 FR".to_string(),
+            note,
+            ..pick("He was so tired that he slept.", ExampleKind::Sentence)
+        }
+    }
+
+    #[test]
+    fn a_sentence_without_a_source_is_not_reworded_either() {
+        let picks = [corpus_pick(false)];
+        let before = content("\"He was so tired that he slept.\" Who slept?", &[]);
+        let changed = content("\"He was very tired, so he slept.\" Who slept?", &[]);
+        assert_eq!(misquotes(&before, &changed, &picks), Some(MSG_REWORDED));
+        for fine in [
+            "Who slept?",
+            "\"He was so tired that he slept.\" Why?",
+            "What do you do when you are tired?",
+        ] {
+            let after = content(fine, &[]);
+            assert_eq!(misquotes(&before, &after, &picks), None, "{fine}");
+        }
+    }
+
+    #[test]
+    fn a_line_of_a_list_can_be_deleted() {
+        let picks = [corpus_pick(false)];
+        let before = content(
+            "1. He was so tired that he slept.\n2. She was so tired that she left.",
+            &[],
+        );
+        let deleted = content("1. She was so tired that she left.", &[]);
+        assert_eq!(misquotes(&before, &deleted, &picks), None);
+    }
+
+    #[test]
+    fn a_noted_corpus_sentence_keeps_its_words() {
+        let picks = [corpus_pick(true)];
+        let mark = "（CK, Tatoeba #1, CC BY 2.0 FR）";
+        let before = content(&format!("He was so tired that he slept.{mark}"), &[]);
+        let changed = content(&format!("Tom slept.{mark}"), &[]);
+        assert_eq!(misquotes(&before, &changed, &picks), Some(MSG_REWORDED));
     }
 }

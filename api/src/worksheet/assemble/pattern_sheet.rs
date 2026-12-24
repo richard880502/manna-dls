@@ -96,7 +96,9 @@ fn support(step: PatternStep, n: usize, heading: &str, lines: Vec<String>) -> Sc
 fn marked(e: &PatternExample, text: String) -> String {
     match (&e.source, &e.label) {
         (ExampleSource::Ai, _) => format!("{text}{AI_MARK}"),
-        (ExampleSource::Exam, Some(label)) => format!("{text}{}", source_mark(label)),
+        (ExampleSource::Exam | ExampleSource::Corpus, Some(label)) => {
+            format!("{text}{}", source_mark(label))
+        }
         _ => text,
     }
 }
@@ -152,11 +154,11 @@ impl PatternSheet<'_> {
         }
     }
 
-    /// The teacher's note on where the exam sentences among `shown` are from.
+    /// The teacher's note on where the picked sentences among `shown` are from.
     fn sources<'e>(&self, shown: impl IntoIterator<Item = &'e PatternExample>) -> String {
         let picked: Vec<&RealExample> = shown
             .into_iter()
-            .filter(|e| e.source == ExampleSource::Exam)
+            .filter(|e| e.source.is_picked())
             .filter_map(|e| self.picks.iter().find(|p| p.text == e.text))
             .collect();
         sources_note(&picked)
@@ -189,11 +191,16 @@ impl PatternSheet<'_> {
                     of(ExampleSource::Textbook).collect(),
                     "Read the sentences from your textbook. What does each one say?",
                 )
-            } else if of(ExampleSource::Exam).next().is_some() {
-                (
-                    of(ExampleSource::Exam).collect(),
-                    "Read these sentences from past exams. What does each one say?",
-                )
+            } else if self.memo.examples.iter().any(|e| e.source.is_picked()) {
+                let examples = self.memo.examples.iter();
+                let picked: Vec<&PatternExample> =
+                    examples.filter(|e| e.source.is_picked()).collect();
+                let instructions = if picked.iter().any(|e| e.source == ExampleSource::Corpus) {
+                    "Read these real sentences. What does each one say?"
+                } else {
+                    "Read these sentences from past exams. What does each one say?"
+                };
+                (picked, instructions)
             } else {
                 (
                     of(ExampleSource::Ai).collect(),

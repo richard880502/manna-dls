@@ -14,7 +14,7 @@ mod worksheet_application;
 mod worksheet_bloom;
 mod worksheet_differentiate;
 mod worksheet_exam_index;
-mod worksheet_exam_sentences;
+mod worksheet_examples;
 mod worksheet_history;
 mod worksheet_images;
 mod worksheet_organizers;

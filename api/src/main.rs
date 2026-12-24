@@ -78,6 +78,8 @@ async fn run() -> anyhow::Result<()> {
         tracing::warn!("memory index is configured but needs an OpenAI-compatible text model and embeddings; pending jobs will resume when providers are available");
     }
     manna_api::memory::graph::spawn_worker(state.clone());
+    // Read the bundled example sentences now, so that the first search does not wait.
+    tokio::task::spawn_blocking(worksheet::examples::warm_up);
     // Index whatever is not embedded yet (first deploy, model change, interrupted run), and then
     // every few minutes what was added or changed since. In the background: a slow or failing
     // embedding provider must not delay startup.

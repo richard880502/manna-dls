@@ -4,7 +4,7 @@ import type { AiContextItem } from "./ai";
 import type { JobStatus } from "./common";
 import type { SiopCheck } from "./siop";
 import type { LanguageCategory, ObjectiveKind } from "./sop";
-import type { Bloom, BloomCounts, ExamplePick, RealExample, WsPatternAsk, WsPictureAsk, WsWordExtra } from "./worksheet";
+import type { Bloom, BloomCounts, ExamplePick, ExampleSource, RealExample, WsPatternAsk, WsPictureAsk, WsWordExtra } from "./worksheet";
 import type { RunProgress } from "./worksheetRequests";
 import type { PictureOutcome } from "./worksheetRevisions";
 import type { WsTemplateStatus } from "./worksheetTemplates";
@@ -332,7 +332,7 @@ export interface PrepSessionOptions {
   word_extras?: WsWordExtra[];
   /** 句型學習單 */
   pattern?: WsPatternAsk;
-  /** 單字／句型學習單的歷屆試題例句（伺服器可能附上出處） */
+  /** 單字／句型學習單的例句（伺服器可能附上出處） */
   real_examples?: Array<ExamplePick & Partial<RealExample>>;
 }
 
@@ -535,28 +535,52 @@ export interface PatternRuleResult {
   in_article: boolean;
 }
 
-// ---- 找歷屆試題例句（#643）----
+// ---- 找例句（#643、#674）----
 
-/** POST /api/exam-sentences：words 和 pattern 擇一 */
-export type ExamSentenceRequest = { words: string[] } | { pattern: string };
+/** POST /api/example-sentences：words 和 pattern 擇一 */
+export type ExampleSentenceRequest = { words: string[] } | { pattern: string };
 
-export interface ExamHit extends Pick<RealExample, "material_id" | "text" | "kind" | "blank" | "label" | "no"> {
+/** 歷屆試題 (exam)、日常短句 (daily)、文章 (articles). */
+export type ExampleShelf = "exam" | "daily" | "articles";
+
+export interface ExampleHit
+  extends Pick<RealExample, "source" | "material_id" | "key" | "text" | "kind" | "blank" | "label" | "no" | "credit"> {
   /** 接起來就是 text */
   parts: { text: string; hit: boolean }[];
+  /** 不是試題時，字裡最高的大考中心級別；null：沒有詞彙表或都查不到 */
+  level: number | null;
+  /** 文章（GUM）前後的句子 */
+  before: string | null;
+  after: string | null;
 }
 
-export interface ExamGroup {
-  /** 句型是 null（只有一組） */
-  word: string | null;
+export interface ShelfHits {
+  shelf: ExampleShelf;
+  /** 只有 exam：平台還沒有試題 */
+  message: string | null;
   /** 沒列出來的句數 */
   more: number;
-  hits: ExamHit[];
+  hits: ExampleHit[];
 }
 
-export interface ExamSentenceResult {
-  /** 找了幾份試題 */
-  papers: number;
+export interface ExampleGroup {
+  /** 句型是 null（只有一組） */
+  word: string | null;
+  /** 固定三個，依 exam、daily、articles */
+  shelves: ShelfHits[];
+}
+
+export interface ExampleResults {
   /** 關於整次搜尋 */
   message: string | null;
-  groups: ExamGroup[];
+  groups: ExampleGroup[];
+}
+
+// ---- 隱藏的例句（知識庫管理）----
+
+export interface HiddenExample {
+  key: string;
+  text: string;
+  source: ExampleSource;
+  hidden_at: string;
 }
