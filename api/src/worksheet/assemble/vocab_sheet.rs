@@ -8,8 +8,8 @@ use crate::word_family;
 use crate::worksheet::checks::vocab_sheet::{CleanExtras, CleanWord, WordFacts};
 use crate::worksheet::organizer::{OrgCell, OrgSection};
 use crate::worksheet::{
-    source_mark, AnswerFormat, Block, BlockKind, Item, ItemTable, Level, Organizer, OrganizerKind,
-    Origin, RealExample, Scaffold, ScaffoldType, Vocab, WordExtra, WordStep,
+    AnswerFormat, Block, BlockKind, Item, ItemTable, Level, Organizer, OrganizerKind, Origin,
+    RealExample, Scaffold, ScaffoldType, Vocab, WordExtra, WordStep,
 };
 
 /// One word of the sheet: what the code knows and what passed the checks.
@@ -27,7 +27,7 @@ pub struct VocabSheet<'a> {
     /// The worksheet's id: the order of choices and word boxes is the same every time.
     pub seed: i64,
     pub lex: Option<&'a Lexicon>,
-    /// The exam sentences and questions the teacher picked for the words.
+    /// The sentences and exam questions the teacher picked for the words.
     pub picks: &'a [RealExample],
 }
 
@@ -186,7 +186,7 @@ impl VocabSheet<'_> {
                         .sentence
                         .or_else(|| w.facts.sentence.clone())
                         .map(|s| match &w.facts.real {
-                            Some(real) => format!("{s}{}", source_mark(&real.label)),
+                            Some(real) => format!("{s}{}", real.mark()),
                             None => s,
                         })
                         .unwrap_or_default(),
@@ -284,7 +284,7 @@ impl VocabSheet<'_> {
                 if let Some(real) = &facts.real {
                     sources.push(real);
                 }
-                let mark = facts.real.as_ref().map(|r| source_mark(&r.label));
+                let mark = facts.real.as_ref().map(RealExample::mark);
                 let mut it = item(
                     id,
                     i + 1,

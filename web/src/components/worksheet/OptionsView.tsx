@@ -52,9 +52,9 @@ import {
 } from "../../lib/pattern";
 import { EXTRAS_LABEL, WORDS_LABEL, WORDS_REQUIRED, parseWords } from "../../lib/vocab";
 import { MetaList } from "../MetaList";
-import { ExamSearchButton, RealExamples } from "../start/RealExamples";
-import { useExamSentences } from "../start/useExamSentences";
-import { EXAMS_LABEL, type ExamSearch, type ExamSubject, type PickedExample } from "../../lib/realExamples";
+import { ExampleSearchButton, RealExamples } from "../start/RealExamples";
+import { useExampleSentences } from "../start/useExampleSentences";
+import { EXAMPLES_LABEL, type ExampleSearch, type ExampleSubject, type PickedExample } from "../../lib/realExamples";
 
 /** The pattern's settings while being typed: the textbook's sentences as one text. */
 type TypedPattern = Omit<WsPatternAsk, "examples"> & { examples: string };
@@ -126,15 +126,15 @@ export function OptionsView({
   const [typedPattern, setTypedPattern] = useState<{ value: TypedPattern; saved: string } | null>(null);
   /** 產生 was pressed on what cannot be sent. */
   const [patternRefused, setPatternRefused] = useState(false);
-  const [examSearch, setExamSearch] = useState<ExamSearch | null>(null);
-  /** 找歷屆試題 was pressed without a pattern. */
+  const [exampleSearch, setExampleSearch] = useState<ExampleSearch | null>(null);
+  /** 找例句 was pressed without a pattern. */
   const [searchRefused, setSearchRefused] = useState(false);
   // What the search is about, told before the state is there (hooks come first).
-  const searchExams = useExamSentences(
+  const searchExamples = useExampleSentences(
     state?.settings.output === "pattern"
       ? { pattern: cleanPattern(typedPattern?.value.pattern ?? state.settings.pattern?.pattern ?? "") }
       : null,
-    setExamSearch,
+    setExampleSearch,
   );
   const topRef = useRef<HTMLDivElement>(null);
   const running0 = state?.running ?? false;
@@ -298,29 +298,30 @@ export function OptionsView({
     }
   };
 
-  const examSubject: ExamSubject = vocabulary
+  const exampleSubject: ExampleSubject = vocabulary
     ? { words: parsedWords.words }
     : { pattern: cleanPattern(typedAsk.pattern) };
 
-  function findExams() {
-    if ("words" in examSubject) {
+  function findExamples() {
+    if ("words" in exampleSubject) {
       if (parsedWords.error || parsedWords.words.length === 0) setWordsMissing(true);
-      else void searchExams.ask({ words: parsedWords.words });
+      else void searchExamples.ask({ words: parsedWords.words });
     } else if (patternError(typedAsk.pattern)) setSearchRefused(true);
-    else void searchExams.ask(examSubject);
+    else void searchExamples.ask(exampleSubject);
   }
 
-  const examples = ownFields && (
-    <section className="ws-opt" aria-labelledby={`${ids}-exams`}>
-      <h2 id={`${ids}-exams`}>{EXAMS_LABEL}</h2>
+  const exampleSection = ownFields && (
+    <section className="ws-opt" aria-labelledby={`${ids}-examples`}>
+      <h2 id={`${ids}-examples`}>{EXAMPLES_LABEL}</h2>
       <div className="real-examples">
         <div className="start-go">
-          <ExamSearchButton disabled={locked || searchExams.loading} onClick={findExams} />
+          <ExampleSearchButton disabled={locked || searchExamples.loading} onClick={findExamples} />
         </div>
         <RealExamples
-          subject={examSubject}
-          search={examSearch}
-          loading={searchExams.loading}
+          subject={exampleSubject}
+          search={exampleSearch}
+          loading={searchExamples.loading}
+          view={searchExamples.view}
           picks={settings.real_examples ?? []}
           disabled={locked}
           onPicks={(real_examples) => ws.setSettings((s) => ({ ...s, real_examples }))}
@@ -380,7 +381,7 @@ export function OptionsView({
               onExamples={(examples) => setPattern({ examples })}
             />
           </section>
-          {examples}
+          {exampleSection}
           <section className="ws-opt" aria-labelledby={`${ids}-rule`}>
             <h2 id={`${ids}-rule`}>規則</h2>
             <div>
@@ -406,7 +407,7 @@ export function OptionsView({
               <WordsBox value={wordsText} error={wordsError} disabled={locked} onChange={setWords} />
             </div>
           </section>
-          {examples}
+          {exampleSection}
           <section className="ws-opt" aria-labelledby={`${ids}-extras`}>
             <h2 id={`${ids}-extras`}>{EXTRAS_LABEL}</h2>
             <ExtraChecks

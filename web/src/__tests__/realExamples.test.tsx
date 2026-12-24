@@ -1,24 +1,35 @@
-// 找歷屆試題例句 (#643): searching and ticking on the two cards and on the settings page, and what is sent.
-// Every sentence here is made up.
+// 找例句 (#643, #674): searching and ticking on the two cards and on the settings page, what is sent, and
+// hiding a sentence. Every sentence here is made up.
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it } from "vitest";
-import type { ExamGroup, ExamHit, ExamSentenceResult, RealExample, SaveWorksheetRequest } from "../api/types";
+import type {
+  ExampleCredit,
+  ExampleGroup,
+  ExampleHit,
+  ExampleResults,
+  ExampleShelf,
+  RealExample,
+  SaveWorksheetRequest,
+} from "../api/types";
 import { emptyHomeDraft, loadHomeDraft, saveHomeDraft, type HomeDraft } from "../lib/longMaterial";
 import { ruleNote } from "../lib/realExamples";
 import { emptySettings } from "../lib/worksheet";
 import { mockWorksheetApi, prepSession } from "../test/fixtures/prep";
 import { worksheetState } from "../test/fixtures/worksheet";
-import { baseRoutes, mockApi, renderApp, respond, signIn } from "../test/mockApi";
+import { baseRoutes, kbManager, mockApi, renderApp, respond, signIn } from "../test/mockApi";
 
-const SEARCH = "/api/exam-sentences";
+const SEARCH = "/api/example-sentences";
+const HIDDEN = "/api/admin/hidden-examples";
 const SESSIONS = "/api/prep-sessions";
 const RULE = "/api/pattern-rule";
 const TEXT = "We should not waste water.";
-const FIND = "找歷屆試題";
+const FIND = "找例句";
 
-const hit = (material_id: number, before: string, found: string, after: string, more: Partial<ExamHit> = {}): ExamHit => ({
+const hit = (material_id: number, before: string, found: string, after: string, more: Partial<ExampleHit> = {}): ExampleHit => ({
+  source: "exam",
   material_id,
+  key: "",
   text: `${before}${found}${after}`,
   parts: [
     { text: before, hit: false },
@@ -29,8 +40,34 @@ const hit = (material_id: number, before: string, found: string, after: string, 
   blank: false,
   label: "114 統測",
   no: "第 12 題",
+  credit: null,
+  level: null,
+  before: null,
+  after: null,
   ...more,
 });
+
+const credit = (more: Partial<ExampleCredit> = {}): ExampleCredit => ({
+  site: "Tatoeba",
+  title: null,
+  author: "CK",
+  url: "https://tatoeba.org/en/sentences/show/1276",
+  licence: "CC BY 2.0 FR",
+  licence_url: "https://creativecommons.org/licenses/by/2.0/fr/",
+  attribution: true,
+  ...more,
+});
+/** A sentence of 日常短句 or 文章. */
+const corpus = (key: string, before: string, found: string, after: string, more: Partial<ExampleHit> = {}) =>
+  hit(0, before, found, after, {
+    source: key.startsWith("gum") ? "gum" : "tatoeba",
+    key,
+    label: `label of ${key}`,
+    no: "",
+    credit: credit(),
+    level: 3,
+    ...more,
+  });
 
 const WASTE = hit(12, "The ", "wasteful", " use of water worries many towns.");
 const BLANK = hit(13, "Do not ", "waste", " the __6__ we share.", { blank: true, no: "" });
@@ -39,18 +76,35 @@ const GIVE_UP = hit(14, "She did not ", "give up", " after the long race.", {
   label: "113 學測",
   no: "第 31–34 題",
 });
-
-const answer = (groups: ExamGroup[], message: string | null = null): ExamSentenceResult => ({
-  papers: 24,
-  message,
-  groups,
+const DAILY = corpus("tatoeba:1276", "Please do not ", "waste", " food.");
+const ARTICLE = corpus("gum:news:4", "Cities ", "waste", " a lot of heat.", {
+  level: null,
+  before: "Winter is long.",
+  after: "Pipes could save it.",
+  credit: credit({
+    site: "Wikinews",
+    title: "Heat in the city",
+    author: "Wikinews",
+    url: "https://en.wikinews.org/wiki/Heat",
+    licence: "CC BY 2.5",
+  }),
 });
+
+const shelves = (hits: Partial<Record<ExampleShelf, ExampleHit[]>>, more: Partial<Record<ExampleShelf, number>> = {}, exam: string | null = null) =>
+  (["exam", "daily", "articles"] as const).map((shelf) => ({
+    shelf,
+    message: shelf === "exam" ? exam : null,
+    more: more[shelf] ?? 0,
+    hits: hits[shelf] ?? [],
+  }));
+const answer = (groups: ExampleGroup[], message: string | null = null): ExampleResults => ({ message, groups });
 const forWords = answer([
-  { word: "waste", more: 3, hits: [WASTE, BLANK] },
-  { word: "give up", more: 0, hits: [GIVE_UP] },
-  { word: "reuse", more: 0, hits: [] },
+  { word: "waste", shelves: shelves({ exam: [WASTE, BLANK], daily: [DAILY], articles: [ARTICLE] }, { exam: 3 }) },
+  { word: "give up", shelves: shelves({ exam: [GIVE_UP] }) },
+  { word: "reuse", shelves: shelves({}) },
 ]);
-const forPattern = (hits: ExamHit[]) => answer([{ word: null, more: 0, hits }]);
+const onExams = (word: string, hits: ExampleHit[]) => answer([{ word, shelves: shelves({ exam: hits }) }]);
+const forPattern = (hits: ExampleHit[]) => answer([{ word: null, shelves: shelves({ exam: hits }) }]);
 
 const routes = (extra: Record<string, unknown> = {}) => ({
   ...baseRoutes(),
@@ -85,6 +139,7 @@ const pick = async (user: User, name: string) => user.click(await screen.findByR
 const box = () => screen.getByRole("textbox", { name: "要教的字" });
 const row = (text: string) => screen.findByRole("checkbox", { name: text });
 const rows = () => screen.queryAllByRole("checkbox");
+const shelf = (name: RegExp) => screen.getByRole("radio", { name });
 const rowOf = (label: string) => screen.getByRole("button", { name: `改${label}` }).closest("li")!;
 
 beforeEach(() => {
@@ -125,15 +180,15 @@ describe("the words card", () => {
   });
 
   it("says it is searching, then shows the server's message alone", async () => {
-    let finish: (value: ExamSentenceResult) => void = () => {};
-    mockApi(routes({ [`POST ${SEARCH}`]: () => new Promise<ExamSentenceResult>((r) => (finish = r)) }));
+    let finish: (value: ExampleResults) => void = () => {};
+    mockApi(routes({ [`POST ${SEARCH}`]: () => new Promise<ExampleResults>((r) => (finish = r)) }));
     const user = userEvent.setup();
     open({ words: "waste" });
     await pick(user, FIND);
-    expect(screen.getByRole("status")).toHaveTextContent("正在找歷屆試題…");
+    expect(screen.getByRole("status")).toHaveTextContent("正在找例句…");
     expect(screen.getByRole("button", { name: FIND })).toBeDisabled();
     const message = "平台教材裡還沒有學測或統測的英文試題。";
-    finish(answer([{ word: "waste", more: 0, hits: [] }], message));
+    finish(answer([{ word: "waste", shelves: shelves({}, {}, message) }]));
     await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent(message));
     expect(screen.queryByText(/歷屆試題沒有出現/)).not.toBeInTheDocument();
   });
@@ -149,11 +204,13 @@ describe("the words card", () => {
 
   it("stops at 20 ticks", async () => {
     const many = Array.from({ length: 21 }, (_, i) => hit(i + 1, "Never ", "waste", ` item number ${i}.`));
-    mockApi(routes({ [`POST ${SEARCH}`]: answer([{ word: "waste", more: 0, hits: many }]) }));
+    mockApi(routes({ [`POST ${SEARCH}`]: onExams("waste", many) }));
     const user = userEvent.setup();
     open({ words: "waste", realPicks: many.slice(0, 19).map(({ parts: _parts, ...h }) => ({ ...h, word: "waste", source: "exam" })) });
     await pick(user, FIND);
-    await waitFor(() => expect(rows()).toHaveLength(21));
+    // The 19 ticked ones stay in sight; the two others are behind 再看.
+    await pick(user, "再看 2 句");
+    await waitFor(() => expect(rows().filter((r) => r.closest("fieldset"))).toHaveLength(21));
     expect(screen.getByText("已選 19 句")).toBeInTheDocument();
     await user.click(await row(many[19]!.text));
     expect(screen.getByText("已選 20 句，最多選 20 句")).toBeInTheDocument();
@@ -161,7 +218,7 @@ describe("the words card", () => {
     expect(await row(many[0]!.text)).toBeEnabled();
   });
 
-  it("sends only material_id, text and word, keeps the ticks through 改 and a reload, and drops removed words", async () => {
+  it("sends an exam pick as before, keeps the ticks through 改 and a reload, and drops removed words", async () => {
     const api = mockApi(routes());
     const user = userEvent.setup();
     const view = open({ words: "waste\ngive up\nreuse" });
@@ -169,7 +226,7 @@ describe("the words card", () => {
     await user.click(await row(WASTE.text));
     await user.click(await row(GIVE_UP.text));
     await pick(user, "好了");
-    expect(rowOf("要教的字")).toHaveTextContent("歷屆試題 2 句");
+    expect(rowOf("要教的字")).toHaveTextContent("例句 2 句");
 
     view.unmount();
     renderApp("/");
@@ -184,7 +241,7 @@ describe("the words card", () => {
     expect(screen.getByRole("checkbox", { name: WASTE.text })).toBeChecked();
     expect(screen.getByText("已選 1 句")).toBeInTheDocument();
     await pick(user, "好了");
-    expect(rowOf("要教的字")).toHaveTextContent("歷屆試題 1 句");
+    expect(rowOf("要教的字")).toHaveTextContent("例句 1 句");
 
     await pick(user, "開始產生");
     await waitFor(() => expect(api.callsTo("POST", SESSIONS)).toHaveLength(1));
@@ -206,7 +263,7 @@ describe("the words card", () => {
     await pick(user, "改要教的字");
     await user.click(await row(BLANK.text));
     await pick(user, "不改了");
-    expect(rowOf("要教的字")).toHaveTextContent("歷屆試題 1 句");
+    expect(rowOf("要教的字")).toHaveTextContent("例句 1 句");
   });
 });
 
@@ -219,7 +276,7 @@ describe("the pattern card", () => {
     const user = userEvent.setup();
     open({ sheetKind: "pattern", pattern: "found  that" });
     await pick(user, FIND);
-    await screen.findByRole("group", { name: "歷屆試題例句" });
+    await screen.findByRole("group", { name: "例句" });
     expect(api.lastBody("POST", SEARCH)).toEqual({ pattern: "found that" });
     for (const h of many.slice(0, 6)) await user.click(await row(h.text));
     expect(screen.getByText("已選 6 句，最多選 6 句")).toBeInTheDocument();
@@ -252,7 +309,7 @@ describe("the pattern card", () => {
     await screen.findByDisplayValue("f");
     expect(api.lastBody("POST", RULE)).toMatchObject({ pattern: "found that", real_examples: 1 });
     await pick(user, "就用這個");
-    expect(rowOf("句型")).toHaveTextContent("歷屆試題 1 句");
+    expect(rowOf("句型")).toHaveTextContent("例句 1 句");
     expect(loadHomeDraft("default")?.realPicks).toHaveLength(1);
     await pick(user, "開始產生");
     await waitFor(() => expect(api.callsTo("POST", SESSIONS)).toHaveLength(1));
@@ -264,9 +321,9 @@ describe("the pattern card", () => {
 
 describe("the settings page", () => {
   const WS = "/api/worksheets/5";
-  const stored = (h: ExamHit, word?: string): RealExample => {
-    const { parts: _parts, ...rest } = h;
-    return { ...rest, ...(word ? { word } : {}), source: "exam" };
+  const stored = (h: ExampleHit, word?: string): RealExample => {
+    const { parts: _parts, level: _level, before: _before, after: _after, ...rest } = h;
+    return { ...rest, ...(word ? { word } : {}) };
   };
   const server = (settings: Parameters<typeof worksheetState>[0], extra: Record<string, unknown> = {}) => {
     const state = worksheetState(settings);
@@ -330,14 +387,225 @@ describe("the settings page", () => {
   });
 });
 
+describe("the three shelves", () => {
+  const WS_WORDS = { words: "waste" };
+  const eleven = Array.from({ length: 11 }, (_, i) => corpus(`tatoeba:${i + 1}`, "They ", "waste", ` thing number ${i}.`));
+
+  it("shows the first shelf with a hit, switches without asking again and keeps the choice", async () => {
+    const api = mockApi(routes({ [`POST ${SEARCH}`]: answer([{ word: "waste", shelves: shelves({ daily: [DAILY], articles: [ARTICLE] }) }]) }));
+    const user = userEvent.setup();
+    open(WS_WORDS);
+    await pick(user, FIND);
+    expect(await screen.findByRole("radiogroup", { name: "例句來源" })).toBeInTheDocument();
+    expect(shelf(/日常短句/)).toBeChecked();
+    expect(shelf(/歷屆試題/)).toHaveAccessibleName("歷屆試題（0）");
+    expect(await row(DAILY.text)).toHaveAccessibleDescription("CK・Tatoeba・用字到第 3 級");
+    expect(screen.getByRole("link", { name: "授權條款：CC BY 2.0 FR" })).toHaveAttribute("href", DAILY.credit!.licence_url);
+    expect(screen.getByText("級別依大考中心高中英文參考詞彙表比對，不是官方的難度評定。")).toBeInTheDocument();
+    expect(screen.queryByRole("checkbox", { name: ARTICLE.text })).not.toBeInTheDocument();
+
+    await user.click(shelf(/歷屆試題/));
+    expect(screen.getByText("歷屆試題沒有出現「waste」。")).toBeInTheDocument();
+    expect(screen.queryByText(/級別依大考中心/)).not.toBeInTheDocument();
+    await user.click(shelf(/文章/));
+    // The author that is the site is said once; no level, none said.
+    expect(await row(ARTICLE.text)).toHaveAccessibleDescription("Heat in the city・Wikinews");
+    expect(api.callsTo("POST", SEARCH)).toHaveLength(1);
+
+    await pick(user, FIND);
+    await waitFor(() => expect(api.callsTo("POST", SEARCH)).toHaveLength(2));
+    await waitFor(() => expect(screen.queryByText("正在找例句…")).not.toBeInTheDocument());
+    expect(shelf(/文章/)).toBeChecked();
+  });
+
+  it("lists 8, then the rest with 再看 N 句 and the focus on the first of them", async () => {
+    mockApi(routes({ [`POST ${SEARCH}`]: answer([{ word: "waste", shelves: shelves({ daily: eleven }, { daily: 5 }) }]) }));
+    const user = userEvent.setup();
+    open(WS_WORDS);
+    await pick(user, FIND);
+    expect(await screen.findByRole("radio", { name: "日常短句（16）" })).toBeChecked();
+    expect(rows()).toHaveLength(8);
+    expect(screen.getByText("還有 5 句沒列出來。")).toBeInTheDocument();
+    await pick(user, "再看 3 句");
+    expect(rows()).toHaveLength(11);
+    expect(await row(eleven[8]!.text)).toHaveFocus();
+    expect(screen.queryByRole("button", { name: /再看/ })).not.toBeInTheDocument();
+  });
+
+  it("counts the picks of two shelves and sends each as the server reads it", async () => {
+    const api = mockApi(routes());
+    const user = userEvent.setup();
+    open(WS_WORDS);
+    await pick(user, FIND);
+    await user.click(await row(WASTE.text));
+    expect(screen.getByText("已選 1 句")).toBeInTheDocument();
+    expect(screen.queryByRole("checkbox", { name: "加入來源註記" })).not.toBeInTheDocument();
+
+    await user.click(shelf(/日常短句/));
+    expect(screen.queryByRole("checkbox", { name: WASTE.text })).not.toBeInTheDocument();
+    await user.click(await row(DAILY.text));
+    expect(screen.getByText("已選 2 句（歷屆試題 1、日常短句 1）")).toBeInTheDocument();
+    const note = screen.getByRole("checkbox", { name: "加入來源註記" });
+    expect(note).not.toBeChecked();
+    expect(note).toHaveAccessibleDescription(
+      "選了 1 句 CC BY 授權的例句，發給學生或公開分享時要註明出處，請勾選「加入來源註記」。",
+    );
+    await user.click(note);
+    expect(note).not.toHaveAccessibleDescription();
+    // Ticked later: the note is taken too.
+    await user.click(shelf(/文章/));
+    await user.click(await row(ARTICLE.text));
+    expect(note).toBeChecked();
+    expect(screen.getByText("已選 3 句（歷屆試題 1、日常短句 1、文章 1）")).toBeInTheDocument();
+
+    await pick(user, "好了");
+    expect(rowOf("要教的字")).toHaveTextContent("例句 3 句");
+    await pick(user, "開始產生");
+    await waitFor(() => expect(api.callsTo("POST", SESSIONS)).toHaveLength(1));
+    expect((api.lastBody("POST", SESSIONS) as { options: { real_examples: unknown } }).options.real_examples).toEqual([
+      { material_id: 12, text: WASTE.text, word: "waste" },
+      { source: "tatoeba", key: "tatoeba:1276", text: DAILY.text, word: "waste", note: true },
+      { source: "gum", key: "gum:news:4", text: ARTICLE.text, word: "waste", note: true },
+    ]);
+  });
+
+  it("has a page link and the sentences around, neither of which ticks", async () => {
+    mockApi(routes());
+    const user = userEvent.setup();
+    open(WS_WORDS);
+    await pick(user, FIND);
+    await user.click(await screen.findByRole("radio", { name: /文章/ }));
+    const link = screen.getByRole("link", { name: `看原文：${ARTICLE.text}` });
+    expect(link).toHaveAttribute("href", "https://en.wikinews.org/wiki/Heat");
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link).toHaveAttribute("rel", "noopener");
+    expect(link.closest("label")).toBeNull();
+    const around = screen.getByText("看前後文");
+    expect(around.closest("label")).toBeNull();
+    await user.click(around);
+    expect(around.closest("details")).toHaveAttribute("open");
+    expect(around.closest("details")!.querySelector("p")).toHaveTextContent(
+      `Winter is long. ${ARTICLE.text} Pipes could save it.`,
+    );
+    expect(await row(ARTICLE.text)).not.toBeChecked();
+    expect(screen.queryByRole("button", { name: /^隱藏/ })).not.toBeInTheDocument();
+  });
+
+  it("lets a knowledge-base manager hide a sentence, which unticks it, and bring it back", async () => {
+    const api = mockApi(
+      routes({
+        "GET /api/me": kbManager,
+        [`PUT ${HIDDEN}`]: (call: { body: unknown }) => call.body,
+      }),
+    );
+    const user = userEvent.setup();
+    open(WS_WORDS);
+    await pick(user, FIND);
+    await screen.findByRole("group", { name: "waste" });
+    // Exam sentences cannot be hidden.
+    expect(screen.queryByRole("button", { name: /^隱藏/ })).not.toBeInTheDocument();
+    await user.click(shelf(/日常短句/));
+    await user.click(await row(DAILY.text));
+    await pick(user, `隱藏：${DAILY.text}`);
+    expect(await screen.findByText("已隱藏，老師找不到這一句了。")).toBeInTheDocument();
+    expect(api.lastBody("PUT", HIDDEN)).toEqual({ key: "tatoeba:1276", hidden: true });
+    expect(await row(DAILY.text)).not.toBeChecked();
+    expect(await row(DAILY.text)).toBeDisabled();
+    expect(screen.queryByText(/已選/)).not.toBeInTheDocument();
+    await pick(user, `復原：${DAILY.text}`);
+    await waitFor(() => expect(screen.queryByText("已隱藏，老師找不到這一句了。")).not.toBeInTheDocument());
+    expect(api.lastBody("PUT", HIDDEN)).toEqual({ key: "tatoeba:1276", hidden: false });
+    expect(await row(DAILY.text)).toBeEnabled();
+  });
+
+  it("says at the row why hiding failed", async () => {
+    mockApi(
+      routes({
+        "GET /api/me": kbManager,
+        [`PUT ${HIDDEN}`]: respond(404, { error: { code: "not_found", message: "找不到這個例句。" } }),
+      }),
+    );
+    const user = userEvent.setup();
+    open(WS_WORDS);
+    await pick(user, FIND);
+    await user.click(await screen.findByRole("radio", { name: /日常短句/ }));
+    await pick(user, `隱藏：${DAILY.text}`);
+    expect(await screen.findByRole("alert")).toHaveTextContent("找不到這個例句。");
+  });
+
+  it("reads a draft of the old shape: picks are exams', the old answer is dropped", async () => {
+    mockApi(routes());
+    const user = userEvent.setup();
+    const old = { material_id: 12, text: WASTE.text, word: "waste", kind: "sentence", blank: false, label: "114 統測", no: "" };
+    open({
+      words: "waste",
+      realPicks: [old as RealExample],
+      exampleSearch: { pattern: null, message: null, failed: false, groups: [{ word: "waste", more: 0, hits: [WASTE] }] } as never,
+    });
+    expect(await row(WASTE.text)).toBeChecked();
+    expect(rows()).toHaveLength(1);
+    expect(screen.queryByRole("radiogroup", { name: "例句來源" })).not.toBeInTheDocument();
+    expect(loadHomeDraft("default")?.realPicks?.[0]?.source).toBe("exam");
+    await user.click(await row(WASTE.text));
+    expect(await row(WASTE.text)).not.toBeChecked();
+  });
+});
+
+describe("the settings page with corpus picks", () => {
+  const WS = "/api/worksheets/5";
+  const stored = (h: ExampleHit, note: boolean): RealExample => {
+    const { parts: _parts, level: _level, before: _before, after: _after, ...rest } = h;
+    return { ...rest, word: "waste", note };
+  };
+
+  it.each([
+    [true, true],
+    [false, false],
+  ])("shows the stored 來源註記 (second noted: %s)", async (second, ticked) => {
+    const settings = {
+      ...emptySettings(),
+      output: "vocabulary" as const,
+      words: ["waste"],
+      real_examples: [stored(DAILY, true), stored(ARTICLE, second)],
+    };
+    const state = worksheetState({ settings });
+    const api = mockWorksheetApi({
+      ...baseRoutes(),
+      "GET /api/worksheets": [],
+      [`GET ${WS}`]: state,
+      [`PUT ${WS}`]: state,
+      [`POST ${WS}/generate`]: state,
+    });
+    const user = userEvent.setup();
+    renderApp("/worksheets/5");
+    const note = await screen.findByRole("checkbox", { name: "加入來源註記" });
+    expect(note).toHaveProperty("checked", ticked);
+    // Before a search every ticked one is listed, whatever its shelf.
+    expect(await row(DAILY.text)).toBeChecked();
+    expect(await row(ARTICLE.text)).toBeChecked();
+    await user.click(note);
+    await pick(user, "產生單字學習單");
+    await waitFor(() => expect(api.callsTo("POST", `${WS}/generate`)).toHaveLength(1));
+    const sent = (api.lastBody("PUT", WS) as SaveWorksheetRequest).settings?.real_examples;
+    const wire = (h: ExampleHit) => ({
+      source: h.source,
+      key: h.key,
+      text: h.text,
+      word: "waste",
+      ...(ticked ? {} : { note: true }),
+    });
+    expect(sent).toEqual([wire(DAILY), wire(ARTICLE)]);
+  });
+});
+
 describe("the rule card's note", () => {
   const none = "這篇文章裡沒有這個句型，你也沒有貼課本例句，例句會由 AI 編寫。";
 
   it("follows the sentences ticked or unticked after the rule was written", () => {
     expect(ruleNote(none, 0, 0)).toBe(none);
-    const exams = "這篇文章裡沒有這個句型，會用你選的歷屆試題句子。";
+    const exams = "這篇文章裡沒有這個句型，會用你選的例句。";
     expect(ruleNote(none, 2, 0)).toBe(exams);
-    expect(ruleNote(none, 2, 1)).toBe("這篇文章裡沒有這個句型，會用你貼的課本例句和選的歷屆試題句子。");
+    expect(ruleNote(none, 2, 1)).toBe("這篇文章裡沒有這個句型，會用你貼的課本例句和選的例句。");
     expect(ruleNote(exams, 0, 0)).toBe("這篇文章裡沒有這個句型。");
     // Anything else is left as it is.
     expect(ruleNote("Manna 現在很忙，請再試一次。", 2, 0)).toBe("Manna 現在很忙，請再試一次。");

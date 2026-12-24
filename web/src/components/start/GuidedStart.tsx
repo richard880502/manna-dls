@@ -8,7 +8,7 @@ import { PatternCard, usePatternSuggestions } from "./PatternCard";
 import { RuleCard, usePatternRule } from "./RuleCard";
 import { PATTERN_NAME, cleanPattern } from "../../lib/pattern";
 import { ruleNote, toSend } from "../../lib/realExamples";
-import { useExamSentences } from "./useExamSentences";
+import { useExampleSentences } from "./useExampleSentences";
 import { asksValue, cleanAsks } from "../../lib/pictureAsks";
 import { ErrorText } from "../common";
 import { StepwiseForm } from "../home/StepwiseDialog";
@@ -224,10 +224,10 @@ export function GuidedStart({
     ruleNow,
     realPicks,
     setRealPicks,
-    examSearch,
-    setExamSearch,
-    examSubject,
-    examPicks,
+    exampleSearch,
+    setExampleSearch,
+    exampleSubject,
+    examplePicks,
     setLater,
     setEditing,
     draftNow,
@@ -298,7 +298,7 @@ export function GuidedStart({
   const suggest = useWordSuggestions(articleKey, setSuggestions);
   const suggestPattern = usePatternSuggestions(articleKey, setPatternSuggestions);
   const askRule = usePatternRule(ruleQuestion, setPatternRule);
-  const searchExams = useExamSentences(examSubject, setExamSearch);
+  const searchExamples = useExampleSentences(exampleSubject, setExampleSearch);
   const countValue = count.trim() === "" ? null : Number(count);
   /** A class kept from before that is gone (archived, deleted) is not sent, as the row then says. */
   const classId = classPick !== null && (classes === null || classes.some((c) => c.id === classPick)) ? classPick : null;
@@ -483,7 +483,7 @@ export function GuidedStart({
         ...attachedFields(material),
         pattern: cleanPattern(pattern),
         examples: parsedExamples.examples,
-        ...(examPicks.length > 0 ? { real_examples: examPicks.length } : {}),
+        ...(examplePicks.length > 0 ? { real_examples: examplePicks.length } : {}),
       },
       replace,
     );
@@ -538,7 +538,7 @@ export function GuidedStart({
         ...(selection && material && "material_id" in material ? { paragraph_ids: selection } : {}),
         ...(vocabulary ? { words: parseWords(words).words } : {}),
         ...(vocabulary && wordExtras.length > 0 ? { word_extras: wordExtras } : {}),
-        ...(examPicks.length > 0 ? { real_examples: toSend(examPicks) } : {}),
+        ...(examplePicks.length > 0 ? { real_examples: toSend(examplePicks) } : {}),
         ...(rule
           ? {
               pattern: {
@@ -830,16 +830,17 @@ export function GuidedStart({
     );
   }
 
-  /** What the words card and the pattern card show of 「找歷屆試題」. */
-  const exams = {
-    search: examSearch,
-    loading: searchExams.loading,
+  /** What the words card and the pattern card show of 「找例句」. */
+  const finder = {
+    search: exampleSearch,
+    loading: searchExamples.loading,
+    view: searchExamples.view,
     picks: realPicks,
     onPicks: setRealPicks,
     onSearch: () => {
-      if (examSubject) {
-        void searchExams.ask(
-          "words" in examSubject ? { words: [...examSubject.words] } : { pattern: examSubject.pattern },
+      if (exampleSubject) {
+        void searchExamples.ask(
+          "words" in exampleSubject ? { words: [...exampleSubject.words] } : { pattern: exampleSubject.pattern },
         );
       }
     },
@@ -858,7 +859,7 @@ export function GuidedStart({
         onSuggest={() => {
           if (material) void suggest.ask(materialRequest(material));
         }}
-        exams={exams}
+        finder={finder}
         onDone={() => {
           setWordsDone(true);
           setEditing(null);
@@ -900,7 +901,7 @@ export function GuidedStart({
         onSuggest={() => {
           if (material) void suggestPattern.ask(materialRequest(material));
         }}
-        exams={exams}
+        finder={finder}
         onDone={() => {
           setPatternDone(true);
           setEditing(null);
@@ -925,7 +926,7 @@ export function GuidedStart({
         headingRef={headingRef}
         busy={busy}
         rule={ruleNow}
-        note={ruleNote(ruleNow?.message ?? null, examPicks.length, parsedExamples.examples.length)}
+        note={ruleNote(ruleNow?.message ?? null, examplePicks.length, parsedExamples.examples.length)}
         loading={askRule.loading}
         onEdit={(rule) => setPatternRule((r) => (r ? { ...r, ...rule, edited: true } : r))}
         onUse={() => {

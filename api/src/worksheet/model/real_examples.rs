@@ -1,6 +1,6 @@
-//! Real examples the teacher picked for a sheet (歷屆試題例句, #643): a sentence or a whole
-//! question of an exam paper, with where it is from. The client names them; only the server
-//! fills in the source (`worksheet::exam_sentences`).
+//! Real examples the teacher picked for a sheet (例句, #643 and #674): a sentence or a whole
+//! question of an exam paper, or a sentence of a corpus, with where it is from. The client names
+//! them; only the server fills in the source (`worksheet::examples`).
 
 use serde::{Deserialize, Serialize};
 
@@ -21,30 +21,53 @@ pub enum ExampleKind {
     Question,
 }
 
-/// Where real examples come from; VOA sentences (#644) will be another.
+/// The dataset a real example comes from.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum RealSource {
     #[default]
     Exam,
+    Tatoeba,
+    Gum,
+}
+
+/// Where a corpus sentence is from, and under which licence it may be shared.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+#[serde(default)]
+pub struct Credit {
+    pub site: String,
+    pub title: Option<String>,
+    pub author: String,
+    pub url: String,
+    pub licence: String,
+    pub licence_url: Option<String>,
+    /// The licence asks for the author's name.
+    pub attribution: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
 #[serde(default)]
 pub struct RealExample {
+    /// The paper; 0 for a corpus sentence.
     pub material_id: i64,
-    /// Verbatim from the paper.
+    /// Verbatim from its source.
     pub text: String,
     pub kind: ExampleKind,
     /// The sentence has a gap students must fill.
     pub blank: bool,
-    /// What is printed: 「114 統測」.
+    /// The source as printed: 「114 統測」, or a corpus sentence's author and licence.
     pub label: String,
     /// For the teacher only: 「第 12 題」, or "".
     pub no: String,
     /// The word it was picked for; `None` for a pattern.
     pub word: Option<String>,
     pub source: RealSource,
+    /// A corpus sentence's name; "" for an exam's.
+    pub key: String,
+    /// The teacher wants a corpus sentence's source printed; an exam's always is.
+    pub note: bool,
+    /// `None` for an exam.
+    pub credit: Option<Credit>,
 }
 
 /// A label as printed directly after the sentence.
@@ -77,10 +100,12 @@ pub fn split_options(text: &str) -> Option<(&str, Vec<&str>)> {
 }
 
 impl RealExample {
-    /// The same pick: paper, text and word.
+    /// The same pick: source, sentence and word, whether or not its source is noted.
     pub fn same_pick(&self, other: &RealExample) -> bool {
         let word = |e: &RealExample| e.word.as_ref().map(|w| w.to_lowercase());
-        self.material_id == other.material_id
+        self.source == other.source
+            && self.material_id == other.material_id
+            && self.key == other.key
             && self.text == other.text
             && word(self) == word(other)
     }
@@ -97,14 +122,26 @@ impl RealExample {
         self.choices().map_or(self.text.as_str(), |(stem, _)| stem)
     }
 
-    /// Whether `item` quotes this example with its source.
-    pub fn quoted_by(&self, item: &Item) -> bool {
-        item.prompt.contains(self.quote()) && item.prompt.contains(&source_mark(&self.label))
+    /// The source a sheet prints, if it prints one: the one place that decides it.
+    pub fn printed_source(&self) -> Option<&str> {
+        (self.source == RealSource::Exam || self.note).then_some(self.label.as_str())
     }
 
-    /// 「114 統測 第 12 題」.
+    /// What stands directly after the sentence on a sheet.
+    pub fn mark(&self) -> String {
+        self.printed_source().map(source_mark).unwrap_or_default()
+    }
+
+    /// Whether `item` quotes this example as a sheet prints it.
+    pub fn quoted_by(&self, item: &Item) -> bool {
+        item.prompt.contains(self.quote()) && item.prompt.contains(&self.mark())
+    }
+
+    /// 「114 統測 第 12 題」, or a corpus sentence's label and address.
     pub fn full_source(&self) -> String {
-        if self.no.is_empty() {
+        if let Some(credit) = &self.credit {
+            format!("{} {}", self.label, credit.url)
+        } else if self.no.is_empty() {
             self.label.clone()
         } else {
             format!("{} {}", self.label, self.no)
@@ -147,7 +184,7 @@ pub fn normalise_examples(
         (out.len() - of_words, MAX_PATTERN_PICKS),
     ] {
         if count > most {
-            return Err(format!("最多選 {most} 句歷屆試題。"));
+            return Err(format!("最多選 {most} 句例句。"));
         }
     }
     Ok(out)

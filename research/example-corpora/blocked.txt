@@ -1,0 +1,397 @@
+# Sentences left out of the example corpora (issue #674). One word or regular expression per line,
+# matched in small letters as whole words; `*` at the end means any ending.
+# A list cannot judge a sentence, so it leaves out more than it must.
+
+# --- sexual content
+sex
+sexy
+sexual*
+sexis*
+porn*
+nude*
+nudity
+naked(?! eye)
+orgasm*
+penis*
+vagina*
+breast*
+boob*
+nipple*
+erotic*
+erection*
+condom*
+contracepti*
+masturbat*
+prostitut*
+whore*
+slut*
+hooker*
+brothel*
+strippers?
+striptease*
+virgin
+virgins
+virginity
+raped?
+rapes
+raping
+rapist*
+molest*
+incest*
+pedophil*
+paedophil*
+seduc*
+fetish*
+kinky
+horny
+lust*
+intercourse
+genital*
+testic*
+anus
+anal
+butts?
+buttocks?
+ass
+asses
+arse*
+topless
+lingerie
+panties
+bras?
+thongs?
+bikini*
+cleavage
+aroused?
+arousing
+abortions?
+pregnan*
+impregnat*
+miscarriage*
+puberty
+menstrua*
+affairs? with
+having an affair
+cheat(s|ed|ing)? on (me|him|her|you|us|tom|mary|his|your|my husband|my wife)(?! (exam|test|quiz|homework))
+mistress*
+(his|her|my|your|their|a|secret|two|were|are|as) lovers?
+bedmate*
+harem*
+escort service*
+harass*
+grop(e|ed|ing)
+french kiss*
+ma[dk](e|ing) out with
+ma[dk](e|ing) love
+(sleep|slept|sleeping|sleeps) with (me|him|her|you|them|someone|anyone|tom|mary|another|other)
+one-night stand*
+in bed with (me|him|her|you|someone|tom|mary|another)
+strip(ped|ping)? (off|naked)
+undress*
+love hotel*
+playboy*
+aphrodisiac*
+flirt*
+skinny[- ]dipping
+hott?ies?
+foxy
+jailbait
+(a|that|gorgeous) babes?
+bosom
+attraction for (older|younger)
+nudis(t|ts|m)
+lewd
+indecent*
+obscen*
+smut*
+debauch*
+deprav*
+racy
+philander*
+womaniz*
+(chas(e|es|ing)|chased) (girls|women|skirts)
+
+# --- coarse words
+fuck*
+motherf*
+shit*
+bullshit*
+bitch*
+bastard*
+damn*
+goddamn*
+crap*
+hell
+asshole*
+piss*
+dick
+dicks
+cock
+cocks
+prick*
+cunt*
+twat*
+wank*
+bugger*
+bloody
+douche*
+jerks?
+screw (you|him|her|them|this|that|it)
+screwed
+suck
+sucks
+sucked
+fart*
+poop*
+pee
+peed
+peeing
+turd*
+puke*
+snot*
+son of a
+wtf
+bollocks
+
+# --- insults
+idiot*
+stupid*
+moron*
+dumb*
+imbecile*
+dimwit*
+nitwit*
+airhead*
+blockhead*
+(a|an old|you|such) fools?
+dork*
+nerds?
+geeks?
+wimp*
+sissy
+sissies
+weirdo*
+(a|you|the|that) creep
+creeps
+creepy
+losers?
+retard*
+cripple*
+lunatic*
+psychos?
+psychopath*
+psychotic
+freaks?
+scum*
+scoundrel*
+rascal*
+brats?
+pervert*
+perverted
+old hag
+hags?
+you (old )?witch
+bimbo*
+pigs? like you
+shut up
+shut your
+get lost
+go to hell
+drop dead
+fat (man|woman|girl|boy|guy|kid|lady|person|people|cow|pig|ass)
+(you|he|she|they|we|tom|mary|i)( am| are| is| was| were|'re|'s|'m)( not)?( a| an| the| such| so| too| very| really| just| always| getting| quite| pretty| an? very)* (fat|ugly|lazy|useless|worthless|pathetic|disgusting|liars?|cowards?|insane|crazy(?! about)|mad(?! (at|about))|foolish(?! (to|enough))|ignorant(?! of)|boring|dirty|smelly|selfish|cruel|plump|stuck up|chubby|good-for-nothing|obese|overweight|skinny|bald|short(?! of)|childish|immature|naive|clumsy|incompetent)
+(how|so|such a|what a)( very)? (fat|ugly|foolish|ignorant|pathetic|disgusting) (you|he|she|man|woman|girl|boy|person)
+hate(s|d)? (you|him|her|them|women|men|girls|boys|foreigners|people|tom|mary)
+despis(e|es|ed)
+you (make|disgust) me sick
+your ugly
+effeminate
+vulgar*
+obnoxious
+despicable
+thickheaded
+chubby
+flabby
+pudgy
+klutz*
+slobs?
+nutcase*
+crackpot*
+hothead*
+half-?wit*
+buffoon*
+thugs?
+sociopath*
+redneck*
+schmuck*
+scalawag*
+scatterbrain*
+coward*
+(a|am i a|what a) (big )?dope
+(is|are|was|were|'s|'re|got|gotten|getting|look|looks|looked|too|so|very)( really| very| just| even| still| too)? fat
+fatt(er|est)
+you make me want to (throw up|vomit)
+displeasure to meet
+
+# --- slurs, and groups of people a sentence speaks of
+nigg*
+negro*
+chinks?
+japs?
+gooks?
+spics?
+wetback*
+kikes?
+fag*
+dykes?
+trann(y|ies)
+gyps(y|ies)
+savages?
+infidel*
+heathen*
+coolie*
+orientals?
+eskimo*
+redskin*
+barbarian*
+racis*
+racial*
+race of people
+antisemi*
+anti-semi*
+xenophob*
+homophob*
+misogyn*
+chauvinis*
+stereotyp*
+homosexual*
+heterosexual*
+bisexual*
+transgender*
+transsexual*
+transvestite*
+gays?
+lesbian*
+queer*
+(blacks|whites|jews|muslims|arabs|christians|catholics|protestants|hindus|buddhists|atheists|mormons|asians|africans|europeans|immigrants|refugees|foreigners|natives|indians|mexicans|americans|germans|russians|koreans|italians|spaniards|greeks|turks|kurds|berbers|kabyles|algerians|moroccans|israelis|palestinians|iranians|iraqis|pakistanis|filipinos|brazilians|canadians|australians|scots|poles|slavs|romanians|ukrainians)
+(black|white|yellow|brown|coloured|colored|jewish|muslim|arab|islamic|dark-skinned|fair-skinned|gay|disabled|handicapped|mentally ill|fat|foreign) (people|person|men|man|women|woman|guys?|girls?|boys?|kids?|folks?|race|ladies|lady)
+(old|poor) people
+(the|most|many|all) (chinese|japanese|french|english|british|irish|dutch|swiss|danish|portuguese|vietnamese|taiwanese|polish|spanish|welsh|scottish)( people| men| women)? (are|were|aren't|weren't|have|had|do|don't|can|can't|cannot|like|love|hate|eat|drink|always|never|often|usually|tend|seem|think|consider|live|get)
+(chinese|japanese|french|english|british|irish|dutch|swiss|danish|portuguese|vietnamese|taiwanese|polish|spanish|korean|american|german|russian|italian|african|asian|european|arab|indian|mexican) (men|women|girls|boys|guys|people)
+(all|most|many|only|young|old|married|single|modern|real|beautiful|pretty|rich|other) (women|men|girls|boys|wives|husbands|females|males|housewives|blondes?|ladies|guys) (are|were|aren't|weren't|have|do|don't|can|can't|cannot|should|shouldn't|must|will|won't|would|always|never|often|usually|tend|seem|think|like|love|hate|want|prefer|need|talk|live|get|make|only|cry|lie|marry|know|age|mature|look|play)
+(?<!the )(?<!two )(?<!three )(women|men|girls|boys|wives|husbands) (are|aren't|always|never|often|usually|tend|should|shouldn't|must|can't|cannot|don't|like|love|hate|want|prefer|need|talk|lie|cry|mature|age)
+(for|like) a (girl|woman|man|boy|foreigner)
+like (girls|women|men|a sissy)
+woman driver*
+women drivers?
+women's work
+be a man
+(a|the) (woman|girl|wife|man|husband) (should|must|ought|has to|cannot|can't|never|always|without)
+(a|the) (woman|wife|man|husband)'s (place|job|role|duty)
+man of the house
+weaker sex
+fairer sex
+tomboy*
+old maid*
+spinster*
+retarded
+midgets?
+dwar(f|fs|ves)
+deaf and
+insane asylum*
+mental hospital*
+go back to where you came
+a woman's (work|weapon|intuition)
+(his|my|your) woman
+middle eastern
+lynch*
+ku klux klan
+white supremac*
+
+# --- also not for a class: self-harm, atrocities, hard drugs, today's politics
+suicid*
+kill(ed|ing|s)? (my|your|him|her|them|our)sel(f|ves)
+(hang|hanged|hung|hanging|shoot|shot|harm|harming|hurting) (my|your|him|her|them)sel(f|ves)
+want(s|ed)? to die
+wish (i|you|he|she) (was|were) dead
+behead*
+decapitat*
+tortur*
+massacre*
+genocid*
+holocaust
+nazi*
+hitler*
+fascis*
+al-qaeda
+isis
+terroris*
+jihad*
+hamas
+hezbollah
+taliban
+heroin
+cocaine
+marijuana
+cannabis
+opium
+crack cocaine
+meth
+lsd
+drug (dealer|dealers|addict|addicts|abuse)
+stoned
+overdos*
+trump
+biden
+obama
+clinton
+(george( w\.?)?|president|mr\.?) bush
+putin
+xi jinping
+netanyahu
+zionis*
+israel*
+palestin*
+gaza
+republicans?
+democrats?
+communis*
+tibet*
+taiwan.*china
+china.*taiwan
+part of china
+crimea*
+donbas*
+kabyl*
+berber*
+islam*
+allah
+jesus
+christ
+satan*
+slaves?
+slavery
+colonis*
+coloniz*
+hijack*
+cannibal*
+atrocit*
+(take|takes|took|taking) (his|her|my|your|their) own li(fe|ves)
+jump(ed)? off the bridge
+methamphetamine*
+opioid*
+opiate*
+narcan
+smok(e|ed|es|ing) weed
+strung out
+hooked on
+commies?
+north korea*
+george floyd
+breonna
+pelosi
+sunak
+santorum
+senat(e|or|ors)
+congress(man|woman|men)
+(democratic|libertarian|civic|republican|labour|conservative) party

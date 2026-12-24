@@ -14,7 +14,7 @@
 //!   restart) leaves what it stored; the next run continues with what is still missing.
 //! * **The platform materials** ([`crate::material_embeddings`]) are indexed by the same
 //!   background task right after the knowledge base, under the same one-run-at-a-time guard.
-//!   The exam papers' sentences ([`crate::worksheet::exam_sentences`]) are indexed by it first,
+//!   The exam papers' sentences ([`crate::worksheet::examples`]) are indexed by it first,
 //!   with or without embeddings.
 //! * **Never in the way**: the job runs in a background task after an import has committed, at
 //!   startup, or when a manager asks. Its failures are recorded in `embedding_jobs` and logged;
@@ -30,7 +30,7 @@ use sqlx::PgPool;
 
 use crate::embedding::{vector_literal, EmbedError, Embedder};
 use crate::material_embeddings;
-use crate::worksheet::exam_sentences;
+use crate::worksheet::examples::exams;
 use crate::AppState;
 
 /// Part of the content hash: bump it when [`embed_text`] changes so every item is re-embedded.
@@ -277,7 +277,7 @@ async fn run_once(
 /// Starts an indexing run in the background. Returns `false` when embeddings are off or a run
 /// is already in progress (any request but a manual one then makes that run scan once more
 /// when it finishes, so nothing committed meanwhile is missed). One run covers the exam papers'
-/// sentences ([`exam_sentences::sync`], also without embeddings) and then, with embeddings on,
+/// sentences ([`exams::sync`], also without embeddings) and then, with embeddings on,
 /// the knowledge base and the materials; `trigger` is `import` (knowledge import), `edit` (a
 /// material was added or changed), `startup` or `manual`.
 pub fn spawn_sync(
@@ -300,7 +300,7 @@ pub fn spawn_sync(
     tokio::spawn(async move {
         let (mut trigger, mut started_by, mut force) = (trigger, started_by, force);
         loop {
-            if let Err(e) = exam_sentences::sync(&state.db).await {
+            if let Err(e) = exams::sync(&state.db).await {
                 tracing::warn!(error = %e, "indexing the exam papers failed");
             }
             if embeds {

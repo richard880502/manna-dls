@@ -146,6 +146,7 @@ const knowledgeRoutes = (me: typeof manager | typeof pi = manager) => ({
   "GET /api/me": me,
   "GET /api/admin/knowledge/summary": summary(),
   "GET /api/admin/knowledge/embeddings": embeddings(),
+  "GET /api/admin/hidden-examples": { items: [] },
   "GET /api/admin/knowledge/items": { total: 1, items: [item()] },
   "GET /api/admin/vocabulary/items": { total: 1, items: [word()] },
 });
@@ -164,6 +165,24 @@ describe("permissions", () => {
 });
 
 describe("知識庫：課綱條目與詞彙", () => {
+  it("lists the hidden sentences and shows one again", async () => {
+    let items = [{ key: "tatoeba:1276", text: "Do not waste food.", source: "tatoeba", hidden_at: "2026-12-01T08:00:00Z" }];
+    signIn();
+    const api = mockApi({
+      ...knowledgeRoutes(),
+      "GET /api/admin/hidden-examples": () => ({ items }),
+      "PUT /api/admin/hidden-examples": () => {
+        items = [];
+        return { key: "tatoeba:1276", hidden: false };
+      },
+    });
+    const user = userEvent.setup();
+    renderApp("/knowledge?tab=curriculum");
+    await user.click(await screen.findByRole("button", { name: "恢復顯示：Do not waste food." }));
+    expect(await screen.findByText("沒有隱藏的例句。")).toBeInTheDocument();
+    expect(api.lastBody("PUT", "/api/admin/hidden-examples")).toEqual({ key: "tatoeba:1276", hidden: false });
+  });
+
   it("is offered to a 知識庫管理員, who does not get 後台管理", async () => {
     signIn();
     mockApi(knowledgeRoutes());

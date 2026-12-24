@@ -21,7 +21,7 @@ use crate::prep::{RawChange, CODE_CHARS};
 use crate::text::clip_chars;
 use crate::vocabulary::Lexicon;
 use crate::worksheet::checks::pattern_leak::{LeakRule, MSG_WOULD_TELL};
-use crate::worksheet::checks::real_quotes::{rewrites_an_exam, MSG_MISQUOTE};
+use crate::worksheet::checks::real_quotes::rewrites_a_quote;
 use crate::worksheet::checks::{item_frame, item_hint};
 use crate::worksheet::images::{self, SlotState, WorksheetImages};
 use crate::worksheet::organizer::is_placeholder_label;
@@ -655,11 +655,11 @@ impl<'a> Work<'a> {
                 Some(block.to_string()),
             ));
         }
-        if rewrites_an_exam(&before, &self.content) {
+        if let Some(why) = rewrites_a_quote(&before, &self.content) {
             self.content = before;
             return Err(ToolResult::fail(
                 "check_failed",
-                &[MSG_MISQUOTE.to_string()],
+                &[why.to_string()],
                 Some(block.to_string()),
             ));
         }

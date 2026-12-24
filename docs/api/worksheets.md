@@ -443,7 +443,7 @@ interface WsVocabApplied {
   version_no: number | null;        // 新版本；只有「不處理」時學習單不變，是 null
   glossed: string[]; left: string[];
   replaced: Array<{ base: string; sentences: number; left: number }>;  // sentences：改寫了幾句；left：本來可以換、但沒改（取消或沒有改寫）的句子
-  not_applied?: string[];  // 會改寫到歷屆試題原文、所以沒改的句子和原因；沒有時省略
+  not_applied?: string[];  // 會改寫到例句原文、所以沒改的句子和原因；沒有時省略
   check: WsVocabCheck;              // 套用後重新分析（同一個版本、同一個目標級別）
   worksheet: WorksheetState;
 }
@@ -1053,7 +1053,7 @@ interface WsJob { step: /* …既有… */ | "words"; }
 | `family` | 詞族框與字形題；只有詞典確認有詞族的字，都沒有就沒有這一區 |
 | `chunks` | 逐字抄自課文的搭配詞，用整個片語造句；沒有就沒有這一區 |
 | `synonyms`／`sorting`／`concept_map` | 老師加選的活動 |
-| `exams` | 老師勾選、沒有當成例句的歷屆試題（見「歷屆試題例句」）；沒有就沒有這一區 |
+| `exams` | 老師勾選、沒有當成例句的真實例句（見「例句：歷屆試題、日常短句、文章」）；沒有就沒有這一區 |
 | `write` | 每個字一題造句（示範句只在教師版） |
 | `share` | 和同學口頭分享（沒有書寫行，有分享句型） |
 | `rate_again` | 再自評一次，加一題「最想再練哪個字」 |
@@ -1180,44 +1180,90 @@ interface WsJob { step: /* …既有… */ | "pattern"; }
 
 ---
 
-# 歷屆試題例句
+# 例句：歷屆試題、日常短句、文章
 
-單字學習單和句型學習單可以放老師勾選的、真的出現在學測／統測英文試卷裡的句子（#643）。搜尋、原文和出處全部由程式處理，不呼叫模型。
+單字學習單和句型學習單可以放老師勾選的真實例句（#643、#674）。「找例句」一次找三欄，同一套比對程式、同一個勾選清單；搜尋、原文和出處全部由程式處理，不呼叫模型。
+
+| 欄（`shelf`） | 老師看到 | 資料集（`source`） |
+|---|---|---|
+| `exam` | 歷屆試題 | `exam`：平台教材裡的學測／統測英文試卷 |
+| `daily` | 日常短句 | `tatoeba`（Tatoeba） |
+| `articles` | 文章 | `gum`（GUM） |
+
+`tatoeba` 和 `gum` 的句子隨程式打包（`api/data/example_sentences.tsv.gz`），授權、來源和挑選方式見 [`research/example-corpora/README.md`](../../research/example-corpora/README.md)。伺服器啟動時在背景讀進記憶體並建字的索引（程式：`worksheet/examples/corpus.rs`）；資料庫只存隱藏了哪些句子。
 
 ## 型別
 
 ```ts
+type Source = "exam" | "tatoeba" | "gum";
+type Shelf = "exam" | "daily" | "articles";
+interface Credit {
+  site: string;                     // 「Tatoeba」「Wikinews」「OpenStax」，其他是網址的主機名稱（去掉 www.）
+  title: string | null;             // Tatoeba 是 null
+  author: string;
+  url: string;
+  licence: string;                  // "CC BY 2.0 FR"｜"CC BY 2.5"｜"CC BY 4.0"｜"Public domain"
+  licence_url: string | null;       // 公有領域是 null
+  attribution: boolean;             // 授權要求寫出作者
+}
 interface RealExample {
-  material_id: number;
-  text: string;                     // 考卷原文
-  kind: "sentence" | "question";    // question：整題含選項
-  blank: boolean;                   // 句子裡有要填的空格
-  label: string;                    // 印出來的出處，例如「114 統測」
-  no: string;                       // 「第 12 題」「第 31–34 題」或 ""
+  source: Source;
+  material_id: number;              // exam：那份試卷；其他 0
+  key: string;                      // exam：""；`tatoeba:<id>`、`gum:<文件>:<行>`
+  text: string;                     // 原文
+  kind: "sentence" | "question";    // question：整題含選項（只有 exam）
+  blank: boolean;                   // 句子裡有要填的空格（只有 exam）
+  label: string;                    // 出處：「114 統測」，或語料的出處註記（見下）
+  no: string;                       // exam：「第 12 題」「第 31–34 題」或 ""
   word: string | null;              // 為哪個字挑的；句型是 null
-  source: "exam";
+  note: boolean;                    // 「加入來源註記」
+  credit: Credit | null;            // exam：null
 }
 interface WorksheetSettings { /* … */ real_examples?: RealExample[]; }   // 沒有時沒有這個欄位
-// WordStep 多了 "exams"；句型的 ExampleSource 多了 "exam"，PatternExample 多了 label?: string
+// WordStep 多了 "exams"；句型的 ExampleSource 多了 "exam" 和 "corpus"，PatternExample 多了 label?: string（只有要印出處時）
 ```
 
-用戶端只送 `{ material_id, text, word? }`：`POST /api/prep-sessions` 與 `PATCH` 的 `options.real_examples`、`POST`／`PUT /api/worksheets` 的 `settings.real_examples`（整份取代；沒有這個欄位＝不改）。伺服器重新讀那份平台教材、找到一字不差的那一句，自己填出處；用戶端說的出處一律不採用。找不到 → 400「有歷屆試題的句子找不到原文了，請重新找一次。」。已經存好的（`material_id`＋`text`＋`word` 相同）直接沿用，考卷刪掉也不擋儲存。句型最多 6 句、單字合計最多 20 句（400「最多選 N 句歷屆試題。」）；重複的、字已經不在清單裡的直接丟掉；換了句型又沒有送 `real_examples`，舊句型的句子也丟掉。
+語料句子的 `label`（老師要註記時印的字）：
 
-## `POST /api/exam-sentences`
+- Tatoeba：`CK, Tatoeba #1276, CC BY 2.0 FR`
+- GUM：`作者, “標題”, 網站, CC BY 4.0`；作者就是網站名（Wikinews）時不寫作者；超過兩位（依逗號與「 and 」分）寫 `第一位 et al.`；公有領域寫 `public domain`。
 
-請求：`{ "words": [...] }`（1–12 個）或 `{ "pattern": "found that" }`（≤ 120 字元），只能一種（400「請先填要教的字或句型。」）。
+用戶端只送 `{ source?, material_id?, key?, text, word?, note? }`（沒有 `source` 就是 `exam`，舊的勾選和舊版用戶端照舊）：`POST /api/prep-sessions` 與 `PATCH` 的 `options.real_examples`、`POST`／`PUT /api/worksheets` 的 `settings.real_examples`（整份取代；沒有這個欄位＝不改）。伺服器用試卷或 `key` 找到一字不差的那一句、確認它符合那個字或句型，自己填出處；用戶端說的出處一律不採用。找不到（含隱藏的句子）→ 400「有例句找不到原文了，請重新找一次。」。
+
+同一筆＝`source`、`material_id`、`key`、`text`、`word` 都相同（`note` 不算）。已經存好的直接沿用、只換成新的 `note`，考卷刪掉或句子隱藏也不擋儲存。句型最多 6 句、單字合計最多 20 句，不分來源（400「最多選 N 句例句。」）；重複的、字已經不在清單裡的直接丟掉；換了句型又沒有送 `real_examples`，舊句型的句子也丟掉。舊資料沒有 `key`、`note`、`credit`，讀出時是 `""`、`false`、`null`。
+
+## `POST /api/example-sentences`
+
+取代原本的 `/api/exam-sentences`。請求：`{ "words": [...] }`（1–12 個）或 `{ "pattern": "so … that" }`（≤ 120 字元），只能一種（400「請先填要教的字或句型。」）。
 
 ```ts
-{
-  papers: number;            // 搜尋了幾份試卷
-  message: string | null;    // 沒有試卷、或句型沒有固定字（「S + V + O」）時
+interface ExampleResults {
+  message: string | null;           // 句型沒有固定字（「S + V + O」）時，groups 是 []
   groups: {
-    word: string | null;     // 句型搜尋只有一組，word = null
-    more: number;            // 沒列出來的
-    hits: { material_id, text, parts: { text, hit }[], kind, blank, label, no }[];
+    word: string | null;            // 依問的順序一字一組；句型只有一組，word = null
+    shelves: {                      // 一定三欄：exam、daily、articles
+      shelf: Shelf;
+      message: string | null;       // 只有 exam：「平台教材裡還沒有學測或統測的英文試題。」
+      more: number;                 // 沒列出來的
+      hits: ExampleHit[];           // 最多 24
+    }[];
   }[];
 }
+interface ExampleHit {
+  source: Source; material_id: number; key: string; text: string;
+  parts: { text: string; hit: boolean }[];   // 接起來就是 text
+  kind: "sentence" | "question"; blank: boolean;
+  label: string; no: string; credit: Credit | null;
+  level: number | null;             // 語料：句子裡的字在大考中心詞彙表的最高級（1–6）；沒有詞彙表或一個都查不到是 null
+  before: string | null;            // gum：前一句；遇到沒收進檔案的句子就停
+  after: string | null;
+}
 ```
+
+- 用量紀錄 `example_sentences_searched` 只記數量：幾個字、是不是句型、每一欄找到幾句。
+- **語料兩欄**：詞形、詞族、片語和句型的比法和試題相同。排序：字本身先於詞族（句型打的字先於變化形），再依資料檔的排名（0 最好），再依固定順序（Tatoeba 依編號、GUM 依檔案順序）。同一欄字母相同的句子只列一次。只找得到例句（檔案的 `T`、`S` 行），前後文不算命中。
+
+### 歷屆試題一欄
 
 - **試卷**：平台教材、用途是教材、分類「學測英文」或「統測英文」、文字可讀。標題、檔名或標籤有 答案、解析、詳解、指引、特色、說明、詞彙、答題卷、答案卷、評分、級分、統計、參考試卷、研討、意見、反映 的不算；其餘要有 試題／試卷，或內容看起來是考卷。年度（80–199）依序看標題、檔名、標籤、內文開頭的「114 學年度」，沒有年度就不用。
 - **同一份考卷**：標題、檔名或標籤有「外語群」的統測另標「統測外語群」（和共同科目是兩份考卷，同一句兩邊都列）。同一個標示有不是 OCR 讀的那一份時，OCR 讀的那份不搜（OCR 會漏題號、移動空格）。
@@ -1228,9 +1274,7 @@ interface WorksheetSettings { /* … */ real_examples?: RealExample[]; }   // �
 - **選項庫、篇章結構**（沒有題幹，選項到 (L)）：選項本身是完整句子時，命中的是那一句（不含代號）；否則單字命中整組。
 - **單字**：任何詞形，或同一詞族（waste → wasteful）；片語要連在一起。只有選項裡有 → 整題。題幹有空格 → 整題。
 - **句型**：固定字要照順序，被 S、V、adj.、… 分開的幾段之間至少 1 個字（… 、子句、主詞最多 25，其他最多 8），同一段的字要相鄰（「found that」不會找到「found out that」）。兩段之間只有 adj./adv. 時，中間要有形容詞或副詞。整題顯示的題目（對話、好幾句的題幹）也一樣，固定字要在同一句、同一個人說的話裡。
-- **排序與上限**：字本身先於詞族、句型打的字先於它的變化形（搜「found that」時「find that」排後面）；完整句子、整題、挖空句；年度新的在前。每個字最多 8 筆、句型最多 20 筆。同一句只出現一次（PDF 和 Word 版的同一份考卷算同一句）。
-- 用量紀錄 `exam_sentences_searched` 只記數量。
-
+- **排序與上限**：字本身先於詞族、句型打的字先於它的變化形（搜「found that」時「find that」排後面）；完整句子、整題、挖空句；年度新的在前。每個字、每個句型在每一欄最多 24 筆。同一句只出現一次（PDF 和 Word 版的同一份考卷算同一句）。
 ### 試題索引
 
 考卷的句子和題目切好存起來，搜尋不必每次重讀重切。索引只挑出**可能**符合的項目，符不符合仍由同一套比對程式決定，所以結果和整份掃描一字不差。和教材的語意索引（`docs/SEARCH.md`「語意搜尋」）是兩回事：不用嵌入服務。
@@ -1241,16 +1285,34 @@ interface WorksheetSettings { /* … */ real_examples?: RealExample[]; }   // �
 | 何時更新 | 指紋（標題、檔名、標籤、分類、文字來源與狀態、範圍、段落、版本）變了的教材才重做；刪掉或改了分類的跟著移除。背景索引每次先跑這一步（嵌入關閉時也跑），每次搜尋和存檔確認前再比一次指紋 |
 | 改了切法要做什麼 | 讀卷、切題、切句的程式（`papers.rs`、`units.rs`、`sentences.rs`、考卷重建 `materials::exam`）改了，就加 `papers.rs` 的 `INDEX_VERSION` |
 
-程式：`worksheet/exam_sentences/index.rs`（存與查，不知道什麼是考卷）。
+程式：`worksheet/examples/exams/index.rs`（存與查，不知道什麼是考卷）。
 
 ## 印在學習單上
 
-句子或題幹後面緊接「（114 統測）」，學生版和教師版都有；題號只寫在該區的 `teacher_notes`，用句子開頭的四個字指認（學習單自己的題號是整份連著編的）：「出處："The air is cool…" 114 統測 第 9–10 題；…」。考題沒有附答案。
+考卷的句子或題幹後面一定緊接「（114 統測）」，學生版和教師版都有。語料句子只有勾了「加入來源註記」才印「（出處註記）」；沒勾時，整份學習單（含教師版）沒有任何出處。由 `RealExample::printed_source` 一處決定。
 
-- **單字學習單**：課文沒有的字，第一句含有該字本身、沒有空格的句子就是它的例句（猜意思題與字詞表，不再有「例句由 AI 編寫」）；其他勾選的放在新步驟 `exams`「See the Words in Real Exams」（在造句之前）。能乾淨拆成 (A)–(D) 的整題做成選擇題。
-- **句型學習單**：例句順序是課本、勾選的試題句子（全部都放）、課文、AI；勾選的整題放在練習最後。
-- **Manna 不能改寫**：和 Manna 對話、逐區修改時，「（出處）」出現次數多過一字不差的原句就不套用（`worksheet::checks::real_quotes`）：「歷屆試題的句子要和原文一樣，不能改寫。可以刪掉這一句，或寫成沒有出處的新句子。」。單字和句型學習單上，勾選裡沒有的「（NNN 學測）」「（NNN 統測）」也不能新增。詞彙級別檢查的套用也一樣：那一處不改，回應的 `not_applied` 說明，其他照常套用。差異化學習單三版都不改這些題目。老師自己打字不受限。
-- `POST /api/pattern-rule` 多一個選填的 `real_examples`（勾了幾句）：課文沒有這個句型而有勾時，`message` 是「這篇文章裡沒有這個句型，會用你選的歷屆試題句子。」。
+該區的 `teacher_notes`「出處：…」列出考卷的句子（含題號）和有註記的語料句子（出處註記和網址），用句子開頭的四個字指認（學習單自己的題號是整份連著編的）：「出處："The air is cool…" 114 統測 第 9–10 題；…」。考題沒有附答案。
+
+- **單字學習單**：課文沒有的字，第一句勾選的、含有該字本身、沒有空格的句子就是它的例句（猜意思題與字詞表，不再有「例句由 AI 編寫」）；其他勾選的放在步驟 `exams`（在造句之前）。這一步全是考卷的句子時是「See the Words in Real Exams」「These come from past exams. Read each one and answer.」，否則是「See the Words in Real Sentences」「These are real sentences. Read each one and answer.」。能乾淨拆成 (A)–(D) 的整題做成選擇題。給模型的提示詞裡，考卷的句子標「歷屆試題裡的句子：」，語料的標「真實例句：」。
+- **句型學習單**：例句順序是課本、勾選的句子（全部都放）、課文、AI；勾選的整題放在練習最後。讀句子那一步用勾選的句子時，只要有一句是語料的，指示語是「Read these real sentences. What does each one say?」。
+- **Manna 不能改寫**：和 Manna 對話、逐區修改時（`worksheet::checks::real_quotes`），下列情形不套用：
+  - 「（出處）」出現次數多過一字不差的原句。
+  - 沒印出處的語料句子：原句在該區出現次數變少，而該區有一行新的字含有原句七成以上的字。刪掉句子可以。
+  - 單字和句型學習單上，新增勾選裡沒有的「（NNN 學測）」「（NNN 統測）」。
+
+  考卷的訊息是「歷屆試題的句子要和原文一樣，不能改寫。可以刪掉這一句，或寫成沒有出處的新句子。」；語料的是「例句要和原文一樣，不能改寫。可以刪掉這一句，或自己在學習單上修改。」。詞彙級別檢查的套用也一樣：那一處不改，回應的 `not_applied` 說明，其他照常套用。差異化學習單三版都不改這些題目。老師自己打字不受限。
+- `POST /api/pattern-rule` 多一個選填的 `real_examples`（勾了幾句）：課文沒有這個句型而有勾時，`message` 是「這篇文章裡沒有這個句型，會用你選的例句。」。
+
+## 隱藏句子（Migration `0128_hidden_examples.sql`）
+
+語料的挑選靠字表，仍可能有不適合上課的句子。知識庫管理（`pi` 或 `kb_manager`，`manage_knowledge`；其他人 403）可以隱藏：
+
+| 方法 | 路徑 | 請求 | 回應 |
+|---|---|---|---|
+| GET | `/api/admin/hidden-examples` | – | `{ items: { key, text, source, hidden_at }[] }`，新的在前 |
+| PUT | `/api/admin/hidden-examples` | `{ key, hidden: boolean }` | `{ key, hidden }`；沒有這個 `key` → 404「找不到這個例句。」；重複隱藏或顯示沒關係 |
+
+隱藏的句子搜尋不到、也不能新勾；已經在學習單上的保留。考卷的句子不能隱藏。
 
 ---
 

@@ -256,10 +256,11 @@
   - 產生
   - `POST /api/pattern-suggestions`
   - `POST /api/pattern-rule`
-- 歷屆試題例句
+- 例句：歷屆試題、日常短句、文章
   - 型別
-  - `POST /api/exam-sentences`
+  - `POST /api/example-sentences`
   - 印在學習單上
+  - 隱藏句子（Migration `0128_hidden_examples.sql`）
 - 圖像組織（Graphic organizers）
   - 八種類型與版面
   - 資料

@@ -6,6 +6,7 @@ import type {
 import { ITEM_TRACK_LABELS } from "../../lib/labels";
 import { StatusSection } from "./StatusSection";
 import { SemanticIndexSection } from "./SemanticIndexSection";
+import { HiddenExamplesSection } from "./HiddenExamplesSection";
 import { ImportSection } from "./ImportSection";
 import { ItemsBrowser } from "./ItemsBrowser";
 import { VocabularyBrowser } from "./VocabularyBrowser";
@@ -49,6 +50,7 @@ export function CurriculumTools() {
 
       <StatusSection summary={summary} error={summaryError} onChanged={onChanged} />
       <SemanticIndexSection revision={revision} />
+      <HiddenExamplesSection />
 
       <ImportSection
         title="匯入課綱條目"

@@ -10,7 +10,7 @@ use crate::audit::log_usage;
 use crate::error::{AppError, AppResult};
 use crate::text::{clip_chars, collapse_ws};
 use crate::vocabulary::Lexicon;
-use crate::worksheet::checks::real_quotes::{rewrites_an_exam, MSG_MISQUOTE};
+use crate::worksheet::checks::real_quotes::rewrites_a_quote;
 use crate::worksheet::store::{self, Worksheet};
 use crate::worksheet::vocab::{
     self, OverLevelWord, VocabCheck, ACTION_GLOSS, ACTION_LEAVE, ACTION_REPLACE,
@@ -353,20 +353,20 @@ fn apply_rewrites(
             new,
         });
     }
-    let mut misquoting: Vec<FieldKey> = Vec::new();
+    let mut misquoting: Vec<(FieldKey, &str)> = Vec::new();
     for (key, edits) in by_field {
         let before = draft.content.clone();
         write_field(&mut draft.content, level, &key, edits)?;
-        if rewrites_an_exam(&before, &draft.content) {
+        if let Some(why) = rewrites_a_quote(&before, &draft.content) {
             draft.content = before;
-            misquoting.push(key);
+            misquoting.push((key, why));
         }
     }
     let mut out = Rewritten::default();
     for c in checked {
-        if misquoting.contains(&c.rewrite.field) {
+        if let Some((_, why)) = misquoting.iter().find(|(k, _)| *k == c.rewrite.field) {
             out.not_applied.push(format!(
-                "「{}」不能這樣改：{MSG_MISQUOTE}",
+                "「{}」不能這樣改：{why}",
                 clip_chars(&c.rewrite.original, 60)
             ));
             out.refused.extend(c.bases);

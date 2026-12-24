@@ -60,16 +60,43 @@ export type WsWordStep =
   | "share"
   | "rate_again";
 
-/** 歷屆試題例句: what the client says of a pick; the server finds the sentence again and fills in the rest. */
+/** Where a sentence comes from: the past exams, Tatoeba or GUM. */
+export type ExampleSource = "exam" | "tatoeba" | "gum";
+
+/**
+ * 例句: what the client says of a pick; the server finds the sentence again and fills in the rest.
+ * An exam pick names its paper, another one its `key`; no `source` is an exam's.
+ */
 export interface ExamplePick {
-  material_id: number;
+  source?: ExampleSource;
+  material_id?: number;
+  key?: string;
   text: string;
   /** 單字學習單: the word it was found for. */
   word?: string;
+  /** 加入來源註記: print where a sentence that is not an exam's comes from. */
+  note?: boolean;
+}
+
+/** Who wrote a sentence that is not from an exam, and under what licence. */
+export interface ExampleCredit {
+  site: string;
+  title: string | null;
+  author: string;
+  url: string;
+  licence: string;
+  licence_url: string | null;
+  /** The licence asks for the author's name. */
+  attribution: boolean;
 }
 
 /** A stored pick. */
 export interface RealExample extends ExamplePick {
+  source: ExampleSource;
+  /** The paper; 0 when it is not from an exam. */
+  material_id: number;
+  /** "" for an exam. */
+  key?: string;
   /** `question`: the whole question with its options. */
   kind: "sentence" | "question";
   /** The sentence has a gap the students fill. */
@@ -78,7 +105,9 @@ export interface RealExample extends ExamplePick {
   label: string;
   /** 「第 12 題」; "" when unknown. */
   no: string;
-  source: "exam";
+  note?: boolean;
+  /** null for an exam. */
+  credit?: ExampleCredit | null;
 }
 
 /** 每個層次的題數（0–12，合計 3–30）；有值時取代 `bloom` 與 `question_count` */
@@ -123,7 +152,7 @@ export interface WorksheetSettings {
   word_extras?: WsWordExtra[];
   /** 句型學習單 */
   pattern?: WsPatternAsk;
-  /** 單字／句型學習單: the picked 歷屆試題例句. Saved: a full replacement; absent: unchanged. */
+  /** 單字／句型學習單: the picked 例句. Saved: a full replacement; absent: unchanged. */
   real_examples?: RealExample[];
 }
 

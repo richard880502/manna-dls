@@ -1,10 +1,11 @@
-//! 「See the Words in Real Exams」 (#643): the picks that are not already a word's own sentence.
+//! 「See the Words in Real Exams／Sentences」 (#643, #674): the picks that are not already a
+//! word's own sentence.
 
 use super::real_examples::{ask_question, sources_note};
 use super::vocab_sheet::{block, item, VocabSheet};
 use crate::word_family;
 use crate::worksheet::checks::sheet_text::{find_form, same_word, tokens};
-use crate::worksheet::{source_mark, AnswerFormat, Block, ExampleKind, RealExample, WordStep};
+use crate::worksheet::{AnswerFormat, Block, ExampleKind, RealExample, RealSource, WordStep};
 
 /// The word as it stands in `text`: itself in any form, else a member of its family.
 fn standing_form<'a>(text: &'a str, word: &'a str) -> &'a str {
@@ -50,7 +51,7 @@ impl VocabSheet<'_> {
                     it.prompt = format!(
                         "\"{}\"{} What does \"{}\" mean in this sentence?",
                         pick.text,
-                        source_mark(&pick.label),
+                        pick.mark(),
                         standing_form(&pick.text, word)
                     );
                 }
@@ -58,11 +59,16 @@ impl VocabSheet<'_> {
             })
             .collect();
         (!items.is_empty()).then(|| {
-            let mut b = block(
-                step,
-                "These come from past exams. Read each one and answer.",
-                items,
-            );
+            let exams_only = picks.iter().all(|p| p.source == RealSource::Exam);
+            let instructions = if exams_only {
+                "These come from past exams. Read each one and answer."
+            } else {
+                "These are real sentences. Read each one and answer."
+            };
+            let mut b = block(step, instructions, items);
+            if !exams_only {
+                b.title = "See the Words in Real Sentences".to_string();
+            }
             b.teacher_notes = sources_note(&picks);
             b
         })

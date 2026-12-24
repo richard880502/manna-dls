@@ -1,10 +1,12 @@
 //! Invented papers only.
 
-use super::matching::{search, Found, Query};
+use super::matching::{search, Found};
 use super::papers::{self, Paper, Row};
 use super::units::{units, Unit};
 use super::*;
 use crate::lesson_text::Paragraph;
+use crate::worksheet::examples::query::parts;
+use crate::worksheet::ExampleKind;
 use sqlx::types::Json;
 
 fn paragraphs(list: &[(&str, Option<&str>)]) -> Vec<Paragraph> {
@@ -133,7 +135,7 @@ fn a_pattern_keeps_its_words_together() {
         ["It was so hot that we stayed home."]
     );
     let hit = &pattern(&papers, "found that")[0];
-    let marked: Vec<_> = matching::parts(&hit.text, &hit.ranges)
+    let marked: Vec<_> = parts(&hit.text, &hit.ranges)
         .into_iter()
         .filter(|p| p.hit)
         .map(|p| p.text)
@@ -423,8 +425,8 @@ fn each_sentence_stands_once() {
 }
 
 #[test]
-fn a_run_lists_eight_and_counts_the_rest() {
-    let list: Vec<String> = (0..11)
+fn a_run_lists_so_many_and_counts_the_rest() {
+    let list: Vec<String> = (0..27)
         .map(|i| format!("Lantern number {i} of group{i} glows{i} very softly{i} tonight{i}."))
         .collect();
     let list: Vec<&str> = list.iter().map(String::as_str).collect();
@@ -434,10 +436,10 @@ fn a_run_lists_eight_and_counts_the_rest() {
         None,
         &asked,
     );
-    assert_eq!((out.groups[0].hits.len(), out.groups[0].more), (8, 3));
-    assert!(out.groups[1].hits.is_empty());
+    assert_eq!((out[0].hits.len(), out[0].more), (MOST_HITS, 3));
+    assert!(out[1].hits.is_empty());
     let none = scan(Vec::new(), None, &Asked::Pattern("found that".into()));
-    assert_eq!(none.message.as_deref(), Some(MSG_NO_PAPERS));
+    assert_eq!(none[0].message.as_deref(), Some(MSG_NO_PAPERS));
 }
 
 #[test]
@@ -454,7 +456,7 @@ fn a_pattern_stays_inside_one_sentence_of_a_question() {
     let found = pattern(&papers, "so + adj. + that + S + V");
     let numbers: Vec<&str> = found.iter().map(|f| f.no.as_str()).collect();
     assert_eq!(numbers, ["第 3 題", "第 4 題"]);
-    let marked: Vec<_> = matching::parts(&found[1].text, &found[1].ranges)
+    let marked: Vec<_> = parts(&found[1].text, &found[1].ranges)
         .into_iter()
         .filter(|p| p.hit)
         .map(|p| p.text)

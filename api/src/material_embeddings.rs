@@ -19,7 +19,7 @@
 //!   in `embedding_jobs`; the run gives up after [`MAX_CONSECUTIVE_FAILURES`] in a row (the
 //!   provider is down) and the next run continues. Search keeps working by keyword.
 //!   The same run first brings the exam papers' sentence index up to date
-//!   ([`crate::worksheet::exam_sentences`]), which needs no provider.
+//!   ([`crate::worksheet::examples`]), which needs no provider.
 //! * **Search** ([`similar`]): the query's vector against every chunk of the current model,
 //!   best chunk per material, the top [`VECTOR_CANDIDATES`] materials. How these join the
 //!   keyword results is `materials::browse`'s business; the constants that decide it are here.

@@ -39,7 +39,7 @@ use crate::text::clip_chars;
 use crate::unit_core;
 use crate::validation::max_chars_400;
 use crate::worksheet::ai as ws_ai;
-use crate::worksheet::exam_sentences;
+use crate::worksheet::examples;
 use crate::worksheet::export;
 use crate::worksheet::safe_filename;
 use crate::worksheet::store as ws_store;
@@ -171,14 +171,14 @@ fn checked_options(options: Option<SessionOptions>) -> AppResult<SessionOptions>
         .map_err(AppError::bad_request)
 }
 
-/// Fills in the source of the exam picks among `options` (`known`: the conversation's own).
+/// Fills in the source of the picks among `options` (`known`: the conversation's own).
 async fn resolve_examples(
     db: &sqlx::PgPool,
     options: &mut SessionOptions,
     known: &[RealExample],
 ) -> AppResult<()> {
     let pattern = options.pattern.as_ref().map(|p| p.pattern.clone());
-    exam_sentences::resolve(db, &mut options.real_examples, known, pattern.as_deref()).await
+    examples::resolve(db, &mut options.real_examples, known, pattern.as_deref()).await
 }
 
 /// A library material the session can work with: the teacher's own or a platform one, with
