@@ -1,3 +1,4 @@
+import type { MaterialExam } from "./materials";
 import type { WorksheetDraftReview } from "./draftReviews";
 import type { AiContextItem } from "./ai";
 import type { JobStatus } from "./common";
@@ -352,6 +353,7 @@ export interface PrepSession extends PrepSessionSummary {
   material_paragraphs: number | null;
   /** 有「只選要用的段落」時，選到的段落還在教材裡的有幾段；全部都用是 null */
   material_selected: number | null;
+  material_exam?: MaterialExam | null;
   /** 新的輪次是不是在用模型盲測 (#615) 比較的模型（頁面顯示一行提示） */
   comparing: boolean;
 }

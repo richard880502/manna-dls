@@ -2,6 +2,7 @@ import { useId, useRef, useState, type FormEvent } from "react";
 import { useNavigate } from "react-router";
 import { api } from "../../api/client";
 import type { SaveSopMaterialRequest, Unit } from "../../api/types";
+import { titleWithSection } from "../../lib/examSections";
 import { useLoad } from "../../lib/useLoad";
 import { ErrorText } from "../common";
 import { useDialogGuard } from "../Dialog";
@@ -15,10 +16,12 @@ function articleTitleOf(choice: MaterialChoice | null): string {
 }
 
 /** The body 閱讀教材 takes (`PUT /lessons/:id/sop/material`): a library material, or pasted text. */
-function sopMaterialOf(choice: MaterialChoice | null): SaveSopMaterialRequest | null {
+function sopMaterialOf(choice: MaterialChoice | null, paragraphIds: string[] | null): SaveSopMaterialRequest | null {
   const fields = choice ? materialFields(choice) : null;
   if (!fields) return null;
-  return "material_id" in fields ? { material_id: fields.material_id } : { title: fields.material.title, text: fields.material.text };
+  return "material_id" in fields
+    ? { material_id: fields.material_id, ...(paragraphIds ? { paragraph_ids: paragraphIds } : {}) }
+    : { title: fields.material.title, text: fields.material.text };
 }
 
 type Mode = "existing" | "new";
@@ -32,10 +35,16 @@ const NO_UNITS: Unit[] = [];
  */
 export function StepwiseForm({
   choice,
+  paragraphIds = null,
+  section = null,
   cancelLabel = "取消",
   onCancel,
 }: {
   choice: MaterialChoice | null;
+  /** The paragraphs used of a library article (null: all of it). */
+  paragraphIds?: string[] | null;
+  /** The 大題 they are, when that can be said. */
+  section?: string | null;
   /** The cancel button's text. */
   cancelLabel?: string;
   onCancel: () => void;
@@ -61,7 +70,7 @@ export function StepwiseForm({
   // The newest unit first (the list is newest first).
   const chosenUnit = units?.find((u) => u.id === unitId) ?? units?.[0] ?? null;
   const defaultUnitTitle = article;
-  const defaultLessonTitle = article || `第 ${effectiveMode === "existing" ? (chosenUnit?.lesson_count ?? 0) + 1 : 1} 課`;
+  const defaultLessonTitle = titleWithSection(article, section) || `第 ${effectiveMode === "existing" ? (chosenUnit?.lesson_count ?? 0) + 1 : 1} 課`;
   const shownUnitTitle = unitTitle ?? defaultUnitTitle;
   const shownLessonTitle = lessonTitle ?? defaultLessonTitle;
 
@@ -91,7 +100,7 @@ export function StepwiseForm({
         ).id;
       }
       // The article goes in as step 1's material, the same way 閱讀教材 takes it.
-      const material = sopMaterialOf(choice);
+      const material = sopMaterialOf(choice, paragraphIds);
       if (material) await api.saveSopMaterial(made.current.lessonId, material);
       navigate(`/lessons/${made.current.lessonId}`);
     }, { keepBusyOnSuccess: true });

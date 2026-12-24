@@ -80,6 +80,7 @@ interface PrepSession extends PrepSessionSummary {
   options: PrepSessionOptions;     // 只在 PrepSession（列表的 PrepSessionSummary 沒有）
   material_paragraphs: number | null;  // 教材有幾段（沒有教材是 null）
   material_selected: number | null;    // 選的段落還在教材裡的有幾段；全部都用是 null
+  material_exam: MaterialExam | null;  // 教材是平台考卷時：選的大題與相關檔案（knowledge.md「試卷：大題與相關檔案」）
   comparing: boolean;              // 模型盲測 (#615)：新的輪次會用比較中的模型（頁面顯示一行說明；不含模型名稱）
 }
 type ActivityGoal =
@@ -480,6 +481,7 @@ prompt key：`prep_activity`（第 4 版）、`prep_ask`、`prep_revise`、`siop
 
 ## 回應的變動
 
+- 初稿檢核的詳情（`GET /api/draft-reviews/:id`）多一欄 `material_exam: MaterialExam | null`：課文來自平台考卷時（`knowledge.md`「試卷：大題與相關檔案」）。
 - `WorksheetState`（`GET /api/worksheets/:id` 等，只有學習單的老師讀得到）多一欄 `draft_review: { review_id, version_no, title } | null`：這份是初稿檢核「轉入學習單」做的，且那份初稿檢核還在、還是這位老師的；否則 `null`。`version_no` 是轉入的那一版：初稿該版的區塊 A、B、… 就是學習單的區塊 `b1`、`b2`、…（轉入時的對應；之後學習單區塊增減，對應以區塊 id 為準，id 不在了就沒有連結）。
 - 轉入時讀出題目（`worksheet::from_text`，不呼叫模型），讓轉出的學習單可以做「差異化學習單」。初稿第 k 區轉成區塊 `b{k}`；一區裡有好幾個部分（貼上的文字只在空行分區）時再切開，第一塊保留 `b{k}`，後面是 `b{k}-2`、`b{k}-3`…。題目的 id 是 `b2-q1`、`b2-2-q1`…，`origin: "teacher"`、`levels` 同內容的 `levels`，沒有參考答案和 Bloom 層次。原則是保守：不清楚是不是題目的字都留在作答指示，老師寫的字不會少（只拿掉題號、選項字母和空的作答線，學習單會自己印）。
   - **切部分**：第一行之後用文字或編號開大題的行（「第二部分」、`Part B`、`Task 2`、`Warm-up`…，同分區塊的規則；Step／Stage／Round／Station 是步驟，不算）開新的部分，只有標題的部分併到下一部分。題號從 1 重新數起也開新部分，前一行若不是選項、題號行、作答線或問句，就當它的標題。切了會超過 60 區、或整區讀不出題目時不切、也不取題目。

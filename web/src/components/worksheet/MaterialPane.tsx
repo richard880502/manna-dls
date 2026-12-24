@@ -7,6 +7,8 @@ import { MaterialContent } from "../material/MaterialViewer";
 /** What the page hands to whatever fills the material slot. */
 export interface MaterialPaneProps {
   material: WorksheetMaterial;
+  /** The 大題 of the exam paper used, when that can be said (#676). */
+  section?: string | null;
   /** Stores pasted text as this worksheet's material. Resolves to false when it was not stored. */
   onReplace: (body: SaveWorksheetMaterialRequest) => Promise<boolean>;
   /** The worksheet is being generated: the material cannot change now. */
@@ -18,14 +20,14 @@ export interface MaterialPaneProps {
 }
 
 /** 修改課文, 只選要用的段落 and how much of the material is used, under the material. */
-function MaterialTools({ material, locked, onEditText, onPickParagraphs }: MaterialPaneProps) {
+function MaterialTools({ material, section, locked, onEditText, onPickParagraphs }: MaterialPaneProps) {
   const selected = material.source.selected_ids;
   const total = material.source.total_paragraphs;
   return (
     <>
       {selected && typeof total === "number" && (
         <SelectionLine disabled={locked} onChange={() => onPickParagraphs?.()}>
-          {selectedLine(selected.length, total)}
+          {section ? `教材：${material.title}｜${section}` : selectedLine(selected.length, total)}
         </SelectionLine>
       )}
       <p className="quiet-note material-tools">
@@ -139,8 +141,8 @@ export function WorksheetTextPanel(props: MaterialPaneProps) {
     <div className="ws-text-panel">
       {libraryId ? (
         // The library's text with the teacher's notes; notes marked 「提供給 AI」 are what the
-        // generator passes to the model.
-        <MaterialContent materialId={libraryId} />
+        // generator passes to the model. Only the part this worksheet uses.
+        <MaterialContent materialId={libraryId} only={material.source.selected_ids} />
       ) : (
         <article className="material-sheet" lang="en" aria-label={`${title || "教材"}原文`}>
           {title && <p className="material-title">{title}</p>}

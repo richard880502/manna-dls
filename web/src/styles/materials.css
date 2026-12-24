@@ -656,3 +656,11 @@ mark.anno.is-focused {
     white-space: normal;
   }
 }
+
+/* 參考資料 of an exam paper (#676): the files' names in one row that wraps. */
+.exam-references {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2xs) var(--space-sm);
+}

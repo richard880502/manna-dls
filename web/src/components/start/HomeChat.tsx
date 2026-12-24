@@ -3,6 +3,7 @@ import { useLocation } from "react-router";
 import { api } from "../../api/client";
 import { type HomeTool } from "../../lib/create";
 import {
+  carriedArticle,
   emptyHomeDraft,
   loadHomeDraft,
   saveHomeDraft,
@@ -11,9 +12,12 @@ import {
 } from "../../lib/longMaterial";
 import { HOME_Q, isChatTool, isHomeTool, startToolOf, type ChatTool } from "../../lib/start";
 import { loadReviewDraft, type ReviewDraft } from "../../lib/reviewStart";
+import { SECTION_CHANGE, SECTION_DROP, rangeValue } from "../../lib/examSections";
+import { materialTitle } from "../../lib/materials";
 import { scrollToEl } from "../../lib/scroll";
 import { useLoad } from "../../lib/useLoad";
 import { PrepCards } from "../home/PrepCards";
+import { ExamSectionDialog } from "../library/ExamSections";
 import { GuidedStart } from "./GuidedStart";
 import { ReviewStart } from "./ReviewStart";
 
@@ -29,7 +33,8 @@ function initialTool(saved: HomeDraft | null, state: unknown): ChatTool | null {
     return isHomeTool(tool) ? tool : null;
   }
   const restore = (state as HomeRestore | null)?.restore;
-  if (restore) return startToolOf(restore);
+  // A draft without a tool (選大題 on 平台教材) asks the first question, with its article attached.
+  if (restore) return restore.clicked?.tool ? startToolOf(restore) : null;
   const startTool = (state as HomeRestore | null)?.startTool;
   return isChatTool(startTool) ? startTool : null;
 }
@@ -56,11 +61,21 @@ export function HomeChat() {
   const [tool, setTool] = useState<ChatTool | null>(() =>
     reviewKept !== null ? "review" : initialTool(saved, location.state),
   );
-  /** What the next tool starts from (改 on 要做什麼, or 把它當範本). */
-  const [carry, setCarry] = useState<HomeDraft | null>(() =>
-    saved?.choice ? { ...emptyHomeDraft(), choice: saved.choice } : null,
-  );
-  const [text, setText] = useState(saved?.text ?? "");
+  /** A draft that opened this entry without a tool: the first question starts from it. */
+  const [handed] = useState<HomeDraft | null>(() => {
+    const restore = (location.state as HomeRestore | null)?.restore;
+    return saved === null && reviewKept === null && tool === null ? (restore ?? null) : null;
+  });
+  /** What the next tool starts from (改 on 要做什麼, 把它當範本, or what was handed over). */
+  const [carry, setCarry] = useState<HomeDraft | null>(() => {
+    const from = saved ?? handed;
+    return from?.choice ? { ...emptyHomeDraft(), ...carriedArticle(from) } : null;
+  });
+  const [text, setText] = useState(saved?.text ?? handed?.text ?? "");
+  /** 改大題 is open. */
+  const [changing, setChanging] = useState(false);
+  /** The attached exam paper, said above the first question. */
+  const paper = carry?.choice?.picked?.exam_paper ? carry.choice.picked : null;
 
   // The window sits at the bottom of the page (#335), so whenever the teacher comes to a question she
   // asked for, it is brought into view:
@@ -88,7 +103,7 @@ export function HomeChat() {
     if (tool !== null) return;
     if (!kept.current && text === "" && carry === null) return;
     kept.current = true;
-    saveHomeDraft(location.key, { ...emptyHomeDraft(), text, choice: carry?.choice ?? null, clicked: null });
+    saveHomeDraft(location.key, { ...emptyHomeDraft(), ...carriedArticle(carry), text, clicked: null });
   }, [location.key, saved, text, carry, tool]);
 
   // The question that is now current is read out and brought into view. The page's first render never
@@ -107,13 +122,13 @@ export function HomeChat() {
 
   /** A tile pressed: that tool's questions start here, with the words she typed and the article kept. */
   function choose(next: ChatTool) {
-    setCarry({ ...emptyHomeDraft(), text, choice: carry?.choice ?? null });
+    setCarry({ ...emptyHomeDraft(), ...carriedArticle(carry), text });
     setTool(next);
   }
 
   /** 改 on 要做什麼: back to the first question, with her words and her article kept for the next tool. */
   function leave(draft: HomeDraft) {
-    const kept: HomeDraft = { ...emptyHomeDraft(), text: draft.text, choice: draft.choice };
+    const kept: HomeDraft = { ...emptyHomeDraft(), ...carriedArticle(draft), text: draft.text };
     setCarry(kept);
     setText(draft.text);
     setTool(null);
@@ -130,6 +145,25 @@ export function HomeChat() {
     <div className="home-chat" ref={panelRef}>
       {tool === null ? (
         <section className="start-card" aria-labelledby={`${ids}-question`}>
+          {paper && (
+            <p className="quiet-note">
+              已選：{materialTitle(paper)}｜
+              {rangeValue(carry?.selection ?? null, carry?.selectionLabel, paper.paragraph_count)}{" "}
+              <button type="button" className="text-link is-plain" aria-haspopup="dialog" onClick={() => setChanging(true)}>
+                {SECTION_CHANGE}
+              </button>{" "}
+              <button
+                type="button"
+                className="text-link is-plain"
+                onClick={() => {
+                  setCarry(null);
+                  headingRef.current?.focus();
+                }}
+              >
+                {SECTION_DROP}
+              </button>
+            </p>
+          )}
           <h2 id={`${ids}-question`} ref={headingRef} tabIndex={-1}>
             {HOME_Q}
           </h2>
@@ -146,6 +180,19 @@ export function HomeChat() {
           fromState={saved === null}
           onLeave={leave}
           onSwitch={switchTool}
+        />
+      )}
+      {changing && paper && (
+        <ExamSectionDialog
+          materialId={paper.id}
+          title={materialTitle(paper)}
+          onClose={() => setChanging(false)}
+          onChoose={(range) => {
+            setCarry((now) =>
+              now ? { ...now, selection: range?.ids ?? null, selectionLabel: range?.label ?? null, longOk: paper.id } : now,
+            );
+            setChanging(false);
+          }}
         />
       )}
     </div>

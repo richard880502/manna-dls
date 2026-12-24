@@ -149,6 +149,7 @@
   - 範例離開「我的教材」
   - 型別
   - 瀏覽（登入即可）
+  - 試卷：大題與相關檔案（#676，Migration `0127_exam_files.sql`）
   - 版型
   - 管理（`pi` 或 `kb_manager`，`manage_knowledge`；其他人 403）
   - usage_logs 新事件

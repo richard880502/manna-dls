@@ -1,48 +1,19 @@
 //! Which platform materials are exam papers, and of which exam and year.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::LazyLock;
 
-use regex::Regex;
 use sqlx::types::Json;
 use sqlx::PgPool;
 
 use super::index::{self, Document, Entry};
 use super::units::{self, Unit};
 use crate::lesson_text::Paragraph;
-use crate::materials::exam;
+use crate::materials::exam_files::{self, Names, Role, EXAMS};
 use crate::materials::ocr::SOURCE_OCR;
 
-/// The categories of the two exams, with the name printed.
-const EXAMS: [(&str, &str); 2] = [("學測英文", "學測"), ("統測英文", "統測")];
-/// A title, filename or tag with one of these is about an exam, not the paper itself.
-const NOT_PAPERS: [&str; 16] = [
-    "答案",
-    "解析",
-    "詳解",
-    "指引",
-    "特色",
-    "說明",
-    "詞彙",
-    "答題卷",
-    "答案卷",
-    "評分",
-    "級分",
-    "統計",
-    "參考試卷",
-    "研討",
-    "意見",
-    "反映",
-];
-const PAPER_WORDS: [&str; 2] = ["試題", "試卷"];
 /// Raise when a paper is read or cut differently (here, units.rs, sentences.rs or the exam
 /// rebuild they use), so that every paper is indexed again.
 const INDEX_VERSION: i32 = 1;
-/// How far into the text 「114 學年度」 is looked for.
-const YEAR_WITHIN: usize = 1_500;
-
-static SCHOOL_YEAR: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(\d{2,3})\s*學\s*年\s*度").unwrap());
 
 /// A material as it is cut.
 #[derive(Debug, sqlx::FromRow)]
@@ -68,81 +39,23 @@ pub struct Paper {
     pub units: Vec<Unit>,
 }
 
-fn year_in(text: &str) -> Option<u32> {
-    text.split(|c: char| !c.is_ascii_digit())
-        .filter(|run| (2..=3).contains(&run.len()))
-        .filter_map(|run| run.parse().ok())
-        .find(|y| (80..=199).contains(y))
-}
-
-/// The 民國 year of a paper: from its title, filename, tags, then its first page.
-fn year_of(row: &Row) -> Option<u32> {
-    let filename = row.filename.as_deref().unwrap_or_default();
-    year_in(&row.title)
-        .or_else(|| year_in(filename))
-        .or_else(|| row.tags.iter().find_map(|t| year_in(t)))
-        .or_else(|| {
-            let mut head = String::new();
-            for p in row.paragraphs.iter() {
-                head.push_str(&p.text);
-                head.push('\n');
-                if head.len() > YEAR_WITHIN * 4 {
-                    break;
-                }
-            }
-            let head: String = head.chars().take(YEAR_WITHIN).collect();
-            SCHOOL_YEAR
-                .captures_iter(&head)
-                .filter_map(|c| c[1].parse().ok())
-                .find(|y| (80..=199).contains(y))
-        })
-}
-
-fn is_paper(row: &Row) -> bool {
-    let names: Vec<&str> = [row.title.as_str()]
-        .into_iter()
-        .chain(row.filename.as_deref())
-        .chain(row.tags.iter().map(String::as_str))
-        .collect();
-    let has = |words: &[&str]| names.iter().any(|n| words.iter().any(|w| n.contains(w)));
-    if has(&NOT_PAPERS) {
-        return false;
-    }
-    has(&PAPER_WORDS) || {
-        let lines: Vec<String> = row
-            .paragraphs
-            .iter()
-            .flat_map(|p| p.text.lines())
-            .map(exam::normalize_line)
-            .collect();
-        let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
-        exam::looks_like_exam(&lines)
-    }
-}
-
-/// The exam and year printed with a paper's sentences: 「114 統測」. 統測 has a second English
-/// paper, for 外語群.
-fn label_of(row: &Row, year: u32) -> Option<String> {
-    let (_, exam) = EXAMS.iter().find(|(c, _)| *c == row.category)?;
-    let group = *exam == "統測"
-        && [row.title.as_str()]
-            .into_iter()
-            .chain(row.filename.as_deref())
-            .chain(row.tags.iter().map(String::as_str))
-            .any(|n| n.contains("外語群"));
-    Some(format!(
-        "{year} {exam}{}",
-        if group { "外語群" } else { "" }
-    ))
-}
-
 /// A paper as `row` has it. A material that is no paper, or has no year (every sentence must
 /// say its year), has none.
 fn paper(row: &Row) -> Option<Paper> {
-    let year = year_of(row).filter(|_| is_paper(row))?;
+    let names = Names {
+        title: &row.title,
+        filename: row.filename.as_deref(),
+        tags: &row.tags,
+        category: &row.category,
+    };
+    let facts = exam_files::facts(names, &row.paragraphs);
+    // A 參考試卷 is not an exam that was sat: its sentences are not searched.
+    let year = facts
+        .year
+        .filter(|_| facts.role == Role::Paper && !facts.sample)?;
     Some(Paper {
         material_id: row.id,
-        label: label_of(row, year)?,
+        label: format!("{year} {}", exam_files::category_exam(names)?.name()),
         year,
         ocr: row.text_source == SOURCE_OCR,
         units: units::units(&row.paragraphs),

@@ -422,7 +422,9 @@ interface SopState {
   version_no: number | null;         // null：還沒有任何 SOP 版本
   versions_count: number;
   saved_at: string | null;
-  material: SopMaterial | null;
+  material: SopMaterial | null;      // 有選段落時，text、paragraphs（no 從 1 重編）、word_count 只有選的部分
+                                     // selected: number | null、total_paragraphs: number | null（沒有選是 null）
+  material_exam: MaterialExam | null; // 教材是平台考卷時（knowledge.md「試卷：大題與相關檔案」）
   content: SopContent;               // 沒有版本時是空白文件
   today_objective: string;           // 最新教案的 objective（見上）
   jobs: { analysis: SopJob | null; objectives: SopJob | null };   // 各自最新一次的 AI 工作
@@ -447,7 +449,7 @@ interface SopState {
 | Method | Path | 請求 | 回應 |
 |---|---|---|---|
 | GET | `/api/lessons/:id/sop` | – | `SopState` |
-| PUT | `/api/lessons/:id/sop/material` | `{ title?, source_note?, text }` | `SopState`。教材有變才新增教材列，並產生一個指向它的新 SOP 版本（內容不變）；完全相同時不產生版本。`text` 空白＝移除教材（SOP 內容保留）。**Phase 2.2 起教材改存在教材庫、就地修改，並可用 `material_id` 從教材庫選，見「Phase 2.2」** |
+| PUT | `/api/lessons/:id/sop/material` | `{ title?, source_note?, text }` | `SopState`。教材有變才新增教材列，並產生一個指向它的新 SOP 版本（內容不變）；完全相同時不產生版本。`text` 空白＝移除教材（SOP 內容保留）。**Phase 2.2 起教材改存在教材庫、就地修改，並可用 `material_id` 從教材庫選，見「Phase 2.2」**。用 `material_id` 時可選自己的或平台的教材，並可帶 `paragraph_ids`（例如考卷的一個大題，見 `knowledge.md`「試卷：大題與相關檔案」）：沒有、`null` 或 `[]`＝整份；有不屬於這份教材的 id → 400「選的段落不在這份教材裡。請重新選一次。」。之後每一步與做出的學習單只讀選的段落；同一份教材換一組段落是新版本，儲存 SOP 內容保留選擇。平台教材不會被修改，貼上文字蓋過它（或蓋過只用一部分的教材）是建立一份新的個人教材 |
 | PUT | `/api/lessons/:id/sop` | `{ content: SopContent }` | `{ version_no, versions_count, saved_at, content }`（`content` 是正規化後的結果：課綱條文與來源已由資料庫帶出）。與最新版本相同時不產生新版本。課綱連結的 `item_code` 在知識庫找不到 → 400（已停用的條目仍可讀，教師先前存的連結不會因此存不了） |
 | GET | `/api/lessons/:id/sop/versions` | – | `Array<{ version_no, created_at, material_version_no: number \| null }>`，新到舊 |
 | GET | `/api/lessons/:id/sop/versions/:version_no` | – | `SopState`（該版本；`jobs` 皆為 null） |

@@ -12,6 +12,7 @@ import { Cover } from "../community/Cover";
 import type { PickedMaterial } from "../material/MaterialChooser";
 import { MaterialContent } from "../material/MaterialViewer";
 import { MaterialBrowser, TemplateBrowser } from "./BrowsePanel";
+import { ExamSectionList } from "./ExamSections";
 import { Highlighted } from "../search/Highlighted";
 import { MatchNote } from "../search/MatchNote";
 import { SearchField } from "../search/SearchField";
@@ -34,6 +35,7 @@ import {
   type MaterialArea,
   type TemplateArea,
 } from "./labels";
+import { SECTION_PICK, type ExamRange } from "../../lib/examSections";
 import { materialTitle } from "../../lib/materials";
 
 /** A chosen card (or a material read by id) as the article slot keeps it. */
@@ -41,10 +43,12 @@ export const pickedOf = (m: {
   id: number;
   title: string;
   looks_like_worksheet?: boolean;
+  exam_paper?: boolean;
   paragraph_count?: number;
 }): PickedMaterial => ({
   id: m.id,
   title: m.title,
+  ...(m.exam_paper ? { exam_paper: true as const } : {}),
   ...(m.looks_like_worksheet ? { looks_like_worksheet: true } : {}),
   ...(typeof m.paragraph_count === "number" ? { paragraph_count: m.paragraph_count } : {}),
 });
@@ -52,7 +56,10 @@ export const pickedOf = (m: {
 type PickerProps =
   | {
       kind: "material";
-      onPickMaterial: (card: MaterialCardData) => void;
+      /** `range`: given for an exam paper, the 大題 chosen of it (null: the whole paper). */
+      onPickMaterial: (card: MaterialCardData, range?: ExamRange) => void;
+      /** The caller's request cannot carry part of a paper: no 大題 is asked. */
+      wholeOnly?: boolean;
       returnFocus?: () => HTMLElement | null;
       onClose: () => void;
     }
@@ -98,7 +105,7 @@ function PickerPreview({ preview, onBack }: { preview: Preview; onBack: () => vo
 
 const MATERIAL_TABS: ReadonlyArray<readonly [MaterialArea, string]> = [
   ["mine", MATERIAL_AREA_LABEL.mine],
-  ["reference", MATERIAL_AREA_LABEL.reference],
+  ["papers", MATERIAL_AREA_LABEL.papers],
 ];
 const TEMPLATE_TABS: ReadonlyArray<readonly [TemplateArea, string]> = [
   ["platform", TEMPLATE_AREA_LABEL.platform],
@@ -186,42 +193,84 @@ function SavedTemplateBrowser({
   );
 }
 
+/** The 大題 of the paper being chosen, inside the picker. */
+function PickerSections({
+  card,
+  onBack,
+  onChoose,
+}: {
+  card: MaterialCardData;
+  onBack: () => void;
+  onChoose: (range: ExamRange) => void;
+}) {
+  const backRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    backRef.current?.focus();
+  }, []);
+  const title = materialTitle(card);
+  return (
+    <section className="picker-preview" aria-label={`${SECTION_PICK}「${title}」`}>
+      <div className="picker-preview-bar">
+        <button ref={backRef} type="button" className="text-link is-plain" onClick={onBack}>
+          回到列表
+        </button>
+      </div>
+      <h3>{title}</h3>
+      <ExamSectionList materialId={card.id} onChoose={onChoose} />
+    </section>
+  );
+}
+
 /**
  * 從教材挑選 (我的教材 | 平台教材) or 從範本挑選 (平台範本 | 我的範本 | 我的收藏): the browse UI in a large
- * dialog (the whole screen on a phone). Choosing a card closes it; 預覽 and 看原檔 read the
- * material here, and Escape there goes back to the list (otherwise it closes the dialog).
+ * dialog (the whole screen on a phone). Choosing a card closes it, except that an exam paper asks
+ * which 大題 first; 預覽 and 看原檔 read the material here. Escape on either goes back to the list
+ * (otherwise it closes the dialog).
  */
 export function LibraryPicker(props: PickerProps) {
   const ids = useId();
   const [materialTab, setMaterialTab] = useState<MaterialArea>("mine");
   const [templateTab, setTemplateTab] = useState<TemplateArea>("platform");
   const [preview, setPreview] = useState<Preview | null>(null);
+  /** The exam paper whose 大題 is being asked, and the button the list was left by. */
+  const [paper, setPaper] = useState<{ card: MaterialCardData; from: HTMLElement | null } | null>(null);
   const panelId = `${ids}-panel`;
+  /** Something is open over the list. */
+  const over = preview !== null || paper !== null;
 
   const back = () => {
-    const from = preview?.from;
+    const from = preview?.from ?? paper?.from;
     setPreview(null);
+    setPaper(null);
     // The card's button is visible again once the list is back.
     setTimeout(() => from?.isConnected && from.focus(), 0);
   };
 
-  const open = (next: Omit<Preview, "from">) =>
-    setPreview({ ...next, from: document.activeElement instanceof HTMLElement ? document.activeElement : null });
+  const focused = () => (document.activeElement instanceof HTMLElement ? document.activeElement : null);
+  const open = (next: Omit<Preview, "from">) => setPreview({ ...next, from: focused() });
 
   let body;
   if (props.kind === "material") {
-    const pick = props.onPickMaterial;
+    const { onPickMaterial, wholeOnly } = props;
+    const pick = (card: MaterialCardData, from = focused()) => {
+      if (!card.exam_paper || wholeOnly) {
+        onPickMaterial(card);
+        return;
+      }
+      setPreview(null);
+      setPaper({ card, from });
+    };
     body = (
       <>
         <Tabs label="教材從哪裡來" tabs={MATERIAL_TABS} current={materialTab} panelId={panelId} onChange={setMaterialTab} />
-        <div id={panelId} role="tabpanel" aria-labelledby={`${panelId}-tab-${materialTab}`} className="picker-panel" hidden={preview !== null}>
+        <div id={panelId} role="tabpanel" aria-labelledby={`${panelId}-tab-${materialTab}`} className="picker-panel" hidden={over}>
           <MaterialBrowser
             key={materialTab}
             area={materialTab}
             empty={
               <p className="empty-line">
-                {materialTab === "reference"
-                  ? "知識庫還沒有教材。"
+                {materialTab === "papers"
+                  ? "還沒有試題。"
                   : "我的教材還沒有教材。可以用「上傳檔案」或「貼上文字」附上一篇。"}
               </p>
             }
@@ -234,7 +283,10 @@ export function LibraryPicker(props: PickerProps) {
                     type="button"
                     className="ghost-button small-button"
                     aria-label={`${PREVIEW}「${title}」`}
-                    onClick={() => open({ materialId: card.id, title, choose: usable ? () => pick(card) : null })}
+                    onClick={() => {
+                      const from = focused();
+                      open({ materialId: card.id, title, choose: usable ? () => pick(card, from) : null });
+                    }}
                   >
                     {PREVIEW}
                   </button>
@@ -253,6 +305,9 @@ export function LibraryPicker(props: PickerProps) {
             }}
           />
         </div>
+        {paper && (
+          <PickerSections card={paper.card} onBack={back} onChoose={(range) => onPickMaterial(paper.card, range)} />
+        )}
       </>
     );
   } else {
@@ -260,7 +315,7 @@ export function LibraryPicker(props: PickerProps) {
     body = (
       <>
         <Tabs label="範本從哪裡來" tabs={TEMPLATE_TABS} current={templateTab} panelId={panelId} onChange={setTemplateTab} />
-        <div id={panelId} role="tabpanel" aria-labelledby={`${panelId}-tab-${templateTab}`} className="picker-panel" hidden={preview !== null}>
+        <div id={panelId} role="tabpanel" aria-labelledby={`${panelId}-tab-${templateTab}`} className="picker-panel" hidden={over}>
           {templateTab === "saved" ? (
             <SavedTemplateBrowser onPick={pick} />
           ) : (
@@ -324,7 +379,7 @@ export function LibraryPicker(props: PickerProps) {
       size="large"
       initialFocus='input[type="search"]'
       returnFocus={props.returnFocus}
-      onEscape={preview ? back : undefined}
+      onEscape={over ? back : undefined}
       onClose={props.onClose}
     >
       {body}

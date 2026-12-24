@@ -15,6 +15,7 @@ import type {
   SopTasksSuggestion,
   SopWarmupSuggestion,
   WorksheetSettings,
+  MaterialExam,
 } from "../../api/types";
 import { logScaffold } from "../../lib/scaffold";
 import { emptyContent, normalizeContent } from "../../lib/sop";
@@ -176,6 +177,8 @@ export interface SopController {
   material: SopMaterial | null;
   /** The lesson had a material and the teacher deleted it from the library (「教材已刪除」). */
   materialDeleted: boolean;
+  /** The material is a platform exam paper: its 大題 and 參考資料 (null: it is not one). */
+  materialExam: MaterialExam | null;
   /**
    * Uses a material of the teacher's library for this lesson, or (null) takes the material off
    * the lesson. Saves what is pending first. Resolves to an error message, or null.
@@ -234,6 +237,7 @@ export function useSop(lessonId: number, classId: number | null): SopController 
   const [loadSeq, setLoadSeq] = useState(0);
   const [material, setMaterial] = useState<SopMaterial | null>(null);
   const [materialDeleted, setMaterialDeleted] = useState(false);
+  const [materialExam, setMaterialExam] = useState<MaterialExam | null>(null);
   const materialIdRef = useRef<number | null>(null);
   const [draft, setDraftState] = useState<MaterialDraft>({ title: "", source_note: "", text: "" });
   const [content, setContent] = useState<SopContent>(emptyContent);
@@ -276,6 +280,7 @@ export function useSop(lessonId: number, classId: number | null): SopController 
         setDraftState(loadedDraft);
         setMaterial(state.material ?? null);
         setMaterialDeleted(state.material_deleted ?? false);
+        setMaterialExam(state.material_exam ?? null);
         materialIdRef.current = state.material?.id ?? null;
         updateJobs(() => ({
           analysis: state.jobs?.analysis ?? null,
@@ -312,6 +317,7 @@ export function useSop(lessonId: number, classId: number | null): SopController 
     // The server split the text: its paragraphs (and their ids) are what the other steps use.
     setMaterial(state.material ?? null);
     setMaterialDeleted(state.material_deleted ?? false);
+    setMaterialExam(state.material_exam ?? null);
     const nextId = state.material?.id ?? null;
     if (nextId !== materialIdRef.current) {
       // Another material: the server set the references to the old one's paragraphs aside.
@@ -368,6 +374,7 @@ export function useSop(lessonId: number, classId: number | null): SopController 
         setDraftState(nextDraft);
         setMaterial(next);
         setMaterialDeleted(state.material_deleted ?? false);
+        setMaterialExam(state.material_exam ?? null);
         materialIdRef.current = next?.id ?? null;
         // Paragraph references of the previous material were set aside by the server.
         const moved = normalizeContent(state.content);
@@ -511,6 +518,7 @@ export function useSop(lessonId: number, classId: number | null): SopController 
     refreshJob,
     material,
     materialDeleted,
+    materialExam,
     pickMaterial,
     draft,
     setDraft,

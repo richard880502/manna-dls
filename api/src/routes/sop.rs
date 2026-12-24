@@ -12,6 +12,7 @@ use crate::curriculum;
 use crate::error::{ApiJson, ApiJsonOrDefault, ApiPath, AppError, AppResult};
 use crate::lesson_store;
 use crate::lesson_text::{self, MAX_TITLE_CHARS};
+use crate::materials::exam_files::{self, MaterialExam};
 use crate::materials::store::MaterialText;
 use crate::sop::ai::{self, Job, JobInput, JobKind, Scope};
 use crate::sop::stages;
@@ -42,6 +43,8 @@ pub struct SopState {
     pub versions_count: i64,
     pub saved_at: Option<DateTime<Utc>>,
     pub material: Option<MaterialText>,
+    /// Set while the material is a platform exam paper.
+    pub material_exam: Option<MaterialExam>,
     /// This version had a material and the teacher has deleted it since (「教材已刪除」).
     pub material_deleted: bool,
     pub content: SopContent,
@@ -72,7 +75,13 @@ async fn state_of(
     with_jobs: bool,
 ) -> AppResult<SopState> {
     let db = &state.db;
-    let material = store::material(db, version.as_ref().and_then(|v| v.material_id)).await?;
+    let material = store::material_of(db, version.as_ref()).await?;
+    let material_exam = exam_files::of_material(
+        db,
+        material.as_ref().map(|m| m.id),
+        material.as_ref().and_then(|m| m.section.clone()),
+    )
+    .await?;
     let jobs = if with_jobs {
         Jobs {
             analysis: ai::latest_job(state, lesson_id, JobKind::Analysis).await?,
@@ -107,6 +116,7 @@ async fn state_of(
         material_deleted: material.is_none()
             && version.as_ref().is_some_and(|v| v.material_deleted),
         material,
+        material_exam,
         content,
         today_objective: lesson_store::latest_objective(db, lesson_id).await?,
         worksheet_settings,
@@ -134,6 +144,8 @@ pub struct PutMaterial {
     pub source_note: Option<String>,
     #[serde(default)]
     pub text: String,
+    /// With `material_id`, only these paragraphs of it (a 大題); none or empty: all.
+    pub paragraph_ids: Option<Vec<String>>,
 }
 
 pub async fn put_material(
@@ -145,7 +157,10 @@ pub async fn put_material(
     owned_lesson(&state.db, id, teacher.id()).await?;
     let version = match req.material_id {
         // Step 1 by picking from the library (or taking the material off the lesson).
-        Some(material_id) => store::set_material(&state.db, teacher.id(), id, material_id).await?,
+        Some(material_id) => {
+            let ids = req.paragraph_ids.as_deref().unwrap_or_default();
+            store::set_material(&state.db, teacher.id(), id, material_id, ids).await?
+        }
         // Step 1 by pasting.
         None => {
             let title = req.title.unwrap_or_default().trim().to_string();
@@ -276,7 +291,7 @@ pub async fn start_job(
     )
     .await?;
     let version = store::latest(&state.db, id).await?;
-    let material = store::material(&state.db, version.as_ref().and_then(|v| v.material_id)).await?;
+    let material = store::material_of(&state.db, version.as_ref()).await?;
     let (Some(version), Some(material)) = (version, material) else {
         return Err(AppError::bad_request(
             "請先在第 1 步貼上教材，Manna 才有東西可以讀。",
@@ -442,7 +457,7 @@ pub async fn text_english(
         Vec::new()
     } else {
         let version = store::latest(&state.db, id).await?;
-        store::material(&state.db, version.as_ref().and_then(|v| v.material_id))
+        store::material_of(&state.db, version.as_ref())
             .await?
             .map(|m| {
                 m.paragraphs

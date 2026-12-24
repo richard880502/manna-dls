@@ -8,6 +8,7 @@ use sqlx::types::Json as DbJson;
 use crate::audit::{events, log_usage};
 use crate::auth::AuthTeacher;
 use crate::error::{ApiJson, ApiPath, ApiQuery, AppError, AppResult};
+use crate::materials::exam_files::{self, MaterialExam};
 use crate::prep::draft_review;
 use crate::prep::draft_review::check::DraftBlock;
 use crate::prep::draft_review::service::{self, Create, DecisionRequest, Save, VersionRequest};
@@ -55,6 +56,8 @@ pub(super) struct Detail {
     unit_id: Option<i64>,
     source_material_id: Option<i64>,
     passage_title: String,
+    /// Set while the passage is from a platform exam paper.
+    material_exam: Option<MaterialExam>,
     version_no: i32,
     versions: Vec<VersionSummary>,
     blocks: Vec<ShownBlock>,
@@ -123,12 +126,16 @@ pub(super) async fn get(
     };
     let converted = store::find_conversion(db, id, Some(version_no)).await?;
     let latest_conversion = store::find_conversion(db, id, None).await?;
+    let passage = review.passage.0;
+    let material_exam =
+        exam_files::of_material(db, passage.source.material_id, passage.source.section).await?;
     Ok(Json(Detail {
         id: review.id,
         title: review.title,
         unit_id: review.unit_id,
         source_material_id: review.source_material_id,
-        passage_title: review.passage.0.title,
+        passage_title: passage.title,
+        material_exam,
         version_no,
         versions,
         blocks: blocks

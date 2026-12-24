@@ -15,6 +15,7 @@ use crate::audit::{events, log_usage};
 use crate::auth::AuthTeacher;
 use crate::blind;
 use crate::error::{ApiJson, ApiPath, ApiQuery, AppError, AppResult};
+use crate::materials::exam;
 use crate::materials::store::MSG_BAD_SELECTION;
 use crate::materials::store::{self as material_store, MaterialRow};
 use crate::materials::{ocr, photo, PastedMaterial, MSG_NO_TEXT};
@@ -409,9 +410,7 @@ pub async fn create(
     let typed = !request.is_empty();
     let request = request_or_label(kind, request);
     let title = match (&material, &topic) {
-        (Some(m), _) if !m.title.trim().is_empty() => {
-            clip_chars(m.title.trim(), MAX_TITLE_CHARS - 1)
-        }
+        (Some(m), _) if !m.title.trim().is_empty() => title_from(m, &options.paragraph_ids),
         (_, Some(t)) => clip_chars(t, MAX_TITLE_CHARS - 1),
         _ => clip_chars(&request, AUTO_TITLE_CHARS),
     };
@@ -736,6 +735,13 @@ pub async fn patch(
     Ok(Json(store::session(&state, id).await?))
 }
 
+/// The title of a conversation about the paragraphs `selected` of a material.
+fn title_from(material: &MaterialRow, selected: &[String]) -> String {
+    let section = exam::section_label(&material.paragraphs.0, selected);
+    let title = exam::title_with_section(&material.title, section.as_deref());
+    clip_chars(&title, MAX_TITLE_CHARS - 1)
+}
+
 #[derive(Debug, Deserialize)]
 pub struct MaterialSelection {
     /// The paragraph ids (of the session's material) the turns work with; `null` or empty =
@@ -765,8 +771,11 @@ pub async fn put_material_selection(
     let total = material.paragraphs.0.len();
     let known = material_store::check_selection(&material, &ids)?;
     let mut options = row.options.0.clone();
+    // A title the teacher has not changed follows the 大題.
+    let title = (row.title == title_from(&material, &options.paragraph_ids))
+        .then(|| title_from(&material, &ids));
     options.paragraph_ids = ids;
-    store::update(db, id, None, None, None, Some(&options)).await?;
+    store::update(db, id, title.as_deref(), None, None, Some(&options)).await?;
     log_usage(
         db,
         teacher.id(),

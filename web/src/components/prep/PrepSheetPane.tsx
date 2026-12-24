@@ -30,6 +30,8 @@ export interface SheetInfo {
   running: boolean;
   /** It has content: the conversation can change it. */
   generated: boolean;
+  /** Its text is a platform exam paper (#676). */
+  materialExam: WorksheetState["material_exam"];
 }
 
 /** 課文 beside the conversation (#345): the page owns the panel, the pane fills it. */
@@ -164,13 +166,14 @@ export function PrepSheetPane({
   const running = ws.state?.running ?? false;
   const generated = ws.state?.generated ?? true;
   const output = outputOf(ws.state?.settings);
-  const infoKey = JSON.stringify([lesson, running, generated, output]);
+  const materialExam = ws.state?.material_exam;
+  const infoKey = JSON.stringify([lesson, running, generated, output, materialExam]);
   const onInfoRef = useRef(onInfo);
   useLayoutEffect(() => {
     onInfoRef.current = onInfo;
   });
   useEffect(() => {
-    onInfoRef.current?.({ lesson, running, generated, output });
+    onInfoRef.current?.({ lesson, running, generated, output, materialExam });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `infoKey` stands for all of them
   }, [infoKey]);
   useEffect(() => () => onInfoRef.current?.(null), []);
@@ -252,6 +255,7 @@ export function PrepSheetPane({
       ? createPortal(
           <WorksheetTextPanel
             material={state.material}
+            section={state.material_exam?.section}
             onReplace={ws.saveMaterial}
             locked={state.running || ws.busy || chat.busy}
             {...fixes}

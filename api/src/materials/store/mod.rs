@@ -127,6 +127,15 @@ pub struct MaterialText {
     pub paragraphs: Vec<Paragraph>,
     pub word_count: usize,
     pub created_at: DateTime<Utc>,
+    /// How many paragraphs a lesson uses when it uses only some (then `text`, `paragraphs` and
+    /// `word_count` are of those), and how many the material has; both null otherwise.
+    pub selected: Option<i32>,
+    pub total_paragraphs: Option<i32>,
+    #[serde(skip)]
+    pub selected_ids: Option<Vec<String>>,
+    /// The 大題 the chosen paragraphs are, when they are one.
+    #[serde(skip)]
+    pub section: Option<String>,
 }
 
 impl From<MaterialRow> for MaterialText {
@@ -148,11 +157,45 @@ impl From<MaterialRow> for MaterialText {
             text: r.text,
             paragraphs: r.paragraphs.0,
             created_at: r.created_at,
+            selected: None,
+            total_paragraphs: None,
+            selected_ids: None,
+            section: None,
         }
     }
 }
 
 impl MaterialText {
+    /// Keeps only the paragraphs `ids`, numbered from 1; the whole material when none of them
+    /// is left.
+    pub fn choose(&mut self, ids: &[String]) {
+        if !self.paragraphs.iter().any(|p| ids.contains(&p.id)) {
+            return;
+        }
+        let total = self.paragraphs.len();
+        let mut chosen: Vec<Paragraph> = self
+            .paragraphs
+            .iter()
+            .filter(|p| ids.contains(&p.id))
+            .cloned()
+            .collect();
+        for (no, p) in (1..).zip(&mut chosen) {
+            p.no = no;
+        }
+        let kept: Vec<String> = chosen.iter().map(|p| p.id.clone()).collect();
+        self.section = super::exam::section_label(&self.paragraphs, &kept);
+        self.text = chosen
+            .iter()
+            .map(|p| p.text.as_str())
+            .collect::<Vec<_>>()
+            .join("\n\n");
+        self.word_count = word_count(&self.text);
+        self.selected = i32::try_from(chosen.len()).ok();
+        self.total_paragraphs = i32::try_from(total).ok();
+        self.selected_ids = Some(kept);
+        self.paragraphs = chosen;
+    }
+
     /// 「name（N 段，M 字）」: never the text itself, since the label is stored with job results.
     pub fn label(&self) -> String {
         let name = shown_title(&self.title);

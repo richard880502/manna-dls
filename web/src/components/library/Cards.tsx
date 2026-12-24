@@ -8,6 +8,7 @@ import { usePopover } from "../Popover";
 import {
   TEMPLATE_AREA_LABEL,
   USE_MATERIAL,
+  categoryLabel,
   fileTypeLabel,
   materialCardMeta,
   templateCardMeta,
@@ -109,7 +110,7 @@ export function MaterialCard({ card, actions, q }: { card: MaterialCardData; act
           <TagList tags={card.tags} />
           <p className="lib-card-foot">
             <span className={`lib-owner${card.scope === "platform" ? " is-platform" : ""}`}>{card.owner_label}</span>
-            {card.category && <span className="lib-card-category">{card.category}</span>}
+            {card.category && <span className="lib-card-category">{categoryLabel(card.category, card.exam_paper)}</span>}
           </p>
         </div>
         <div className="lib-card-actions">{actions}</div>

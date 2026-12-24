@@ -17,6 +17,7 @@ pub mod catalog;
 pub mod detect;
 pub mod docx;
 pub mod exam;
+pub mod exam_files;
 pub mod extract;
 pub mod ocr;
 pub mod pages;

@@ -311,7 +311,7 @@ describe("教材平台: 刪除 for those who manage the knowledge base", () => {
     await user.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "永久刪除" }));
     expect(await screen.findByText(`已永久刪除「${paper.title}」。`)).toBeInTheDocument();
     expect(api.callsTo("DELETE", "/api/admin/library/31")).toHaveLength(1);
-    expect(await screen.findByText("知識庫還沒有教材。")).toBeInTheDocument();
+    expect(await screen.findByText("還沒有試題。")).toBeInTheDocument();
   });
 
   it("a kb_manager deletes a 平台範本 from its card; 我的範本 cards are unchanged", async () => {

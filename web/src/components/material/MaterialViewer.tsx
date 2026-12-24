@@ -32,6 +32,9 @@ export interface MaterialViewerProps {
   mode: "panel" | "pane";
   /** Panel mode: whether it is showing. A pane decides for itself (collapse). */
   open?: boolean;
+  /** Panel mode: its heading and close button, when it is not the lesson's own material. */
+  heading?: string;
+  closeLabel?: string;
   /** Panel mode: 收起教材 and Escape. */
   onClose?: () => void;
   /** The material when the page already has it (skips one request). */
@@ -40,6 +43,8 @@ export interface MaterialViewerProps {
   empty?: ReactNode;
   /** Notes on the text (the teacher's own materials). A platform material is read only. */
   annotate?: boolean;
+  /** Only these paragraphs of the material (see MaterialContent). */
+  only?: readonly string[] | null;
 }
 
 /**
@@ -61,6 +66,9 @@ export function MaterialViewer({
   material,
   empty,
   annotate = true,
+  only,
+  heading = "教材",
+  closeLabel = "收起教材",
 }: MaterialViewerProps) {
   const closeRef = useRef<HTMLButtonElement>(null);
   // The material pane starts closed where it would cover the worksheet on arrival.
@@ -112,17 +120,17 @@ export function MaterialViewer({
     materialId === null ? (
       (empty ?? <p className="quiet-note">還沒有教材。</p>)
     ) : (
-      <MaterialContent key={materialId} materialId={materialId} material={material} annotate={annotate} />
+      <MaterialContent key={materialId} materialId={materialId} material={material} annotate={annotate} only={only} />
     );
 
   if (mode === "panel") {
     if (!open) return null;
     return (
-      <aside id="material-viewer" className="material-viewer" aria-label="教材">
+      <aside id="material-viewer" className="material-viewer" aria-label={heading}>
         <div className="material-viewer-head">
-          <h2>教材</h2>
+          <h2>{heading}</h2>
           <button type="button" className="text-link is-plain" ref={closeRef} onClick={onClose}>
-            收起教材
+            {closeLabel}
           </button>
         </div>
         {body}

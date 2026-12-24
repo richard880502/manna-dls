@@ -9,6 +9,7 @@ import { WorksheetPlan } from "../components/sop/WorksheetSummary";
 import { ErrorText, LoadError, Loading, Notice } from "../components/common";
 import { LeaveConfirm, useLeaveGuard } from "../components/LeaveGuard";
 import { MaterialViewer } from "../components/material/MaterialViewer";
+import { ExamReferences } from "../components/material/ExamReferences";
 import { Rail } from "../components/sop/Rail";
 import { StageAnalysis } from "../components/sop/StageAnalysis";
 import { StageMaterial } from "../components/sop/StageMaterial";
@@ -78,6 +79,13 @@ function LessonWorkspace({ lessonId }: { lessonId: number }) {
   const [storedStage] = useState(() => readStoredStage(lessonId));
   const stage: StageKey = chosenStage ?? storedStage ?? 1;
   const [viewerOpen, setViewerOpen] = useState(false);
+  /** The exam reference shown in 對照教材's place (#676): one of the two is open at a time. */
+  const [referenceId, setReferenceId] = useState<number | null>(null);
+  // Stable: the panel takes the focus whenever this changes.
+  const closeViewer = useCallback(() => {
+    setViewerOpen(false);
+    setReferenceId(null);
+  }, []);
   const stageHeadingRef = useRef<HTMLHeadingElement>(null);
   const movedStage = useRef(false);
 
@@ -295,6 +303,8 @@ function LessonWorkspace({ lessonId }: { lessonId: number }) {
 
   const step = stage;
   const withViewer = viewerOpen && step >= 2;
+  const references = sop.materialExam?.references;
+  const reference = references?.find((r) => r.id === referenceId);
 
   return (
     <>
@@ -338,7 +348,7 @@ function LessonWorkspace({ lessonId }: { lessonId: number }) {
         </Notice>
       )}
 
-      <div className={`guided${withViewer ? " with-viewer" : ""}`} onBlur={saveOnBlur}>
+      <div className={`guided${withViewer || reference ? " with-viewer" : ""}`} onBlur={saveOnBlur}>
         <Rail
           stage={stage}
           onStage={goStage}
@@ -359,12 +369,23 @@ function LessonWorkspace({ lessonId }: { lessonId: number }) {
                 className="text-link is-plain"
                 aria-expanded={viewerOpen}
                 aria-controls="material-viewer"
-                onClick={() => setViewerOpen(!viewerOpen)}
+                onClick={() => {
+                  setReferenceId(null);
+                  setViewerOpen(!viewerOpen);
+                }}
               >
                 {viewerOpen ? "收起教材" : "對照教材"}
               </button>
             )}
           </div>
+          <ExamReferences
+            references={references}
+            open={reference?.id ?? null}
+            onToggle={(materialId) => {
+              setViewerOpen(false);
+              setReferenceId(referenceId === materialId ? null : materialId);
+            }}
+          />
           {renderStep(step)}
           <div className="stage-nav">
             {step > 1 && (
@@ -415,10 +436,12 @@ function LessonWorkspace({ lessonId }: { lessonId: number }) {
 
       <MaterialViewer
         mode="panel"
-        materialId={sop.material?.id ?? null}
-        material={sop.material}
-        open={withViewer}
-        onClose={() => setViewerOpen(false)}
+        materialId={reference ? reference.id : (sop.material?.id ?? null)}
+        material={reference ? undefined : sop.material}
+        open={withViewer || reference !== undefined}
+        onClose={closeViewer}
+        heading={reference?.label}
+        closeLabel={reference ? "關閉" : undefined}
         empty={
           <p className="quiet-note">
             {sop.materialDeleted ? "教材已刪除。" : "還沒有教材。"}

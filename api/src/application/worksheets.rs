@@ -234,8 +234,7 @@ impl<'a> WorksheetService<'a> {
             Some(lesson_id) => {
                 let lesson = owned_lesson(db, lesson_id, teacher_id).await?;
                 let version = sop_store::latest(db, lesson_id).await?;
-                let sop_material =
-                    sop_store::material(db, version.as_ref().and_then(|v| v.material_id)).await?;
+                let sop_material = sop_store::material_of(db, version.as_ref()).await?;
                 let (material, seq) = match &sop_material {
                     Some(m) if !m.paragraphs.is_empty() => Material::from_lesson_sop(lesson_id, m),
                     _ => pasted_material,

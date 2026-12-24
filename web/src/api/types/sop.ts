@@ -1,5 +1,5 @@
 import type { AiResult } from "./ai";
-import type { MaterialKind, MaterialOrigin, MaterialTextStatus } from "./materials";
+import type { MaterialKind, MaterialOrigin, MaterialTextStatus, MaterialExam } from "./materials";
 import type { Bloom, WorksheetSettings, WsLevel } from "./worksheet";
 import type { QueueInfo } from "./worksheetRequests";
 
@@ -42,6 +42,9 @@ export interface SopMaterial {
   paragraphs: SopParagraph[];
   word_count: number;
   created_at: string;
+  /** Only part of a library material is used: how many paragraphs, of how many. */
+  selected?: number | null;
+  total_paragraphs?: number | null;
   kind?: MaterialKind;
   origin?: MaterialOrigin;
   url?: string | null;
@@ -365,6 +368,7 @@ export interface SopState {
   material: SopMaterial | null;
   /** 這個版本原本有教材，教師後來把它刪除了（顯示「教材已刪除」） */
   material_deleted?: boolean;
+  material_exam?: MaterialExam | null;
   content: SopContent;
   /** 最新教案的「今天要教什麼？」 */
   today_objective: string;
@@ -396,6 +400,8 @@ export interface SavedSop {
 /** 貼上文字：`{ title, source_note, text }`；從教材庫選：`{ material_id }`；從課例移除：`{ material_id: null }` */
 export interface SaveSopMaterialRequest {
   material_id?: number | null;
+  /** The paragraphs of the library material to use; absent or null: all of it. */
+  paragraph_ids?: string[] | null;
   title?: string;
   source_note?: string;
   text?: string;

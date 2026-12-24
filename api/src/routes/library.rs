@@ -22,6 +22,8 @@ use crate::auth::{AuthTeacher, Capability};
 use crate::error::{ApiJson, ApiPath, ApiQuery, AppError, AppResult};
 use crate::materials::annotations::{self, AiNote, Annotation, Patch as AnnotationPatch};
 use crate::materials::catalog::{self, Placement, PURPOSE_MATERIAL, PURPOSE_SAMPLE};
+use crate::materials::exam::{self, Section};
+use crate::materials::exam_files::{self, ExamReference};
 use crate::materials::ocr;
 use crate::materials::pages;
 use crate::materials::store::{self, Deleted, Material, MaterialDetail, Upload, Usage};
@@ -461,6 +463,32 @@ fn sample_in_use(count: i64, titles: &[String]) -> String {
             )
         }
     }
+}
+
+// ---------------------------------------------------------------- exam papers
+
+#[derive(Debug, Serialize)]
+pub struct ExamDetail {
+    pub sections: Vec<Section>,
+    /// Only a platform paper has them.
+    pub references: Vec<ExamReference>,
+}
+
+/// `GET /api/materials/:id/exam`: the 大題 of a material and the files about its exam.
+pub async fn exam(
+    State(state): State<AppState>,
+    teacher: AuthTeacher,
+    ApiPath(id): ApiPath<i64>,
+) -> AppResult<Json<ExamDetail>> {
+    teacher.require(Capability::UseMaterials)?;
+    let row = store::readable(&state.db, id, teacher.id()).await?;
+    let references = exam_files::references_of(&state.db, id)
+        .await?
+        .unwrap_or_default();
+    Ok(Json(ExamDetail {
+        sections: exam::sections(&row.paragraphs.0),
+        references,
+    }))
 }
 
 // ---------------------------------------------------------------- lesson links

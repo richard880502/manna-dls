@@ -4,6 +4,7 @@ import type {
   MaterialAnnotation,
   MaterialBrowse,
   MaterialBrowseQuery,
+  ExamPaper,
   MaterialDeleted,
   MaterialDetail,
   MaterialFileLink,
@@ -19,8 +20,10 @@ import { del, downloadBlob, formOf, get, post, put, request } from "./http";
 
 export const materialsApi = {
   // ---- 教材參考、我的教材、學習單範本（Phase 2.9 瀏覽）
-  /** area=reference：知識庫的教材；area=mine：我的教材。分面只依 area 與 q 計算 */
+  /** area=reference：知識庫的教材；area=papers：其中的試題；area=mine：我的教材。分面只依 area 與 q 計算 */
   browseMaterials: (query: MaterialBrowseQuery) => get<MaterialBrowse>("/browse/materials", query),
+  /** A paper's 大題 and the files that go with it. */
+  materialExam: (id: number) => get<ExamPaper>(`/materials/${id}/exam`),
   /** area=platform：平台範本（ready）；area=mine：我的範本（任何狀態） */
   browseTemplates: (query: TemplateBrowseQuery) => get<TemplateBrowse>("/browse/templates", query),
   // ---- 教材庫與註記（Phase 2.2）

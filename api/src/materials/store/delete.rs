@@ -165,7 +165,9 @@ pub async fn delete_rows(
                 "UPDATE lesson_sop_versions
                     SET content = $2,
                         material_deleted = material_deleted OR $3,
-                        material_id = CASE WHEN $3 THEN NULL ELSE material_id END
+                        material_id = CASE WHEN $3 THEN NULL ELSE material_id END,
+                        material_paragraph_ids =
+                            CASE WHEN $3 THEN NULL ELSE material_paragraph_ids END
                   WHERE id = $1",
             )
             .bind(v.id)

@@ -394,10 +394,9 @@ pub async fn run_queued(
         parent_job_id: Option<i64>,
         params: Option<Value>,
         sop_version_id: Option<i64>,
-        material_id: Option<i64>,
     }
     let row: Option<Row> = sqlx::query_as(
-        "SELECT lesson_id, kind, slot, parent_job_id, params, sop_version_id, material_id
+        "SELECT lesson_id, kind, slot, parent_job_id, params, sop_version_id
            FROM lesson_sop_jobs WHERE id = $1 AND status = 'running'",
     )
     .bind(job_id)
@@ -423,7 +422,7 @@ pub async fn run_queued(
     let version = super::store::version_by_id(db, version_id)
         .await?
         .ok_or_else(|| AppError::not_found("找不到這個版本。"))?;
-    let material = super::store::material(db, row.material_id.or(version.material_id))
+    let material = super::store::material_of(db, Some(&version))
         .await?
         .ok_or_else(|| AppError::not_found("教材已經刪除。"))?;
     let params = row.params.unwrap_or(Value::Null);

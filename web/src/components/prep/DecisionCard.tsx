@@ -160,6 +160,8 @@ function DecisionBody({
       {dialog === "library" && (
         <LibraryPicker
           kind="material"
+          // The supplied material is taken whole.
+          wholeOnly
           returnFocus={returnFocus}
           onClose={() => setDialog(null)}
           onPickMaterial={(card) => void send({ material_id: pickedOf(card).id })}

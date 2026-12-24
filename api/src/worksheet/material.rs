@@ -14,6 +14,7 @@ use serde_json::json;
 
 use crate::error::{AppError, AppResult};
 use crate::lesson_text::{assign_paragraph_ids, split_paragraphs, Paragraph};
+use crate::materials::exam;
 use crate::materials::store::{self as material_store, MaterialText, MSG_BAD_SELECTION};
 use crate::materials::{shown_title, PastedMaterial};
 use crate::teaching_context::owned_class;
@@ -47,6 +48,9 @@ pub struct MaterialSource {
     /// How many paragraphs the library material has (set with `selected_ids`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub total_paragraphs: Option<i32>,
+    /// The 大題 the chosen paragraphs are (「閱讀測驗（第 35–46 題）」), when they are one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub section: Option<String>,
 }
 
 /// At most this many paragraph ids are accepted in a selection.
@@ -150,18 +154,34 @@ impl Material {
                     material_id: None,
                     selected_ids: None,
                     total_paragraphs: None,
+                    section: None,
                 },
             },
             seq,
         )
     }
 
-    /// A snapshot of the lesson SOP's material: same paragraphs, same ids.
+    /// A snapshot of the lesson SOP's material: same paragraphs, same ids. A material the lesson
+    /// uses only part of already holds that part alone, which is used as it is.
     pub fn from_lesson_sop(
         lesson_id: i64,
         m: &crate::materials::store::MaterialText,
     ) -> (Self, i32) {
-        Self::from_library(SOURCE_LESSON_SOP, Some(lesson_id), m)
+        let (mut material, seq) = Self::from_library(SOURCE_LESSON_SOP, Some(lesson_id), m);
+        if let Some(ids) = &m.selected_ids {
+            material.paragraphs = m
+                .paragraphs
+                .iter()
+                .map(|p| MaterialParagraph {
+                    id: p.id.clone(),
+                    text: p.text.clone(),
+                })
+                .collect();
+            material.source.selected_ids = Some(ids.clone());
+            material.source.total_paragraphs = m.total_paragraphs;
+            material.source.section = m.section.clone();
+        }
+        (material, seq)
     }
 
     /// A snapshot of a material-library entry (pasted text is stored in the library first, so
@@ -201,6 +221,7 @@ impl Material {
                     material_id: Some(m.id),
                     selected_ids: None,
                     total_paragraphs: None,
+                    section: None,
                 },
             },
             seq,
@@ -231,6 +252,7 @@ impl Material {
         let (mut material, seq) = Self::from_library(kind, lesson_id, m);
         material.source.selected_ids = Some(chosen.iter().map(|p| p.id.clone()).collect());
         material.source.total_paragraphs = Some(m.paragraphs.len() as i32);
+        material.source.section = exam::section_label(&m.paragraphs, ids);
         material.paragraphs = chosen;
         Some((material, seq))
     }
@@ -248,9 +270,14 @@ impl Material {
             .join("\n\n")
     }
 
-    /// The title the prompts and the teacher see: 「未命名教材」 when there is none.
+    /// The title the prompts and the teacher see: 「未命名教材」 when there is none, followed by
+    /// the 大題 when only that is used.
     pub fn display_title(&self) -> String {
-        shown_title(&self.title).to_string()
+        let title = shown_title(&self.title);
+        match &self.source.section {
+            Some(section) => format!("{title}｜{section}"),
+            None => title.to_string(),
+        }
     }
 
     /// `[第 n 段] text` paragraphs, every one of them however many there are.
@@ -304,7 +331,7 @@ impl Material {
                 24,
             )
         } else {
-            self.title.trim().to_string()
+            self.display_title()
         };
         format!(
             "{name}（{} 段，{} 字）",
@@ -410,6 +437,10 @@ mod tests {
                 .collect(),
             word_count: 0,
             created_at: chrono::Utc::now(),
+            selected: None,
+            total_paragraphs: None,
+            selected_ids: None,
+            section: None,
         }
     }
 
@@ -488,6 +519,10 @@ mod tests {
                 .collect(),
             word_count: 0,
             created_at: chrono::Utc::now(),
+            selected: None,
+            total_paragraphs: None,
+            selected_ids: None,
+            section: None,
         };
         let ids = vec!["p4".to_string(), "p2".to_string(), "gone".to_string()];
         let (m, _) = Material::from_library_selection(SOURCE_LIBRARY, None, &stored, &ids).unwrap();

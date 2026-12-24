@@ -69,8 +69,7 @@ async fn write_back(
     keys: &[String],
 ) -> AppResult<(i32, usize)> {
     let version = sop_store::latest(&mut **tx, lesson_id).await?;
-    let sop_material =
-        sop_store::material(&mut **tx, version.as_ref().and_then(|v| v.material_id)).await?;
+    let sop_material = sop_store::material_of(&mut **tx, version.as_ref()).await?;
     let mut sop_content = version.map(|v| v.content).unwrap_or_default();
     let mut content = store::latest(&mut **tx, ws.id).await?.content;
     let applied = sync::apply(

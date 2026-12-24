@@ -517,6 +517,7 @@ interface MaterialCard {
   page_count: number | null; paragraph_count: number; word_count: number;
   excerpt: string;            // 文字的前 280 字，空白合併成一個空格（沒有文字時是 ""）
   text_status: string; looks_like_worksheet: boolean; created_at: string;
+  exam_paper: boolean;        // 是考卷的平台教材（每個 area 都有這一欄）
   owner_label: "Manna 知識庫" | "我";
   uploaded_by?: string;       // 只有管理清單：上傳者的研究編號
   size_bytes?: number;        // 只有管理清單
@@ -543,7 +544,7 @@ type TemplateBrowse = BrowsePage<TemplateCard, { categories: Facet[]; tags: Face
 
 | Method | Path | 查詢參數 | 回應 |
 |---|---|---|---|
-| GET | `/api/browse/materials` | `area=reference\|mine`（預設 `reference`）、`q`、`category`、`tag`（可重複，全部都要符合）、`file_type`、`fits_lesson=true`、`sort=relevance\|new\|title`（有搜尋字時預設 `relevance`，否則 `new`）、`cursor`、`limit`（預設 24，最多 60） | `MaterialBrowse`。`area=reference` 有搜尋字且語意索引可用時，還會找出**內容相近**的平台教材（規則見 `docs/SEARCH.md`「語意搜尋」）：它們也算在 `total` 與 facets 裡，`match` 是 `{ fields: ["similar"], snippet }`（`snippet` 是最相近的一段，約 110 字，超過加「…」）；`sort=relevance` 時關鍵字排名與向量排名融合，`new`、`title` 照指定排序。嵌入失敗、逾時或沒設定模型時只用關鍵字，不回錯誤。`area=mine` 不做語意搜尋 |
+| GET | `/api/browse/materials` | `area=reference\|papers\|mine`（預設 `reference`）、`q`、`category`、`tag`（可重複，全部都要符合）、`file_type`、`fits_lesson=true`、`sort=relevance\|new\|title`（有搜尋字時預設 `relevance`，否則 `new`）、`cursor`、`limit`（預設 24，最多 60） | `MaterialBrowse`。`area=reference` 有搜尋字且語意索引可用時，還會找出**內容相近**的平台教材（規則見 `docs/SEARCH.md`「語意搜尋」）：它們也算在 `total` 與 facets 裡，`match` 是 `{ fields: ["similar"], snippet }`（`snippet` 是最相近的一段，約 110 字，超過加「…」）；`sort=relevance` 時關鍵字排名與向量排名融合，`new`、`title` 照指定排序。嵌入失敗、逾時或沒設定模型時只用關鍵字，不回錯誤。`area=mine` 不做語意搜尋。`area=papers`（平台教材）同 `reference`，但只有是考卷（試卷）的平台教材，見「試卷：大題與相關檔案」 |
 | GET | `/api/browse/templates` | `area=platform\|mine`（預設 `platform`）、`q`、`category`、`tag`、`lang=英文\|中文\|中英並用`、`sort`（同上）、`cursor`、`limit` | `TemplateBrowse` |
 
 - 列：`reference` = 平台 + `material`；`mine` = 自己的個人 + `material`。`platform` = 平台範本中 `ready` 的；`mine` = 自己的範本（任何狀態）。
@@ -558,6 +559,34 @@ type TemplateBrowse = BrowsePage<TemplateCard, { categories: Facet[]; tags: Face
 - `total`：符合 `area`、`q` 與所有篩選的總數。
 - **cursor**：`new` 依 `created_at, id` 由新到舊、`title` 依 `title, id` 的穩定 keyset；`relevance` 用略過筆數（`r.<offset>`，清單不大）。不透明字串，照 `next_cursor` 原樣送回；換了 `sort` 的 cursor → 400。
 - 參數值不合（`area`、`file_type`、`lang`、`sort`（需為 relevance、new 或 title）、`limit` 不是數字、`fits_lesson` 不是 true/false、cursor 讀不懂）→ 400。
+
+## 試卷：大題與相關檔案（#676，Migration `0127_exam_files.sql`）
+
+教師在「平台教材」只看到考卷：打開一份、選一個大題，再進四個設計入口；設計畫面可以打開這份考卷的相關檔案。
+
+| Method | Path | 回應 |
+|---|---|---|
+| GET | `/api/materials/:id/exam` | `{ sections: ExamSection[], references: ExamReference[] }`。讀得到的教材都可以（需 `UseMaterials`），否則照一般的 404；`references` 只有平台考卷有 |
+
+```ts
+interface ExamSection {
+  title: string;                 // 「閱讀測驗」
+  label: string;                 // 「閱讀測驗（第 35–46 題）」；不知道題號時只有 title
+  first: number | null; last: number | null;
+  paragraph_ids: string[];       // 不含大題標題行、頁碼頁首與封面；選擇題型的大題另不含作答說明
+  preview: string;               // 文字的前 200 字
+}
+interface ExamReference { kind: "scoring" | "guide" | "features" | "answers" | "analysis"; label: string; id: number; title: string }
+interface MaterialExam { section: string | null; references: ExamReference[] }
+```
+
+- **大題**由已存的段落文字找（`materials/exam/sections.rs`），所以一行一段的 PDF、OCR、Word 檔與重建過的考卷都適用；沒有大題標題的文字是空陣列。`填充`、`中譯英`、`作文` 等非選擇題型的「說明／提示」是題目的一部分，保留。
+- **`MaterialExam`** 出現在四個回應的 `material_exam`：`PrepSession`、`SopState`、`WorksheetState`、初稿檢核的詳情。教材不是平台考卷時是 `null`。`section`：用整個大題時是它的 `label`，幾個整個大題用「、」接起來，只用某一大題的一部分是「閱讀測驗（部分段落）」，其他情形或沒有選段落是 `null`。學習單與初稿檢核把它存在教材複本（`material.source.section`），提示詞裡的教材名稱是「標題｜大題」。用大題做的備課對話、學習單和檔名自動帶大題名稱（「115學測英文_試題 閱讀測驗」），同一份考卷做的東西才分得出來；換大題時跟著改，教師改過的名稱不動。
+- **哪些是考卷、哪個檔案屬於哪份考卷**（`materials/exam_files.rs`，全伺服器只有這一套檔名規則，考題例句的索引也用它）：看標題、檔名與標籤（考科看分類，考試說明等其他分類看名稱）。答題卷一律不列；含「評分、考試說明、學習指引、說明、特色、答案、解析／詳解」的是相關檔案；考卷是名稱有「試題／試卷」（含參考試卷）、或名稱看不出來而內文像考卷的檔案。
+  - 只連同一種考試（學測、統測、統測外語群），且要看得出年度。
+  - 參考試卷的檔案只屬於那一年的參考試卷；不是參考試卷的「起適用」檔案（考試說明）從那一年起屬於每一份考卷（含參考試卷），直到同一類的下一份；其他檔案屬於那一年的考卷（參考試卷除外）。
+  - 同一類、同標題的 PDF 與 Word 只列一個（優先 PDF）。
+- `exam_files`、`exam_references` 是從教材算出來的：瀏覽 `area=papers`／`reference`／管理清單、這個端點與 `material_exam` 讀取前先同步，沒有教材變動時只多一個查詢。
 
 ## 版型
 
@@ -779,6 +808,7 @@ interface PrepTurn {
 | 目標草擬 | `POST /api/objective-drafts` 的 `paragraph_ids`（配 `material_id`） | 只讀這些段落 |
 
 - `paragraph_ids` 是教材庫那份教材的段落 `id`（`MaterialDetail.paragraphs[].id`），照教材的順序使用；`null` 或空陣列＝全部（考卷的 `front` 封面段落除外，除非整份都是封面；要用就明確選它）。最多 1000 個；不在教材裡的 `id` → 400「選的段落不在這份教材裡。請重新選一次。」
+- 課例 SOP 也可以只用一部分（`PUT /api/lessons/:id/sop/material` 的 `paragraph_ids`，見 `lessons.md`「端點」）。
 - `PrepSession` 多兩欄：`material_paragraphs`（教材有幾段，沒有教材是 `null`）與 `material_selected`（選的段落還在教材裡的有幾段；全部都用是 `null`）。
 - 備課對話的 `PATCH` 送 `options` 時，已存的 `paragraph_ids` 保留（選段落只用上面的 `PUT`）。
 - 學習單是唯一一份「複本」：沒有教材庫來源（`source.material_id` 是 `null`，例如空白教材）→ 400，請用「換教材」貼上要用的部分。學習單產生中 → 409。

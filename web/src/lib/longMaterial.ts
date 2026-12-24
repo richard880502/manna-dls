@@ -147,6 +147,8 @@ export interface HomeDraft {
   keptAsText: number[];
   /** 只選要用的段落 (ids of the attached library material); `null`: all of it. */
   selection: string[] | null;
+  /** 大題: the label of the exam paper's section `selection` came from (absent: picked by paragraph). */
+  selectionLabel?: string | null;
   /** The teacher saw the long-material notice and said 照樣產生 (the material's id). */
   longOk: number | null;
   /** 「這是哪個單元的？」; `null`: none picked. */
@@ -231,6 +233,14 @@ export const emptyHomeDraft = (): HomeDraft => ({
   unitId: null,
 });
 
+/** The article and what was chosen of it: what goes from one tool to the next. */
+export const carriedArticle = (draft: HomeDraft | null) => ({
+  choice: draft?.choice ?? null,
+  selection: draft?.selection ?? null,
+  selectionLabel: draft?.selectionLabel ?? null,
+  longOk: draft?.longOk ?? null,
+});
+
 /** A stored value is taken only when it looks like a draft (anything else reads as no draft). */
 function asDraft(value: unknown): HomeDraft | null {
   if (!value || typeof value !== "object") return null;
@@ -312,6 +322,7 @@ export function draftFromSession(s: PrepSession): HomeDraft {
           picked: {
             id: s.material.id,
             title: s.material.title,
+            ...(s.material_exam ? { exam_paper: true as const } : {}),
             ...(typeof s.material_paragraphs === "number" ? { paragraph_count: s.material_paragraphs } : {}),
           },
           title: "",
@@ -319,6 +330,7 @@ export function draftFromSession(s: PrepSession): HomeDraft {
         }
       : null,
     selection: selected && selected.length > 0 ? selected : null,
+    selectionLabel: s.material_exam?.section ?? null,
     pictures: readAsks(s.options?.pictures),
     // The session was made with this material, so its long-material notice is already answered.
     longOk: s.material ? s.material.id : null,
@@ -390,12 +402,14 @@ export function sameArticleDraft(
       picked: {
         id: material.id,
         title: material.title,
+        ...(s.material_exam ? { exam_paper: true as const } : {}),
         ...(typeof s.material_paragraphs === "number" ? { paragraph_count: s.material_paragraphs } : {}),
       },
       title: "",
       text: "",
     },
     selection: selected && selected.length > 0 ? selected : null,
+    selectionLabel: s.material_exam?.section ?? null,
     longOk: material.id,
     sheetKind,
   };

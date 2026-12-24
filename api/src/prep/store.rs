@@ -16,6 +16,7 @@ use super::{
     STATUS_RUNNING,
 };
 use crate::error::{AppError, AppResult};
+use crate::materials::exam_files::{self, MaterialExam};
 use crate::progress::{self, Progress, RunStatus, Step, StepStatus, Stored};
 use crate::queue::handlers::{REF_PREP_TURN, REF_WORKSHEET, REF_WORKSHEET_TEMPLATE};
 use crate::text::collapse_ws;
@@ -1131,6 +1132,8 @@ pub struct Session {
     /// With a 只選要用的段落 selection: how many of its paragraphs are still in the material
     /// (the ones the turns work with); `null` when every paragraph is used.
     pub material_selected: Option<i32>,
+    /// Set while the material is a platform exam paper.
+    pub material_exam: Option<MaterialExam>,
     /// 模型盲測 (#615): whether new turns of this session are compared (the page says
     /// 目前正在比較不同的 AI 模型…).`false` outside a round.
     pub comparing: bool,
@@ -1593,6 +1596,9 @@ pub async fn session(state: &AppState, id: i64) -> AppResult<Session> {
     let (material_paragraphs, material_selected) =
         material_counts(&state.db, id, &options.paragraph_ids).await?;
     let comparing = crate::blind::comparing(&state.db, id).await?;
+    let material_id = summary.material.as_ref().map(|m| m.id);
+    let material_exam =
+        exam_files::of_selection(&state.db, material_id, &options.paragraph_ids).await?;
     Ok(Session {
         summary,
         source_worksheet,
@@ -1602,6 +1608,7 @@ pub async fn session(state: &AppState, id: i64) -> AppResult<Session> {
         options,
         material_paragraphs,
         material_selected,
+        material_exam,
         comparing,
     })
 }

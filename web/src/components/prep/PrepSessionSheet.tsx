@@ -4,7 +4,7 @@ import { PrepSheetPane, type SheetFlush, type SheetInfo, type SheetText } from "
 import { WorksheetProgress } from "./WorksheetProgress";
 import { SheetScaleContext, useSheetScale } from "./useSheetScale";
 import { SOURCE_SHEET_LABEL, SOURCE_TURN_ID, chatResult, sheetLabel } from "../../lib/prep";
-import type { CSSProperties, MutableRefObject } from "react";
+import type { CSSProperties, MutableRefObject, ReactNode } from "react";
 import type { PrepTarget } from "./PrepComposer";
 
 export function PrepSessionSheet({
@@ -16,6 +16,7 @@ export function PrepSessionSheet({
   progress: { showPanel, showSteps, holdPanel, onPanelClose, onRefresh, onReady },
   editor: { editFlush, locked, flash, onLabels, proposalsKey, target, onTarget, undone, decisionSlot, onShowSheet, onDecisionSettled, draftBlock, onDraftBlockHandled },
   text,
+  references,
   onInfo,
 }: {
   ids: string;
@@ -56,6 +57,8 @@ export function PrepSessionSheet({
   };
   /** 課文: the page's panel for the worksheet's own text (#345). */
   text: SheetText;
+  /** 參考資料 of the paper, when the conversation that holds them is out of sight. */
+  references: ReactNode;
   /** What the page shows of the worksheet on screen (its lesson, whether Manna is making it). */
   onInfo: (info: SheetInfo | null) => void;
 }) {
@@ -135,6 +138,7 @@ export function PrepSessionSheet({
           </select>
         </p>
       )}
+      {references}
       {showPanel && sheetTurn.progress && (
         <RunProgressPanel
           progress={sheetTurn.progress}
