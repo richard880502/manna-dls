@@ -185,7 +185,7 @@ pub fn key_word_candidates(
             out.push(c);
         }
     }
-    let share = (lexicon.is_some() && listed > 0).then(|| hard as f64 / listed as f64);
+    let share = (lexicon.is_some() && listed > 0).then_some(hard as f64 / listed as f64);
     (out, share)
 }
 
