@@ -72,6 +72,9 @@ static RANGE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"第(\d{1,3})題?\s*(?:至|到|-|－|–|—|−|─|~|～)\s*第?(\d{1,3})題").unwrap()
 });
 
+/// Two questions asked together: 「47-48 請…」.
+static PAIR: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^\s*(\d{1,3})\s*[-－–—−~～]\s*(\d{1,3})(?:[.．\s]|$)").unwrap());
 static IN_BRACKETS: LazyLock<Regex> = LazyLock::new(|| Regex::new("（[^（）]*）").unwrap());
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -174,7 +177,14 @@ impl Open<'_> {
             .collect();
         let range = range.or_else(|| {
             let first = numbers.iter().map(|r| r.0).min()?;
-            Some((first, numbers.iter().map(|r| r.1).max()?))
+            let last = numbers.iter().map(|r| r.1).max()?;
+            // 「47-48 請…」 before question 49.
+            let paired = self.content.iter().find_map(|p| {
+                let c = PAIR.captures(&p.text)?;
+                let (a, b): (u32, u32) = (c[1].parse().ok()?, c[2].parse().ok()?);
+                (a < b && b + 1 == first).then_some(a)
+            });
+            Some((paired.unwrap_or(first), last))
         });
         let label = match range {
             Some((a, b)) if a == b => format!("{}（第 {a} 題）", self.title),
@@ -445,6 +455,20 @@ mod tests {
                 ("混合題（第 47–49 題）", vec!["p6", "p7"]),
             ]
         );
+    }
+
+    #[test]
+    fn two_questions_asked_together_count() {
+        let found = sections(&paragraphs(&[
+            "第貳部分、混合題（占10分）",
+            "說明︰本部分共有1題組，每一子題配分標於題末。",
+            "Our town grows 10-15 kinds of pears.",
+            "20-30 of them are sold abroad.",
+            "47-48 請從文章中找出兩個單詞。",
+            "49. Where do the pears grow?",
+            "50. Who buys them?",
+        ]));
+        assert_eq!(found[0].label, "混合題（第 47–50 題）");
     }
 
     #[test]
