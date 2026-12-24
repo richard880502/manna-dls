@@ -13,7 +13,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::ai::chat::ToolSpec;
-use crate::ai::schema::{enum_of, nullable, obj, s_max, strings_max};
+use crate::ai::schema::{enum_of, integer, nullable, obj, s_max, strings_max};
 use crate::prep::revision::{
     block_name, check_block_change, revised_block, same_content, sheet_objectives,
 };
@@ -73,7 +73,7 @@ fn items_schema() -> Value {
 fn numbered(field: &str, chars: usize) -> Value {
     json!({
         "type": "array", "maxItems": 30,
-        "items": obj(vec![("item_no", json!({ "type": "integer" })), (field, s_max(chars))]),
+        "items": obj(vec![("item_no", integer()), (field, s_max(chars))]),
     })
 }
 

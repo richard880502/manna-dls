@@ -17,7 +17,7 @@ use serde_json::json;
 use sqlx::types::Json;
 
 use super::job;
-use super::undo::{self, PictureUndo, SlotChange};
+use super::undo::{PictureUndo, SlotChange};
 use super::{
     clip, names_a_resource, ImageSlot, SlotKind, ALT_CHARS, CAPTION_CHARS, MAX_SLOTS_PER_BLOCK,
     MSG_DISABLED, PROMPT_CHARS, PURPOSE_CHARS,
@@ -189,14 +189,6 @@ pub async fn add_picture(
         hint: String::new(),
     };
     let saved = store::insert_version(&mut tx, ws.id, &content, &source).await?;
-    let pictures = undo::snapshot(&mut *tx, ws.id).await?;
-    store::set_version_pictures(
-        &mut *tx,
-        ws.id,
-        saved.version_no,
-        &undo::snapshot_pictures(&pictures),
-    )
-    .await?;
 
     // 3. The history row 「復原上一版」 takes back.
     let picture_undo = PictureUndo {

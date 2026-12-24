@@ -21,9 +21,8 @@ use sqlx::PgPool;
 use crate::error::{AppError, AppResult};
 use crate::materials::ocr::render;
 use crate::materials::thumbnail::{
-    shrink, MIME, MSG_NO_PDFTOPPM, MSG_NO_STORAGE, MSG_UNREADABLE, WIDTH,
+    kept_or_made, shrink, MIME, MSG_NO_PDFTOPPM, MSG_NO_STORAGE, MSG_UNREADABLE, WIDTH,
 };
-use crate::storage::StorageError;
 use crate::worksheet::store::{self, Worksheet};
 use crate::AppState;
 
@@ -63,32 +62,24 @@ pub fn etag(worksheet_id: i64, version_no: i32, fingerprint: &str) -> String {
 
 /// The kept preview under `key`, or the one `make_pdf` builds now (and keeps). `make_pdf` runs
 /// inside one of the server's preview slots.
-pub async fn get_or_render<F, Fut>(state: &AppState, key: &str, make_pdf: F) -> AppResult<Vec<u8>>
-where
-    F: FnOnce() -> Fut,
-    Fut: Future<Output = AppResult<Vec<u8>>>,
-{
+pub async fn get_or_render(
+    state: &AppState,
+    key: &str,
+    make_pdf: impl Future<Output = AppResult<Vec<u8>>>,
+) -> AppResult<Vec<u8>> {
     let Some(storage) = state.storage.as_deref() else {
         return Err(AppError::Unavailable(MSG_NO_STORAGE.into()));
     };
-    match storage.read_all(key).await {
-        Ok(bytes) => return Ok(bytes),
-        Err(StorageError::NotFound) => {}
-        Err(e) => tracing::warn!(key, error = %e, "reading a kept worksheet preview failed"),
-    }
+    let draw = draw(key, make_pdf);
+    kept_or_made(storage, key, &state.thumb_slots, "worksheet preview", draw).await
+}
+
+/// The first page of the PDF `make_pdf` builds, as the small picture.
+async fn draw(key: &str, make_pdf: impl Future<Output = AppResult<Vec<u8>>>) -> AppResult<Vec<u8>> {
     if !render::have_pdftoppm().await {
         return Err(AppError::Unavailable(MSG_NO_PDFTOPPM.into()));
     }
-    let _slot = state
-        .thumb_slots
-        .acquire()
-        .await
-        .map_err(|e| anyhow::anyhow!("preview slots closed: {e}"))?;
-    // Another request may have rendered it while this one waited for a slot.
-    if let Ok(bytes) = storage.read_all(key).await {
-        return Ok(bytes);
-    }
-    let pdf = make_pdf().await?;
+    let pdf = make_pdf.await?;
     let (dir, file) = render::pdf_on_disk(pdf).await?;
     let page = render::render_pdf_page_at(&file, dir.path(), 1, WIDTH)
         .await
@@ -96,18 +87,13 @@ where
             tracing::warn!(key, error = %e, "rendering a worksheet preview failed");
             AppError::not_found(MSG_UNREADABLE)
         })?;
-    let bytes = tokio::task::spawn_blocking(move || shrink(&page))
+    tokio::task::spawn_blocking(move || shrink(&page))
         .await
         .map_err(|e| anyhow::anyhow!("preview task failed: {e}"))?
         .map_err(|e| {
             tracing::warn!(key, error = %e, "decoding a worksheet preview failed");
             AppError::not_found(MSG_UNREADABLE)
-        })?;
-    if let Err(e) = storage.put(key, MIME, bytes.clone().into()).await {
-        // Sent anyway; the next request renders it again.
-        tracing::warn!(key, error = %e, "keeping a worksheet preview failed");
-    }
-    Ok(bytes)
+        })
 }
 
 /// Removes the preview kept for the worksheet's current state. Best effort: a failure is

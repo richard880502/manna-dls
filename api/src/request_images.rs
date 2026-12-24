@@ -1,7 +1,7 @@
 //! Pictures the teacher attaches to a revise request (a screenshot, a photo of a circled problem).
 //!
 //! Upload first, send later: `POST /api/prep-sessions/:id/images` takes one file, re-encodes it
-//! (upright, ≤ [`MAX_SIDE`] px on the long side, JPEG, metadata dropped) and stores it under
+//! (upright, ≤ 1568 px on the long side, JPEG, metadata dropped) and stores it under
 //! `prep-images/s<session>/…`; the teacher's next revise request names the ids (`image_ids`),
 //! which attaches them to that turn (or to the block proposal of 改這一區). An image no request
 //! picked up is removed after [`ORPHAN_AFTER_HOURS`]. Every image belongs to one prep session and
@@ -18,23 +18,17 @@ use sqlx::PgPool;
 
 use crate::ai::LlmImage;
 use crate::error::{AppError, AppResult};
+use crate::materials::photo;
+use crate::storage;
 use crate::AppState;
 
 /// Images one message may carry.
 pub const MAX_PER_MESSAGE: usize = 2;
-/// Largest upload (before re-encoding).
-pub const MAX_BYTES: u64 = 5 * 1024 * 1024;
 /// Uploaded and not yet sent, per session.
 pub const MAX_PENDING: i64 = 4;
-/// Longest side of the stored (and sent) image.
-pub const MAX_SIDE: u32 = 1568;
-const JPEG_QUALITY: u8 = 85;
 pub const MIME: &str = "image/jpeg";
 pub const ORPHAN_AFTER_HOURS: i32 = 24;
 
-pub const MSG_TYPE: &str = "只能附 PNG、JPEG 或 WebP 圖片。";
-pub const MSG_TOO_BIG: &str = "圖片最大 5 MB，這張超過了。";
-pub const MSG_UNREADABLE: &str = "這張圖讀不出來（可能已損壞），請換一張。";
 pub const MSG_TOO_MANY: &str = "一則訊息最多附 2 張圖片。";
 const MSG_PENDING: &str = "還沒送出的圖片太多了，先送出或移除幾張。";
 const MSG_NOT_FOUND: &str = "找不到這張圖片。";
@@ -67,28 +61,6 @@ pub struct Stored {
 const COLS: &str = "id, turn_id, proposal_id, storage_key, bytes, original_bytes,
     width, height, sha256";
 
-/// Decodes, turns upright, scales down and writes JPEG (transparency on white). CPU-bound.
-pub fn normalize(data: &[u8]) -> Result<(Vec<u8>, u32, u32), String> {
-    crate::materials::thumbnail::normalize_jpeg(data, MAX_SIDE, JPEG_QUALITY, MSG_UNREADABLE)
-}
-
-fn storage_key(session_id: i64) -> String {
-    let token = crate::auth::new_token();
-    format!("prep-images/s{session_id}/{}.jpg", &token[..24])
-}
-
-async fn forget_objects(state: &AppState, keys: &[String]) {
-    let Some(storage) = state.storage.as_deref() else {
-        return;
-    };
-    for key in keys {
-        match storage.delete(key).await {
-            Ok(()) => {}
-            Err(e) => tracing::warn!(key, error = %e, "removing an attached image failed"),
-        }
-    }
-}
-
 /// Removes the images nobody sent (older than [`ORPHAN_AFTER_HOURS`]). Best effort.
 async fn purge_orphans(state: &AppState, teacher_id: i64) {
     let rows: sqlx::Result<Vec<(i64, String)>> = sqlx::query_as(
@@ -104,13 +76,13 @@ async fn purge_orphans(state: &AppState, teacher_id: i64) {
     match rows {
         Ok(rows) => {
             let keys: Vec<String> = rows.into_iter().map(|(_, k)| k).collect();
-            forget_objects(state, &keys).await;
+            storage::forget(state, &keys).await;
         }
         Err(e) => tracing::warn!(error = %e, "could not purge unsent images"),
     }
 }
 
-/// One upload (`data` is within [`MAX_BYTES`] already: the route stops reading at the limit).
+/// One upload (`data` is within [`photo::MAX_BYTES`] already: the route stops reading at the limit).
 pub async fn upload(
     state: &AppState,
     teacher_id: i64,
@@ -119,14 +91,7 @@ pub async fn upload(
     data: Bytes,
 ) -> AppResult<PrepImage> {
     let storage = state.storage()?;
-    let file_type = crate::materials::picture_type_for_name(filename)
-        .ok_or_else(|| AppError::bad_request(MSG_TYPE))?;
-    if data.len() as u64 > MAX_BYTES {
-        return Err(AppError::bad_request(MSG_TOO_BIG));
-    }
-    if !crate::materials::content_matches(file_type, &data) {
-        return Err(AppError::bad_request(MSG_UNREADABLE));
-    }
+    photo::check(filename, &data, photo::MSG_UNREADABLE)?;
     purge_orphans(state, teacher_id).await;
     let pending: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM prep_images
@@ -139,18 +104,16 @@ pub async fn upload(
         return Err(AppError::Conflict(MSG_PENDING.to_string()));
     }
     let original = data.len();
-    let (bytes, width, height) = tokio::task::spawn_blocking(move || normalize(&data))
+    let (bytes, width, height) = tokio::task::spawn_blocking(move || photo::normalize(&data))
         .await
         .map_err(|e| AppError::Internal(anyhow::anyhow!("image task failed: {e}")))?
         .map_err(AppError::bad_request)?;
-    let key = storage_key(session_id);
-    storage
-        .put(&key, MIME, Bytes::from(bytes.clone()))
-        .await
-        .map_err(|e| {
-            tracing::error!(session_id, error = %e, "storing an attached image failed");
-            crate::storage::write_failed()
-        })?;
+    let key = storage::put_picture(
+        storage.as_ref(),
+        &format!("prep-images/s{session_id}"),
+        &bytes,
+    )
+    .await?;
     let row: Result<PrepImage, sqlx::Error> = sqlx::query_as(
         "INSERT INTO prep_images
            (teacher_id, session_id, storage_key, content_type, bytes, original_bytes, width,
@@ -172,7 +135,7 @@ pub async fn upload(
     match row {
         Ok(r) => Ok(r),
         Err(e) => {
-            forget_objects(state, &[key]).await;
+            storage::forget(state, &[key]).await;
             Err(e.into())
         }
     }
@@ -192,7 +155,7 @@ pub async fn find(db: &PgPool, session_id: i64, image_id: i64) -> AppResult<Stor
 
 /// The bytes of a stored image.
 pub async fn bytes_of(state: &AppState, key: &str) -> AppResult<Vec<u8>> {
-    crate::storage::bytes_of(state, key, MSG_NOT_FOUND).await
+    storage::bytes_of(state, key, MSG_NOT_FOUND).await
 }
 
 /// 移除 an image that was not sent yet.
@@ -208,7 +171,7 @@ pub async fn delete_pending(state: &AppState, session_id: i64, image_id: i64) ->
     .execute(&state.db)
     .await?;
     if gone.rows_affected() > 0 {
-        forget_objects(state, &[row.storage_key]).await;
+        storage::forget(state, &[row.storage_key]).await;
     }
     Ok(())
 }
@@ -415,30 +378,4 @@ pub async fn purge_session(state: &AppState, session_id: i64) -> AppResult<()> {
         }
     }
     Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use std::io::Cursor;
-
-    use super::*;
-
-    fn png(w: u32, h: u32) -> Vec<u8> {
-        let img = image::RgbaImage::from_pixel(w, h, image::Rgba([200, 30, 30, 128]));
-        let mut out = Cursor::new(Vec::new());
-        image::DynamicImage::ImageRgba8(img)
-            .write_to(&mut out, image::ImageFormat::Png)
-            .unwrap();
-        out.into_inner()
-    }
-
-    #[test]
-    fn images_are_scaled_down_and_become_jpeg() {
-        let (bytes, w, h) = normalize(&png(3136, 784)).unwrap();
-        assert_eq!((w, h), (1568, 392));
-        assert!(bytes.starts_with(b"\xFF\xD8\xFF"));
-        let (_, w, h) = normalize(&png(40, 30)).unwrap();
-        assert_eq!((w, h), (40, 30));
-        assert!(normalize(b"not an image").is_err());
-    }
 }

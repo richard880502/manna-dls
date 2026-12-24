@@ -1,4 +1,5 @@
 use super::*;
+use crate::ai::schema::{b, obj, string};
 
 // ---------------------------------------------------------------- step 3: the English of an objective
 
@@ -12,16 +13,11 @@ pub struct RawEnglish {
 pub const ENGLISH_SCHEMA_NAME: &str = "sop_objective_english";
 
 pub fn english_schema() -> Value {
-    json!({
-        "type": "object",
-        "properties": {
-            "english": { "type": "string" },
-            "changed": { "type": "boolean" },
-            "note_zh": { "type": "string" }
-        },
-        "required": ["english", "changed", "note_zh"],
-        "additionalProperties": false
-    })
+    obj(vec![
+        ("english", string()),
+        ("changed", b()),
+        ("note_zh", string()),
+    ])
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]

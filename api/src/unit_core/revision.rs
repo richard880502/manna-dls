@@ -721,27 +721,6 @@ pub async fn growth_for_teacher(db: &PgPool, teacher_id: i64) -> AppResult<Optio
     }))
 }
 
-/// 「修訂單元想法」 step of a unit on the home page.
-#[derive(Debug, Clone, Serialize)]
-pub struct ReviseStatus {
-    pub done: bool,
-    pub completed_at: Option<DateTime<Utc>>,
-}
-
-/// Done once the unit has a completed revision; `completed_at` is the newest completion.
-pub async fn revise_status(db: &PgPool, unit_id: i64) -> sqlx::Result<ReviseStatus> {
-    let at: Option<DateTime<Utc>> = sqlx::query_scalar(
-        "SELECT MAX(completed_at) FROM core_versions WHERE unit_id = $1 AND phase = 'post'",
-    )
-    .bind(unit_id)
-    .fetch_one(db)
-    .await?;
-    Ok(ReviseStatus {
-        done: at.is_some(),
-        completed_at: at,
-    })
-}
-
 /// The ticks the teacher currently has set on the version.
 pub async fn active_link_keys(db: &PgPool, version_id: i64) -> sqlx::Result<Vec<LinkKey>> {
     sqlx::query_as(&format!(

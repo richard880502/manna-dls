@@ -3,16 +3,13 @@
 //! code ([`crate::worksheet::assemble::vocab_sheet`]), so it lists exactly the teacher's words
 //! however the calls go. 重新產生 of one block makes that step again.
 
-use std::collections::HashMap;
-
 use futures_util::stream::{self, StreamExt, TryStreamExt};
 use serde_json::json;
 
 use super::candidates::whole_sentences;
 use super::fixed_sheet::{self, Assembled, OBJECTIVE_ID};
 use super::{
-    drive, open_progress, run_step, Failed, JobStep, Run, RunInput, Start, StepCall, StepInfo,
-    StepResult,
+    begin, run_step, Failed, JobStep, Opened, Run, RunInput, StepCall, StepInfo, StepResult,
 };
 use crate::error::{AppError, AppResult};
 use crate::progress::Step;
@@ -301,31 +298,21 @@ fn missing_extras(extras: &[WordExtra], got: &CleanExtras) -> Vec<&'static str> 
 
 // ---------------------------------------------------------------- a whole generation
 
-/// The progress and the work of the 單字學習單 of run `run_no`.
-pub(super) async fn begin_generation(
-    state: &AppState,
-    input: RunInput,
-    run_no: i32,
-    ids: HashMap<JobStep, i64>,
-    how: Start,
-) {
-    let worksheet_id = input.worksheet.id;
-    let job_id = ids[&JobStep::Words];
+/// The progress and the work of the 單字學習單.
+pub(super) async fn begin_generation(state: &AppState, input: RunInput, opened: Opened) {
+    let job_id = opened.ids[&JobStep::Words];
     let extras = !input.worksheet.settings.word_extras.is_empty();
     let steps = [
         Some(Step::new(JobStep::Words.as_str(), L_WORDS)),
         extras.then(|| Step::new(PROGRESS_EXTRAS, L_EXTRAS)),
     ];
-    let tracker = open_progress(state, worksheet_id, run_no, steps.into_iter().flatten()).await;
-    let state2 = state.clone();
-    let progress = tracker.clone();
-    let work = async move {
-        let mut run = Run::new(&state2, input, run_no, Some(job_id), progress).await?;
+    let steps = steps.into_iter().flatten();
+    begin(state, input, opened, steps, move |mut run, _| async move {
         // No arrangement of the class: the steps are fixed.
         run.class_design = None;
         generate(&run, job_id).await
-    };
-    drive(how, state, worksheet_id, run_no, tracker, work).await;
+    })
+    .await;
 }
 
 async fn generate(run: &Run, job_id: i64) -> AppResult<()> {
@@ -440,12 +427,9 @@ pub(super) async fn begin_block(
     state: &AppState,
     mut input: RunInput,
     block: Block,
-    run_no: i32,
-    ids: HashMap<JobStep, i64>,
-    how: Start,
+    opened: Opened,
 ) {
-    let worksheet_id = input.worksheet.id;
-    let job_id = ids[&JobStep::Words];
+    let job_id = opened.ids[&JobStep::Words];
     // The picks go with the words the sheet was made with.
     if let Some(c) = &input.content.chosen {
         if !c.settings.words.is_empty() {
@@ -462,15 +446,11 @@ pub(super) async fn begin_block(
     } else {
         Step::new(JobStep::Words.as_str(), L_WORDS)
     };
-    let tracker = open_progress(state, worksheet_id, run_no, [step]).await;
-    let state2 = state.clone();
-    let progress = tracker.clone();
-    let work = async move {
-        let mut run = Run::new(&state2, input, run_no, Some(job_id), progress).await?;
+    begin(state, input, opened, [step], move |mut run, _| async move {
         run.class_design = None;
         regenerate(&run, job_id, &block).await
-    };
-    drive(how, state, worksheet_id, run_no, tracker, work).await;
+    })
+    .await;
 }
 
 /// A step made again that comes to nothing keeps the old block.

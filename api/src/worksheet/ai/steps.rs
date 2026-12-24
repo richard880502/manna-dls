@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 use crate::ai::pipeline::{AiContextItem, Links};
 use crate::error::AppResult;
 use crate::generation::{self, Attempted};
-use crate::text::{clip_chars, labels_or, lines_or, nos_label};
+use crate::text::{clip_chars, counted, labels_or, lines_or, nos_label, NONE};
 use crate::unit_core;
 use crate::worksheet::assemble::{self, EXIT_ID, WARMUP_ID};
 use crate::worksheet::checks::{
@@ -423,7 +423,7 @@ pub(super) async fn step_tasks(
                         )
                     })
                     .collect(),
-                "（沒有）",
+                NONE,
             ),
         ),
         (
@@ -478,14 +478,7 @@ pub(super) async fn step_tasks(
             "預計完成時間",
             s.minutes.map(|m| format!("{m} 分鐘")).unwrap_or_default(),
         ),
-        (
-            "課例裡已寫的任務",
-            if seeds.is_empty() {
-                String::new()
-            } else {
-                format!("{} 項", seeds.len())
-            },
-        ),
+        ("課例裡已寫的任務", counted(seeds.len(), "項")),
     ]);
     let codes = run.objective_codes();
     let objectives = run.objective_texts();
@@ -568,7 +561,7 @@ pub(super) async fn step_warmup(
                     .filter(|w| !w.trim().is_empty())
                     .map(|w| format!("- {}", w.trim()))
                     .collect(),
-                "（沒有）",
+                NONE,
             ),
         ),
         (
@@ -580,7 +573,7 @@ pub(super) async fn step_warmup(
                     .filter(|w| !w.trim().is_empty())
                     .map(|w| w.trim().to_string())
                     .collect::<Vec<_>>(),
-                "（沒有）",
+                NONE,
             ),
         ),
         ("tasks_summary", tasks_summary(tasks)),
@@ -599,11 +592,7 @@ pub(super) async fn step_warmup(
     }
     let context = run.context(&[(
         "候選關鍵字（由詞彙表比對）",
-        if run.candidates.is_empty() {
-            String::new()
-        } else {
-            format!("{} 個", run.candidates.len())
-        },
+        counted(run.candidates.len(), "個"),
     )]);
     let result = run_step(
         run,
@@ -893,7 +882,7 @@ pub(super) async fn step_exit(
                     .filter(|e| !e.text.trim().is_empty())
                     .map(|e| format!("- {}", e.text.trim()))
                     .collect(),
-                "（沒有）",
+                NONE,
             ),
         ),
         ("tasks_summary", tasks_summary(tasks)),

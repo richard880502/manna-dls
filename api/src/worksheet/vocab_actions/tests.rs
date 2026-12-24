@@ -432,6 +432,87 @@ fn an_organizer_is_analysed_and_only_its_title_and_labels_are_rewritten() {
 }
 
 #[test]
+fn every_listed_text_is_found_again_by_its_key() {
+    use super::fields::texts_mut;
+    use crate::worksheet::organizer::{OrgSection, Organizer};
+    use crate::worksheet::FMT_ORGANIZER;
+    use crate::worksheet::{ItemTable, ItemTier, OrganizerKind, Scaffold, ScaffoldType};
+    let scaffold = |id: &str, kind_type| Scaffold {
+        id: id.into(),
+        kind_type,
+        kind: "k".into(),
+        content: format!("content {id}"),
+        steps: vec![format!("step 1 {id}"), format!("step 2 {id}")],
+        levels: Level::ALL.to_vec(),
+        ..Scaffold::default()
+    };
+    let item = |id: &str, tiers| Item {
+        id: id.into(),
+        prompt: format!("prompt {id}"),
+        options: vec!["one".into(), "two".into()],
+        table: Some(ItemTable {
+            columns: vec!["left".into(), "right".into()],
+            ..ItemTable::for_prompt("")
+        }),
+        answer_format: Some(FMT_ORGANIZER.into()),
+        organizer: Some(Organizer {
+            title: "map".into(),
+            sections: vec![OrgSection {
+                label: "branch".into(),
+                cells: vec![],
+            }],
+            ..Organizer::new(OrganizerKind::MindMap)
+        }),
+        hint: "hint".into(),
+        levels: Level::ALL.to_vec(),
+        tiers,
+        ..Item::default()
+    };
+    let tier = ItemTier {
+        level: Level::Basic,
+        prompt: "easier".into(),
+        options: vec!["1".into(), "2".into()],
+        start: vec!["start".into()],
+        support: vec!["support".into()],
+        ..Default::default()
+    };
+    let content = Content {
+        levels: vec![Level::Basic],
+        blocks: vec![Block {
+            id: "b1".into(),
+            title: "title".into(),
+            instructions: "instructions".into(),
+            scaffolds: vec![
+                scaffold("s1", ScaffoldType::Procedural),
+                scaffold("s2", ScaffoldType::Verbal),
+                scaffold("s3", ScaffoldType::Instructional),
+            ],
+            items: vec![item("i1", vec![]), item("i2", vec![tier])],
+            ..Block::default()
+        }],
+        ..Content::default()
+    };
+    let listed: Vec<(FieldKey, String)> = texts_mut(&mut content.clone(), Level::Basic)
+        .into_iter()
+        .map(|(key, text)| (key, text.clone()))
+        .collect();
+    let parts: BTreeSet<String> = listed
+        .iter()
+        .map(|(key, _)| format!("{:?}", key.part))
+        .collect();
+    // Every kind of text there is.
+    assert_eq!(parts.len(), 14, "{parts:?}");
+    let mut copy = content.clone();
+    for (key, text) in &listed {
+        assert_eq!(
+            field_mut(&mut copy, Level::Basic, key),
+            Some(&mut text.clone()),
+            "{key:?}"
+        );
+    }
+}
+
+#[test]
 fn the_fake_rewrites_a_phrase_and_the_hints_are_checked() {
     let lex = lex();
     let places = vec![Place {

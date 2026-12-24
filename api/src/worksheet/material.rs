@@ -10,11 +10,13 @@
 //! with the AI would be passed next to it as extra prompt context.
 
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 
 use crate::error::{AppError, AppResult};
 use crate::lesson_text::{assign_paragraph_ids, split_paragraphs, Paragraph};
 use crate::materials::store::{self as material_store, MaterialText, MSG_BAD_SELECTION};
 use crate::materials::{shown_title, PastedMaterial};
+use crate::teaching_context::owned_class;
 use crate::text::clip_chars;
 use crate::worksheet::MAX_TITLE_CHARS;
 
@@ -314,39 +316,65 @@ impl Material {
 
 // ---------------------------------------------------------------- the material of a request
 
-/// The material a request about a text names, before there is a worksheet (`POST
-/// /api/objective-drafts`, `POST /api/word-suggestions`): a library material (`material_id`,
-/// which wins, with `paragraph_ids` for a part of it) or pasted text, which is not stored.
-/// `missing` is what a request with neither is answered.
-pub async fn requested(
-    db: &sqlx::PgPool,
-    teacher_id: i64,
-    material_id: Option<i64>,
-    pasted: Option<&PastedMaterial>,
-    paragraph_ids: Option<&[String]>,
-    missing: &str,
-) -> AppResult<Material> {
-    if let Some(id) = material_id {
-        let row = material_store::usable_text(db, id, teacher_id).await?;
-        let stored = MaterialText::from(row);
-        if let Some(ids) = paragraph_ids.filter(|ids| !ids.is_empty()) {
-            return Material::from_library_selection(SOURCE_LIBRARY, None, &stored, ids)
-                .map(|(m, _)| m)
-                .ok_or_else(|| AppError::bad_request(MSG_BAD_SELECTION));
+/// The text a request asks about, before there is a worksheet (`POST /api/objective-drafts`,
+/// `/api/word-suggestions`, `/api/pattern-suggestions`, `/api/pattern-rule`), and the class.
+#[derive(Debug, Deserialize)]
+pub struct AskedText {
+    /// One of the teacher's (or a platform) library materials with text; wins over `material`.
+    pub material_id: Option<i64>,
+    /// Pasted text: used for this question only, not stored.
+    pub material: Option<PastedMaterial>,
+    /// With `material_id`, only these paragraphs (ids) are read.
+    pub paragraph_ids: Option<Vec<String>>,
+    pub class_id: Option<i64>,
+}
+
+impl AskedText {
+    /// The text, once the class is known to be the teacher's own. `missing` is what a request
+    /// with neither a material nor pasted text is answered.
+    pub async fn read(
+        &self,
+        db: &sqlx::PgPool,
+        teacher_id: i64,
+        missing: &str,
+    ) -> AppResult<Material> {
+        if let Some(class_id) = self.class_id {
+            owned_class(db, class_id, teacher_id).await?;
         }
-        return Ok(Material::from_library(SOURCE_LIBRARY, None, &stored).0);
+        if let Some(id) = self.material_id {
+            let row = material_store::usable_text(db, id, teacher_id).await?;
+            let stored = MaterialText::from(row);
+            if let Some(ids) = self.paragraph_ids.as_deref().filter(|ids| !ids.is_empty()) {
+                return Material::from_library_selection(SOURCE_LIBRARY, None, &stored, ids)
+                    .map(|(m, _)| m)
+                    .ok_or_else(|| AppError::bad_request(MSG_BAD_SELECTION));
+            }
+            return Ok(Material::from_library(SOURCE_LIBRARY, None, &stored).0);
+        }
+        let pasted = self
+            .material
+            .as_ref()
+            .ok_or_else(|| AppError::bad_request(missing))?;
+        material_store::check_pasted(&pasted.text)?;
+        let title = clip_chars(
+            pasted.title.as_deref().unwrap_or_default().trim(),
+            MAX_TITLE_CHARS - 1,
+        );
+        let material = Material::pasted(None, 0, &title, &pasted.text, "").0;
+        if material.paragraphs.is_empty() {
+            return Err(AppError::bad_request(missing));
+        }
+        Ok(material)
     }
-    let pasted = pasted.ok_or_else(|| AppError::bad_request(missing))?;
-    material_store::check_pasted(&pasted.text)?;
-    let title = clip_chars(
-        pasted.title.as_deref().unwrap_or_default().trim(),
-        MAX_TITLE_CHARS - 1,
-    );
-    let material = Material::pasted(None, 0, &title, &pasted.text, "").0;
-    if material.paragraphs.is_empty() {
-        return Err(AppError::bad_request(missing));
+
+    /// What the usage record says of the question; no text of the teacher's.
+    pub fn logged(&self, material: &Material) -> serde_json::Value {
+        json!({
+            "material_id": self.material_id, "paragraphs": material.paragraphs.len(),
+            "selected": self.paragraph_ids.as_ref().is_some_and(|ids| !ids.is_empty()),
+            "class_id": self.class_id,
+        })
     }
-    Ok(material)
 }
 
 #[cfg(test)]

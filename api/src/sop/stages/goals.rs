@@ -1,4 +1,5 @@
 use super::*;
+use crate::ai::schema::{array, integer, obj, string, strings};
 
 // ---------------------------------------------------------------- step 4: goals
 
@@ -17,26 +18,12 @@ pub struct RawGoals {
 pub const GOALS_SCHEMA_NAME: &str = "sop_paragraph_goals";
 
 pub fn goals_schema() -> Value {
-    json!({
-        "type": "object",
-        "properties": {
-            "paragraphs": {
-                "type": "array",
-                "items": {
-                    "type": "object",
-                    "properties": {
-                        "paragraph_no": { "type": "integer" },
-                        "objective_codes": { "type": "array", "items": { "type": "string" } },
-                        "note_zh": { "type": "string" }
-                    },
-                    "required": ["paragraph_no", "objective_codes", "note_zh"],
-                    "additionalProperties": false
-                }
-            }
-        },
-        "required": ["paragraphs"],
-        "additionalProperties": false
-    })
+    let paragraph = obj(vec![
+        ("paragraph_no", integer()),
+        ("objective_codes", strings()),
+        ("note_zh", string()),
+    ]);
+    obj(vec![("paragraphs", array(paragraph))])
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]

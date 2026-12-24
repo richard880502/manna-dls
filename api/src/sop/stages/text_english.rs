@@ -1,4 +1,5 @@
 use super::*;
+use crate::ai::schema::{b, obj, s_max};
 
 // ---------------------------------------------------------------- steps 5–7: 幫我修英文
 
@@ -38,20 +39,16 @@ pub const TEXT_ENGLISH_MAX_LINES: usize = 12;
 pub const TEXT_ENGLISH_LINE_CHARS: usize = 400;
 
 pub fn text_english_schema() -> Value {
-    json!({
-        "type": "object",
-        "properties": {
-            "lines": {
-                "type": "array",
-                "maxItems": TEXT_ENGLISH_MAX_LINES,
-                "items": { "type": "string", "maxLength": TEXT_ENGLISH_LINE_CHARS }
-            },
-            "changed": { "type": "boolean" },
-            "note_zh": { "type": "string", "maxLength": 120 }
-        },
-        "required": ["lines", "changed", "note_zh"],
-        "additionalProperties": false
-    })
+    let lines = json!({
+        "type": "array",
+        "maxItems": TEXT_ENGLISH_MAX_LINES,
+        "items": s_max(TEXT_ENGLISH_LINE_CHARS)
+    });
+    obj(vec![
+        ("lines", lines),
+        ("changed", b()),
+        ("note_zh", s_max(120)),
+    ])
 }
 
 /// The blanks students write in (`___`): a correction keeps every one of them.
@@ -172,7 +169,7 @@ pub async fn suggest_text_english(
             if has_passage {
                 passage
             } else {
-                "（沒有）".to_string()
+                NONE.to_string()
             },
         ),
         ("teacher_text", text.trim().to_string()),

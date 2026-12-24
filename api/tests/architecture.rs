@@ -442,12 +442,7 @@ const BASELINE: &[(&str, &str, Option<&str>, &str)] = &[
         None,
         "Uses worksheet Objective, Origin, Settings, and Material types",
     ),
-    (
-        "avatars",
-        "community",
-        None,
-        "Shares attachment upload checks, object cleanup, and teacher-card creation",
-    ),
+    ("avatars", "community", None, "Shares teacher-card creation"),
 ];
 
 #[test]
@@ -557,7 +552,6 @@ const ROUTE_SQL: &[(&str, usize)] = &[
     ("knowledge.rs", 2),
     ("home_stats.rs", 2),
     ("library.rs", 1),
-    ("sop.rs", 1),
     ("worksheet_state.rs", 1),
     ("worksheets.rs", 1),
 ];

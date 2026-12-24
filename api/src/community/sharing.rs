@@ -320,7 +320,7 @@ pub async fn set_share(
         .await?;
     }
     tx.commit().await?;
-    attachments::forget_objects(state, &forget).await;
+    crate::storage::forget(state, &forget).await;
     Ok(ShareState {
         id,
         post_id,

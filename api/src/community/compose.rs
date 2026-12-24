@@ -442,12 +442,8 @@ pub(super) struct Composed {
 
 /// The ids of the blocks a version of the student sheet prints, over every version.
 fn printed_ids(title: &str, content: &Content) -> HashSet<String> {
-    let levels: Vec<Level> = if content.levels.is_empty() {
-        vec![Level::Standard]
-    } else {
-        content.levels.clone()
-    };
-    levels
+    content
+        .printed_levels()
         .into_iter()
         .flat_map(|level| {
             let sheet = project(title, content, level, Audience::Student);

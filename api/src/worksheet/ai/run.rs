@@ -11,7 +11,7 @@ use crate::error::AppResult;
 use crate::objectives::LABEL_COMBINED;
 use crate::progress::{self, Tracker};
 use crate::teaching_context::{owned_lesson, resolved_profile, track_label};
-use crate::text::clip_chars;
+use crate::text::{clip_chars, counted};
 use crate::unit_core::{self, WorksheetCore};
 use crate::vocabulary;
 use crate::worksheet::checks::{self, Candidate};
@@ -375,10 +375,8 @@ impl Run {
     ) -> Vec<AiContextItem> {
         let mut list = ContextList::default();
         list.add("教材", &self.input.worksheet.material.label())
-            .add(&self.input.class_profile_label, &self.input.class_profile);
-        if !self.objectives.is_empty() {
-            list.add("學習目標", &format!("{} 項", self.objectives.len()));
-        }
+            .add(&self.input.class_profile_label, &self.input.class_profile)
+            .add("學習目標", &counted(self.objectives.len(), "項"));
         if let Some(core) = core {
             list.add(
                 "單元想法",
@@ -389,13 +387,8 @@ impl Run {
                 ),
             );
         }
-        if self.ai_notes_count > 0 {
-            list.add(
-                "教師註記（提供給 AI）",
-                &format!("{} 則", self.ai_notes_count),
-            );
-        }
-        list.add(LABEL_COMBINED, &clip_chars(&self.teacher.combined(), 80))
+        list.add("教師註記（提供給 AI）", &counted(self.ai_notes_count, "則"))
+            .add(LABEL_COMBINED, &clip_chars(&self.teacher.combined(), 80))
             .add(REQUEST_HEADING, &clip_chars(&self.request, 80));
         for (label, text) in extra {
             list.add(label, text);

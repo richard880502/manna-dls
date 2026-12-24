@@ -840,13 +840,6 @@ impl AiClient {
         }
     }
 
-    pub fn clear_quota_cooldown(&self) {
-        let guards = self.guards.lock().unwrap_or_else(|e| e.into_inner());
-        for g in guards.values() {
-            g.clear();
-        }
-    }
-
     /// Clears only the cooldown of this quota (the PI's test call just succeeded with it).
     pub fn clear_quota_cooldown_of(&self, kind: AiProviderKind, model: &str) {
         let key = guard_key(kind, model);

@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use crate::auth::AuthTeacher;
 use crate::curriculum;
 use crate::error::{ApiJson, ApiJsonOrDefault, ApiPath, AppError, AppResult};
+use crate::lesson_store;
 use crate::lesson_text::{self, MAX_TITLE_CHARS};
 use crate::materials::store::MaterialText;
 use crate::sop::ai::{self, Job, JobInput, JobKind, Scope};
@@ -53,17 +54,6 @@ pub struct SopState {
     /// What the SOP's content alone suggests (the generator's ✦ marks).
     pub worksheet_suggested: Settings,
     pub jobs: Jobs,
-}
-
-async fn today_objective(db: &sqlx::PgPool, lesson_id: i64) -> sqlx::Result<String> {
-    Ok(sqlx::query_scalar::<_, String>(
-        "SELECT objective FROM lesson_versions WHERE lesson_id = $1
-          ORDER BY version_no DESC LIMIT 1",
-    )
-    .bind(lesson_id)
-    .fetch_optional(db)
-    .await?
-    .unwrap_or_default())
 }
 
 /// What a worksheet made from the lesson starts with, and the defaults the SOP's content alone
@@ -118,7 +108,7 @@ async fn state_of(
             && version.as_ref().is_some_and(|v| v.material_deleted),
         material,
         content,
-        today_objective: today_objective(db, lesson_id).await?,
+        today_objective: lesson_store::latest_objective(db, lesson_id).await?,
         worksheet_settings,
         worksheet_suggested,
         jobs,
@@ -362,7 +352,7 @@ pub async fn start_job(
         })),
         _ => Scope::Whole,
     };
-    let today = today_objective(&state.db, id).await?;
+    let today = lesson_store::latest_objective(&state.db, id).await?;
     let job_id = ai::start(
         &state,
         JobInput {

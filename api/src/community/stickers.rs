@@ -58,20 +58,6 @@ pub fn sticker_kinds(counts: &std::collections::HashMap<String, i64>) -> Vec<Sti
         .collect()
 }
 
-/// A sticker row that was just written. `post_id` and `author_id` are for in-process hooks only
-/// (notifications); neither is ever serialized to a client.
-#[derive(Debug, Clone)]
-pub struct GivenSticker {
-    pub post_id: i64,
-    pub worksheet_id: i64,
-    /// The post's author: who to notify. Never sent to clients.
-    pub author_id: i64,
-    pub giver_id: i64,
-    pub sticker: String,
-    /// The giver had no sticker on this post before (false: she changed it).
-    pub first_time: bool,
-}
-
 /// 收到貼紙 N 張: the stickers on the teacher's worksheets that are on the wall now (shared, not
 /// hidden by the PI, not deleted), the same population 被借用 counts in 我的分享. A withdrawn post
 /// keeps its stickers in the table; they count again when it is shared again.
@@ -114,14 +100,14 @@ async fn name_sticker_in_tx(
 /// one that is there names the sticker she has now, whether she changed it or gave another one
 /// after a take-back. Rules
 /// are re-checked here with the post row locked on its own wall condition, so a withdrawal or a PI
-/// hide that commits meanwhile wins. Giving the same sticker again changes nothing (`None`, not
-/// logged).
-pub async fn give_in_tx(
+/// hide that commits meanwhile wins. Giving the same sticker again changes nothing and is not
+/// logged.
+async fn give_in_tx(
     tx: &mut PgConnection,
     giver: i64,
     worksheet_id: i64,
     sticker: &str,
-) -> AppResult<Option<GivenSticker>> {
+) -> AppResult<()> {
     if !STICKERS.contains(&sticker) {
         return Err(AppError::bad_request("沒有這種貼紙。"));
     }
@@ -155,7 +141,7 @@ pub async fn give_in_tx(
         .fetch_optional(&mut *tx)
         .await?;
         if old.as_deref() == Some(sticker) {
-            return Ok(None);
+            return Ok(());
         }
         sqlx::query(
             "UPDATE community_stickers SET sticker = $3 WHERE post_id = $1 AND teacher_id = $2",
@@ -204,14 +190,7 @@ pub async fn give_in_tx(
         // she has must name the sticker she has now.
         name_sticker_in_tx(&mut *tx, author_id, &key, sticker).await?;
     }
-    Ok(Some(GivenSticker {
-        post_id,
-        worksheet_id,
-        author_id,
-        giver_id: giver,
-        sticker: sticker.to_string(),
-        first_time: before.is_none(),
-    }))
+    Ok(())
 }
 
 /// `PUT /api/community/worksheets/{id}/sticker`.

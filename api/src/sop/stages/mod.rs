@@ -37,7 +37,8 @@ use crate::lesson_text::Paragraph;
 use crate::lesson_text::{ExitKind, ObjectiveType};
 use crate::teaching_context::track_label;
 use crate::text::{
-    clip_chars, contains_cjk, labels_or, lines_or, nos_label, or_blank, paragraph_labels, NONE,
+    clip_chars, contains_cjk, counted, labels_or, lines_or, nos_label, or_blank, paragraph_labels,
+    NONE,
 };
 use crate::worksheet::{
     self, exit_kind_from_label, exit_kind_label, info_function_from_label, student_tasks,

@@ -4,7 +4,7 @@ use super::*;
 
 use serde_json::{json, Value};
 
-use crate::ai::schema::{enum_of, obj, s_max, strings_max};
+use crate::ai::schema::{enum_of, integer, obj, s_max, strings_max};
 use crate::objectives::TeacherObjectives;
 use crate::prep::plan_part::{PartKind, PartRef};
 use crate::worksheet::Bloom;
@@ -13,10 +13,6 @@ use crate::worksheet::Bloom;
 
 pub const ACTIVITY_SCHEMA_NAME: &str = "prep_activity";
 pub const ASK_SCHEMA_NAME: &str = "prep_ask";
-
-fn int() -> Value {
-    json!({ "type": "integer" })
-}
 
 /// An array of strings from `allowed` (at most `max`); an empty `allowed` allows none.
 fn codes_schema(allowed: &[String], max: usize) -> Value {
@@ -70,7 +66,7 @@ pub fn step_schema() -> Value {
             "script",
             strings_max(OPTION_SCRIPT_LINES, SCRIPT_LINE_CHARS),
         ),
-        ("minutes", int()),
+        ("minutes", integer()),
     ]);
     let role = obj(vec![
         ("role", s_max(ROLE_CHARS)),
@@ -79,7 +75,7 @@ pub fn step_schema() -> Value {
     obj(vec![
         ("phase", enum_of(&PHASES)),
         ("title", s_max(STEP_TITLE_CHARS)),
-        ("minutes", int()),
+        ("minutes", integer()),
         ("idea", s_max(IDEA_CHARS)),
         ("grouping", enum_of(&GROUPINGS)),
         ("roles", array_of(role, 0, ROLES_MAX)),
@@ -114,8 +110,7 @@ pub fn activity_schema(candidates: &[String], teacher: &TeacherObjectives) -> Va
         ("relation", s_max(RELATION_CHARS)),
         ("curriculum_codes", codes_schema(candidates, GOAL_CODES_MAX)),
     ]);
-    let higher: Vec<&str> = HIGHER_ORDER.iter().map(|b| b.as_str()).collect();
-    obj(vec![
+    let mut fields = vec![
         ("title", s_max(PLAN_TITLE_CHARS)),
         (
             goals_key(GoalKind::Content),
@@ -129,38 +124,41 @@ pub fn activity_schema(candidates: &[String], teacher: &TeacherObjectives) -> Va
                 group_max(teacher, GoalKind::Language),
             ),
         ),
-        (
-            "key_vocabulary",
-            array_of(
-                obj(vec![
-                    ("word", s_max(KEY_WORD_CHARS)),
-                    ("zh", s_max(KEY_WORD_ZH_CHARS)),
-                ]),
-                1,
-                KEY_WORDS_MAX,
-            ),
-        ),
-        (
-            "materials",
-            array_of(s_max(MATERIAL_CHARS), 1, MATERIALS_MAX),
-        ),
-        (
-            "higher_order_questions",
-            array_of(
-                obj(vec![
-                    ("question", s_max(QUESTION_CHARS)),
-                    ("bloom", enum_of(&higher)),
-                ]),
-                1,
-                QUESTIONS_MAX,
-            ),
-        ),
-        ("background", s_max(BACKGROUND_CHARS)),
+    ];
+    fields.extend(prepare_fields(1));
+    fields.extend([
         ("steps", array_of(step_schema(), STEPS_MIN, STEPS_MAX)),
         ("review", s_max(REVIEW_CHARS)),
         ("assessment", s_max(REVIEW_CHARS)),
         ("design_reason", s_max(DESIGN_REASON_CHARS)),
-    ])
+    ]);
+    obj(fields)
+}
+
+/// The 課前準備 fields, for a whole plan and for a rewrite of that part; each list holds at
+/// least `min` items.
+fn prepare_fields(min: usize) -> Vec<(&'static str, Value)> {
+    let higher: Vec<&str> = HIGHER_ORDER.iter().map(|b| b.as_str()).collect();
+    let word = obj(vec![
+        ("word", s_max(KEY_WORD_CHARS)),
+        ("zh", s_max(KEY_WORD_ZH_CHARS)),
+    ]);
+    let question = obj(vec![
+        ("question", s_max(QUESTION_CHARS)),
+        ("bloom", enum_of(&higher)),
+    ]);
+    vec![
+        ("key_vocabulary", array_of(word, min, KEY_WORDS_MAX)),
+        (
+            "materials",
+            array_of(s_max(MATERIAL_CHARS), min, MATERIALS_MAX),
+        ),
+        (
+            "higher_order_questions",
+            array_of(question, min, QUESTIONS_MAX),
+        ),
+        ("background", s_max(BACKGROUND_CHARS)),
+    ]
 }
 
 /// The part of a plan the teacher edits and Manna rewrites (`crate::prep::plan_part`), in the
@@ -168,7 +166,6 @@ pub fn activity_schema(candidates: &[String], teacher: &TeacherObjectives) -> Va
 /// than what the plan allows. A 教學步驟 is the stored step's own [`step_schema`], with the fields
 /// an older plan left empty allowed to stay empty.
 pub fn part_schema(plan: &ActivityPlan, part: PartRef) -> Value {
-    let higher: Vec<&str> = HIGHER_ORDER.iter().map(|b| b.as_str()).collect();
     match part.part {
         PartKind::Goals => {
             // A goal the teacher wrote is stored up to `TEACHER_GOAL_CHARS` (`goal_chars` in
@@ -195,35 +192,7 @@ pub fn part_schema(plan: &ActivityPlan, part: PartRef) -> Value {
                 plan.goals.len(),
             )
         }
-        PartKind::Prepare => obj(vec![
-            (
-                "key_vocabulary",
-                array_of(
-                    obj(vec![
-                        ("word", s_max(KEY_WORD_CHARS)),
-                        ("zh", s_max(KEY_WORD_ZH_CHARS)),
-                    ]),
-                    0,
-                    KEY_WORDS_MAX,
-                ),
-            ),
-            (
-                "materials",
-                array_of(s_max(MATERIAL_CHARS), 0, MATERIALS_MAX),
-            ),
-            (
-                "higher_order_questions",
-                array_of(
-                    obj(vec![
-                        ("question", s_max(QUESTION_CHARS)),
-                        ("bloom", enum_of(&higher)),
-                    ]),
-                    0,
-                    QUESTIONS_MAX,
-                ),
-            ),
-            ("background", s_max(BACKGROUND_CHARS)),
-        ]),
+        PartKind::Prepare => obj(prepare_fields(0)),
         PartKind::Step => match part.index.and_then(|i| plan.steps.get(i)) {
             Some(step) => stored_step_schema(step),
             None => step_schema(),

@@ -10,10 +10,8 @@ use serde_json::json;
 use crate::audit::log_usage;
 use crate::auth::AuthTeacher;
 use crate::error::{ApiJson, AppError, AppResult};
-use crate::materials::PastedMaterial;
 use crate::prep::own_request;
-use crate::teaching_context::owned_class;
-use crate::worksheet::material::{self, Material};
+use crate::worksheet::material::AskedText;
 use crate::worksheet::pattern_suggest::{self, Asked, Rule, Suggestions};
 use crate::worksheet::{PatternAsk, MSG_NEED_PATTERN};
 use crate::AppState;
@@ -21,48 +19,10 @@ use crate::AppState;
 const MSG_NEEDS_MATERIAL: &str = "挑句型需要教材：請上傳檔案、從教材庫選，或貼上課文。";
 const MSG_USE_PICKS: &str = "這篇文章裡沒有這個句型，會用你選的歷屆試題句子。";
 
-/// The fields that name the text and the class.
-#[derive(Debug, Deserialize)]
-pub struct Source {
-    /// One of the teacher's (or a platform) library materials with text; wins over `material`.
-    pub material_id: Option<i64>,
-    /// Pasted text: used for this question only, not stored.
-    pub material: Option<PastedMaterial>,
-    /// With `material_id`, only these paragraphs (ids) are read.
-    pub paragraph_ids: Option<Vec<String>>,
-    pub class_id: Option<i64>,
-}
-
-impl Source {
-    async fn read(&self, state: &AppState, teacher: &AuthTeacher) -> AppResult<Material> {
-        if let Some(class_id) = self.class_id {
-            owned_class(&state.db, class_id, teacher.id()).await?;
-        }
-        material::requested(
-            &state.db,
-            teacher.id(),
-            self.material_id,
-            self.material.as_ref(),
-            self.paragraph_ids.as_deref(),
-            MSG_NEEDS_MATERIAL,
-        )
-        .await
-    }
-
-    /// What the usage record says of the question; no text of the teacher's.
-    fn logged(&self, material: &Material) -> serde_json::Value {
-        json!({
-            "material_id": self.material_id, "paragraphs": material.paragraphs.len(),
-            "selected": self.paragraph_ids.as_ref().is_some_and(|ids| !ids.is_empty()),
-            "class_id": self.class_id,
-        })
-    }
-}
-
 #[derive(Debug, Deserialize)]
 pub struct SuggestPatterns {
     #[serde(flatten)]
-    pub source: Source,
+    pub source: AskedText,
     /// 「教師的要求」; a bare chip or tool label is none.
     pub request: Option<String>,
 }
@@ -70,7 +30,7 @@ pub struct SuggestPatterns {
 #[derive(Debug, Deserialize)]
 pub struct AskRule {
     #[serde(flatten)]
-    pub source: Source,
+    pub source: AskedText,
     #[serde(default)]
     pub pattern: String,
     /// The textbook's sentences.
@@ -87,7 +47,10 @@ pub async fn suggest(
     ApiJson(req): ApiJson<SuggestPatterns>,
 ) -> AppResult<Json<Suggestions>> {
     let request = own_request(req.request.as_deref())?;
-    let material = req.source.read(&state, &teacher).await?;
+    let material = req
+        .source
+        .read(&state.db, teacher.id(), MSG_NEEDS_MATERIAL)
+        .await?;
     let asked = Asked {
         teacher_id: teacher.id(),
         track: teacher.track(),
@@ -119,7 +82,10 @@ pub async fn rule(
     if !ask.pattern.chars().any(|c| c.is_ascii_alphabetic()) {
         return Err(AppError::bad_request(MSG_NEED_PATTERN));
     }
-    let material = req.source.read(&state, &teacher).await?;
+    let material = req
+        .source
+        .read(&state.db, teacher.id(), MSG_NEEDS_MATERIAL)
+        .await?;
     let asked = Asked {
         teacher_id: teacher.id(),
         track: teacher.track(),

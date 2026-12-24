@@ -106,15 +106,8 @@ fn pdf_support(l: &mut Layout<'_>, s: &SheetSupport, body: Style) {
             for (label, given, h) in cells {
                 l.ensure(h);
                 let top = l.y;
-                l.ops().push(Op::Rect { x, y: top, w, h });
-                l.ops().push(Op::Line {
-                    x1: x + label_w,
-                    y1: top,
-                    x2: x + label_w,
-                    y2: top + h,
-                    width: 0.6,
-                    color: RULE,
-                });
+                l.rect(x, top, w, h);
+                l.line((x + label_w, top), (x + label_w, top + h), 0.6, RULE);
                 let cell = Style { size: SIZE, ..body };
                 for (k, line) in label.iter().enumerate() {
                     l.y = top + PAD + k as f32 * row_lh;
@@ -148,12 +141,7 @@ fn pdf_support(l: &mut Layout<'_>, s: &SheetSupport, body: Style) {
             for (item, h) in items.iter().zip(heights) {
                 l.ensure(h);
                 let top = l.y;
-                l.ops().push(Op::Rect {
-                    x: MARGIN + 8.0,
-                    y: top + (lh - TICK) / 2.0,
-                    w: TICK,
-                    h: TICK,
-                });
+                l.rect(MARGIN + 8.0, top + (lh - TICK) / 2.0, TICK, TICK);
                 l.paragraph(
                     item,
                     Style {
@@ -209,6 +197,21 @@ fn pdf_support(l: &mut Layout<'_>, s: &SheetSupport, body: Style) {
 /// How far a question's stem and what prints under it sit from the margin.
 const ITEM_INDENT: f32 = 20.0;
 
+/// Draws one part of a question. The overlay version marks each part this version adds with a
+/// coloured bar beside it.
+fn with_bar(
+    l: &mut Layout<'_>,
+    it: &SheetItem,
+    part: AddedPart,
+    draw: impl FnOnce(&mut Layout<'_>),
+) {
+    let from = l.here();
+    draw(l);
+    if let Some(kind) = added_on(it, part) {
+        l.added_bar(from, MARGIN + ITEM_INDENT - 6.0, kind);
+    }
+}
+
 fn pdf_item(l: &mut Layout<'_>, it: &SheetItem, teacher: bool) {
     let body = Style::body();
     let indent = ITEM_INDENT;
@@ -218,15 +221,10 @@ fn pdf_item(l: &mut Layout<'_>, it: &SheetItem, teacher: bool) {
     l.y += 6.0;
     l.ensure((head_height(l, it, teacher) + answer_start(l, it)).min(PAGE_ROOM));
     pdf_item_head(l, it, teacher);
-    let bar_x = MARGIN + indent - 6.0;
     match answer_space(it) {
         AnswerSpace::Table(t) => l.answer_table(indent, &t, TABLE_ROW_H),
         AnswerSpace::Organizer(o) => {
-            let from = l.here();
-            l.organizer(o, indent);
-            if let Some(kind) = added_on(it, AddedPart::Organizer) {
-                l.added_bar(from, bar_x, kind);
-            }
+            with_bar(l, it, AddedPart::Organizer, |l| l.organizer(o, indent))
         }
         AnswerSpace::Box => l.grid(indent, 1, 1, 96.0, &[]),
         AnswerSpace::Lines(n) => l.answer_lines(n, indent),
@@ -296,8 +294,6 @@ fn pdf_item_head(l: &mut Layout<'_>, it: &SheetItem, teacher: bool) {
             },
         );
     }
-    // The overlay version marks each part this version adds with a coloured bar beside it.
-    let bar_x = MARGIN + indent - 6.0;
     let supplied = Style {
         size: 10.5,
         indent,
@@ -305,79 +301,45 @@ fn pdf_item_head(l: &mut Layout<'_>, it: &SheetItem, teacher: bool) {
         after: 1.0,
         ..body
     };
-    let from = l.here();
-    if !it.start.is_empty() {
-        l.labelled(label::START, &it.start.join(" "), supplied, Weight::Bold);
-    }
-    if let Some(kind) = added_on(it, AddedPart::Start) {
-        l.added_bar(from, bar_x, kind);
-    }
-    let from = l.here();
-    for (label, text) in it.support.iter().flat_map(support_lines) {
-        l.labelled(
-            &label,
-            &text,
-            Style {
-                size: 10.5,
-                indent: if label.is_empty() {
-                    indent + 14.0
-                } else {
-                    indent
-                },
-                before: 2.0,
-                after: 1.0,
-                ..body
-            },
-            Weight::Bold,
-        );
-    }
-    if let Some(kind) = added_on(it, AddedPart::Support) {
-        l.added_bar(from, bar_x, kind);
-    }
-    let from = l.here();
-    if let Some(h) = &it.hint {
-        l.labelled(
-            hint_label(h),
-            h,
-            Style {
+    with_bar(l, it, AddedPart::Start, |l| {
+        if !it.start.is_empty() {
+            l.labelled(label::START, &it.start.join(" "), supplied, Weight::Bold);
+        }
+    });
+    with_bar(l, it, AddedPart::Support, |l| {
+        for (label, text) in it.support.iter().flat_map(support_lines) {
+            // A line without a label sits further in.
+            let style = if label.is_empty() {
+                Style {
+                    indent: indent + 14.0,
+                    ..supplied
+                }
+            } else {
+                supplied
+            };
+            l.labelled(&label, &text, style, Weight::Bold);
+        }
+    });
+    with_bar(l, it, AddedPart::Hint, |l| {
+        if let Some(h) = &it.hint {
+            let style = Style {
                 weight: Weight::Italic,
                 color: MUTED,
-                size: 10.5,
-                indent,
-                before: 2.0,
-                after: 1.0,
-            },
-            Weight::Bold,
-        );
-    }
-    if let Some(kind) = added_on(it, AddedPart::Hint) {
-        l.added_bar(from, bar_x, kind);
-    }
-    let from = l.here();
-    if let Some(f) = &it.frame {
-        l.labelled(
-            label::FRAME,
-            f,
-            Style {
-                size: 10.5,
-                indent,
-                before: 2.0,
-                after: 1.0,
-                ..body
-            },
-            Weight::Bold,
-        );
-    }
-    if let Some(kind) = added_on(it, AddedPart::Frame) {
-        l.added_bar(from, bar_x, kind);
-    }
-    let from = l.here();
-    if let Some(share) = &it.share {
-        l.labelled(label::SHARE, share, supplied, Weight::Bold);
-    }
-    if let Some(kind) = added_on(it, AddedPart::Share) {
-        l.added_bar(from, bar_x, kind);
-    }
+                ..supplied
+            };
+            l.labelled(hint_label(h), h, style, Weight::Bold);
+        }
+    });
+    with_bar(l, it, AddedPart::Frame, |l| {
+        if let Some(f) = &it.frame {
+            l.labelled(label::FRAME, f, supplied, Weight::Bold);
+        }
+    });
+    with_bar(l, it, AddedPart::Share, |l| {
+        if let Some(share) = &it.share {
+            l.labelled(label::SHARE, share, supplied, Weight::Bold);
+        }
+    });
 }
 
 /// Key Vocabulary: inside its block, or once after the last block (字詞表放在學習單最後). Content and
@@ -560,36 +522,18 @@ pub(crate) fn layout_sheet(l: &mut Layout<'_>, sheet: &Sheet) {
         },
     );
     if teacher {
-        l.paragraph(
-            &teacher_banner(sheet),
-            Style {
-                size: 9.0,
-                color: GOLD,
-                after: 2.0,
-                ..body
-            },
-        );
-        if let Some(note) = &sheet.tiering_note {
-            l.paragraph(
-                note,
-                Style {
-                    size: 9.0,
-                    color: GOLD,
-                    after: 2.0,
-                    ..body
-                },
-            );
+        let note = Style {
+            size: 9.0,
+            color: GOLD,
+            after: 2.0,
+            ..body
+        };
+        l.paragraph(&teacher_banner(sheet), note);
+        if let Some(tiering) = &sheet.tiering_note {
+            l.paragraph(tiering, note);
         }
         if let Some(reason) = &sheet.design_reason {
-            l.paragraph(
-                &format!("設計理由：{reason}"),
-                Style {
-                    size: 9.0,
-                    color: GOLD,
-                    after: 2.0,
-                    ..body
-                },
-            );
+            l.paragraph(&format!("設計理由：{reason}"), note);
         }
         if let Some(o) = &sheet.overlay {
             l.overlay_card(o, body);

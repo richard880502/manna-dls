@@ -4,7 +4,7 @@
 use crate::common;
 
 use axum::http::StatusCode;
-use manna_api::unit_core::revision::{growth_for_teacher, revise_status};
+use manna_api::unit_core::revision::{growth_for_teacher, revised_units};
 use serde_json::{json, Value};
 
 use common::{db, TestApp};
@@ -186,11 +186,10 @@ async fn starting_copies_the_pre_version_once_and_leaves_it_alone() {
         core["focuses"][0]["responses"]["Q1"]["answer"],
         "學生分得清原因與結果"
     );
-    assert!(revise_status(&app.db, unit)
+    assert!(!revised_units(&app.db, tid)
         .await
         .unwrap()
-        .completed_at
-        .is_none());
+        .contains_key(&unit));
     assert!(growth_for_teacher(&app.db, tid).await.unwrap().is_none());
 }
 
@@ -298,8 +297,10 @@ async fn the_most_changed_question_wins_ties_go_to_the_lower_question() {
         .collect();
     assert_eq!(qs, ["Q1", "Q3", "Q5"]);
     assert_eq!(changes["cells"][1]["after_segments"][1]["kind"], "added");
-    let status = revise_status(&app.db, unit).await.unwrap();
-    assert!(status.done && status.completed_at.is_some());
+    assert!(revised_units(&app.db, tid)
+        .await
+        .unwrap()
+        .contains_key(&unit));
 }
 
 #[tokio::test]
@@ -312,7 +313,10 @@ async fn nothing_changed_means_no_growth_card() {
     assert_eq!(s, StatusCode::OK);
     assert!(growth_for_teacher(&app.db, tid).await.unwrap().is_none());
     // The revise step is still done.
-    assert!(revise_status(&app.db, unit).await.unwrap().done);
+    assert!(revised_units(&app.db, tid)
+        .await
+        .unwrap()
+        .contains_key(&unit));
 }
 
 #[tokio::test]

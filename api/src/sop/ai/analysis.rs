@@ -94,8 +94,8 @@ pub(super) async fn run_analysis(
     let mut first: Option<AnalysisEval> = None;
     let mut first_results: Vec<CheckResult> = Vec::new();
     match &a1.response {
-        Ok(resp) => match serde_json::from_value::<RawAnalysis>(resp.json.clone()) {
-            Ok(raw) => {
+        Ok(resp) => {
+            if let Some(raw) = read_output::<RawAnalysis>(db, &a1, resp).await? {
                 let eval = evaluate_analysis(&raw, paragraphs, &all);
                 let status = if eval.needs_repair() {
                     "blocked"
@@ -108,11 +108,7 @@ pub(super) async fn run_analysis(
                 first_results = results;
                 first = Some(eval);
             }
-            Err(e) => {
-                let results = [CheckResult::fail("schema", e.to_string())];
-                finish_output(db, &a1, resp, "blocked", checks::report(&results)).await?;
-            }
-        },
+        }
         Err(e) => match finish_failure(db, a1.id, a1.latency_ms, e).await? {
             Failure::Retryable => {}
             failure => {
@@ -182,18 +178,14 @@ pub(super) async fn run_analysis(
         snap["request"]["temperature"] = json!(temperature + REPAIR_TEMPERATURE_STEP);
         let a2 = attempt(state, &meta, &snap, &req, Some(a1.id)).await?;
         match &a2.response {
-            Ok(resp) => match serde_json::from_value::<RawAnalysis>(resp.json.clone()) {
-                Ok(raw) => {
+            Ok(resp) => {
+                if let Some(raw) = read_output::<RawAnalysis>(db, &a2, resp).await? {
                     let eval = evaluate_analysis(&raw, paragraphs, &targets);
                     let mut results = vec![CheckResult::pass("schema")];
                     results.extend(eval.results.clone());
                     second = Some((a2, eval, results));
                 }
-                Err(e) => {
-                    let results = [CheckResult::fail("schema", e.to_string())];
-                    finish_output(db, &a2, resp, "blocked", checks::report(&results)).await?;
-                }
-            },
+            }
             Err(e) => {
                 let failure = finish_failure(db, a2.id, a2.latency_ms, e).await?;
                 last_failure = Some((a2.id, failure));

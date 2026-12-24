@@ -32,7 +32,7 @@ fn section_schema() -> Value {
         ("block_kind", enum_of(&BLOCK_KINDS)),
         ("student_tasks", enum_array(&student_tasks())),
         ("answer_formats", enum_array(&ANSWER_FORMATS)),
-        ("item_count", json!({ "type": "integer" })),
+        ("item_count", integer()),
         ("text_scope", s_max(MAX_TEXT_SCOPE_CHARS)),
         ("scaffolds", enum_array(&scaffold_kinds())),
         // Before the item patterns: what is a support box is decided first, so a frame does

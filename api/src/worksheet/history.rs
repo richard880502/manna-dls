@@ -46,7 +46,6 @@ pub const KIND_UNDO: &str = "undo";
 pub const KIND_RESTORE: &str = "restore";
 
 pub const MSG_RUNNING: &str = "Manna 正在產生這份學習單，好了之後再採用。";
-pub const MSG_BLOCK_RUNNING: &str = "Manna 還在改這一區，好了之後再採用。";
 pub const MSG_IS_CURRENT: &str = "這就是現在的版本。";
 
 /// Manual edits closer together than this are shown as one step (the editor saves as the
@@ -325,15 +324,9 @@ pub async fn busy(
     if crate::worksheet::ai::is_running(state, worksheet_id).await? {
         return Ok(Some(MSG_RUNNING));
     }
-    let running: bool = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM worksheet_block_proposals
-                         WHERE worksheet_id = $1 AND block_id = $2 AND status = 'running')",
-    )
-    .bind(worksheet_id)
-    .bind(block_id)
-    .fetch_one(&state.db)
-    .await?;
-    Ok(running.then_some(MSG_BLOCK_RUNNING))
+    Ok(rv::block_running(&state.db, worksheet_id, block_id)
+        .await?
+        .then_some(rv::MSG_BLOCK_RUNNING))
 }
 
 /// The steps of a block, newest first. `current` is the block in the latest version.

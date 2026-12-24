@@ -2,15 +2,12 @@
 //! assembled in code ([`crate::worksheet::assemble::pattern_sheet`]), so it is made also when
 //! the call delivers nothing. 重新產生 of one block makes that step again.
 
-use std::collections::HashMap;
-
 use serde_json::json;
 
 use super::candidates::whole_sentences;
 use super::fixed_sheet::{self, Assembled, OBJECTIVE_ID};
 use super::{
-    drive, open_progress, run_step, Failed, JobStep, Run, RunInput, Start, StepCall, StepInfo,
-    StepResult,
+    begin, run_step, Failed, JobStep, Opened, Run, RunInput, StepCall, StepInfo, StepResult,
 };
 use crate::error::{AppError, AppResult};
 use crate::progress::Step;
@@ -173,32 +170,24 @@ fn memo_of(clean: &CleanPattern) -> PatternMemo {
 
 // ---------------------------------------------------------------- a whole generation
 
-/// The progress and the work of the 句型學習單 of run `run_no`, or of making its step `block`
-/// again.
-pub(super) async fn begin(
+/// The progress and the work of the 句型學習單, or of making its step `block` again.
+pub(super) async fn begin_sheet(
     state: &AppState,
     input: RunInput,
     block: Option<Block>,
-    run_no: i32,
-    ids: HashMap<JobStep, i64>,
-    how: Start,
+    opened: Opened,
 ) {
-    let worksheet_id = input.worksheet.id;
-    let job_id = ids[&JobStep::Pattern];
+    let job_id = opened.ids[&JobStep::Pattern];
     let step = Step::new(JobStep::Pattern.as_str(), L_PATTERN);
-    let tracker = open_progress(state, worksheet_id, run_no, [step]).await;
-    let state2 = state.clone();
-    let progress = tracker.clone();
-    let work = async move {
-        let mut run = Run::new(&state2, input, run_no, Some(job_id), progress).await?;
+    begin(state, input, opened, [step], move |mut run, _| async move {
         // No arrangement of the class: the steps are fixed.
         run.class_design = None;
         match &block {
             Some(block) => regenerate(&run, job_id, block).await,
             None => generate(&run, job_id).await,
         }
-    };
-    drive(how, state, worksheet_id, run_no, tracker, work).await;
+    })
+    .await;
 }
 
 async fn generate(run: &Run, job_id: i64) -> AppResult<()> {

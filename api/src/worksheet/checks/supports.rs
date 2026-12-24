@@ -4,12 +4,12 @@ use super::items::{organizer_of, table_of, FRAME_PREFIX_NOTE};
 use super::objective::objective_check;
 use super::section::{
     described, finish_section, item_checks, names_a_resource, section_core,
-    syllable_answer_from_dictionary,
+    syllable_answer_from_dictionary, SECTION_CHECKS,
 };
 use super::{
     clean, clean_all, clean_prompt, greeting_frame, open_format, sentence_frame_only,
     split_directions, split_frames, verbatim_piece, CleanSection, CleanSectionItem, Eval,
-    ObjectiveCopy, SectionCtx, Tally, CHECK_NOT_AN_OBJECTIVE,
+    ObjectiveCopy, SectionCtx, Tally,
 };
 use crate::syllables;
 use crate::text::clip_chars;
@@ -19,19 +19,6 @@ use crate::worksheet::Bloom;
 use crate::worksheet::{ScaffoldType, ANSWER_FORMATS, FMT_SHORT, KIND_FRAMES};
 
 // ---------------------------------------------------------------- a template block's support boxes
-
-const TEMPLATE_SECTION_CHECKS: [&str; 10] = [
-    "labels_from_spec_sets",
-    "items_wellformed",
-    "organizer_wellformed",
-    "answer_not_in_prompt",
-    CHECK_NOT_AN_OBJECTIVE,
-    "item_count_within_template",
-    "has_items",
-    "no_invented_material",
-    "syllables_match_dictionary",
-    "supports_wellformed",
-];
 
 /// One support box of a template block, checked: what it prints as, under which heading.
 #[derive(Debug, Clone, PartialEq)]
@@ -102,7 +89,7 @@ pub fn evaluate_template_section(
     ctx: &SectionCtx<'_>,
     sup: &SupportsCtx<'_>,
 ) -> Eval<TemplateSection> {
-    let mut t = Tally::new(TEMPLATE_SECTION_CHECKS);
+    let mut t = Tally::new(SECTION_CHECKS.into_iter().chain(["supports_wellformed"]));
     let (mut out, syllable_section) = section_core(raw, ctx, &mut t);
     let mut supports = supports_of(raw, &out.scaffold, sup, syllable_section, ctx, &mut t);
     sort_supports(&mut supports, &mut t);

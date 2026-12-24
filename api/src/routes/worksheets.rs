@@ -581,7 +581,7 @@ pub async fn thumbnail(
         thumbnail::CONTENT_TYPE,
         "private, max-age=0, must-revalidate".to_string(),
         &thumbnail::etag(id, latest.version_no, &fingerprint),
-        thumbnail::get_or_render(&state, &key, || async {
+        thumbnail::get_or_render(&state, &key, async {
             let q = SheetQuery::default();
             let sheet = decorated(&ws, &latest.content, &q, &export_slots(&state, id).await?)?;
             let bank = images::bank_for(&state, id, [&sheet]).await?;

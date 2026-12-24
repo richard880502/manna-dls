@@ -2,7 +2,6 @@ use super::*;
 
 // ---------------------------------------------------------------- reading
 
-pub const MSG_NOT_FOUND: &str = "找不到這份教材。";
 pub const MSG_PLATFORM_READ_ONLY: &str =
     "這是 Manna 知識庫的教材，只有計畫主持人或知識庫管理員可以修改或刪除。";
 
@@ -21,7 +20,7 @@ pub async fn owned(db: &PgPool, id: i64, teacher_id: i64) -> AppResult<MaterialR
     .bind(teacher_id)
     .fetch_optional(db)
     .await?
-    .ok_or_else(|| AppError::not_found(MSG_NOT_FOUND))
+    .ok_or_else(|| AppError::not_found(MSG_MATERIAL_NOT_FOUND))
 }
 
 /// A material the teacher may read and use: her own personal one or any platform one; another
@@ -34,7 +33,7 @@ pub async fn readable(db: &PgPool, id: i64, teacher_id: i64) -> AppResult<Materi
     .bind(teacher_id)
     .fetch_optional(db)
     .await?
-    .ok_or_else(|| AppError::not_found(MSG_NOT_FOUND))
+    .ok_or_else(|| AppError::not_found(MSG_MATERIAL_NOT_FOUND))
 }
 
 /// [`readable`] for a request that names the material: a missing one is the 400 a teacher can

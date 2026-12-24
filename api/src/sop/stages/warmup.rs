@@ -122,7 +122,7 @@ fn warmup_redo_note(
         text_of(&redo.declined),
         lines_or(
             redo.others.iter().map(|o| format!("- {}", text_of(o))).collect(),
-            "（沒有）"
+            NONE
         )
     )
 }
@@ -207,7 +207,7 @@ pub async fn run_warmup(
                     .filter(|w| !w.text.trim().is_empty())
                     .map(|w| format!("- {}", clip_chars(w.text.trim(), 300)))
                     .collect(),
-                "（沒有）",
+                NONE,
             ),
         ),
         ("teacher_vocabulary", labels_or(&teacher_words, NONE)),
@@ -225,11 +225,7 @@ pub async fn run_warmup(
     let mut context = base_context(input);
     context.add(
         "候選關鍵字（由詞彙表比對）",
-        &if candidates.is_empty() {
-            String::new()
-        } else {
-            format!("{} 個", candidates.len())
-        },
+        &counted(candidates.len(), "個"),
     );
     let context = context.into_vec();
     if vocabulary_redo && candidates.is_empty() {

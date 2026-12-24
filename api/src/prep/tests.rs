@@ -1007,6 +1007,32 @@ fn own_request_drops_labels_and_refuses_too_long_text() {
 }
 
 #[test]
+fn the_bare_labels() {
+    for label in [
+        "做學習單",
+        "設計評量",
+        "規劃教學活動",
+        "找教學資源",
+        "直接問 AI",
+        "修改學習單",
+        "閱讀理解題",
+        "差異化學習單",
+        "分層練習",
+        "課堂活動",
+        "教學套件",
+        "學習單",
+        "完整學習單",
+        "照我的學習單做",
+        "單字學習單",
+        "句型學習單",
+        "依這份學習單做課堂活動",
+    ] {
+        assert!(is_bare_label(label), "{label}");
+    }
+    assert!(!is_bare_label("和 Manna 對話"));
+}
+
+#[test]
 fn labels_and_kit_errors() {
     assert!(is_bare_label(" 閱讀理解題 "));
     // 差異化學習單 and its old name, 分層練習 (a page loaded before the rename).

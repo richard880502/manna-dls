@@ -17,8 +17,8 @@ use futures_util::stream::{self, StreamExt, TryStreamExt};
 use serde_json::json;
 
 use super::{
-    close, drive, empty_message, mark_outcome, open_progress, pictures_step, replace_block,
-    run_step, Close, Failed, JobStep, Run, RunInput, Start, StepCall, StepInfo, StepResult,
+    begin, close, empty_message, mark_outcome, pictures_step, replace_block, run_step, Close,
+    Failed, JobStep, Opened, Run, RunInput, StepCall, StepInfo, StepResult,
 };
 use crate::error::{AppError, AppResult};
 use crate::progress::Step;
@@ -557,30 +557,24 @@ fn failed_block(
 
 // ---------------------------------------------------------------- a whole generation
 
-/// The progress and the work of the template generation of run `run_no`.
+/// The progress and the work of the template generation.
 pub(super) async fn begin_generation(
     state: &AppState,
     input: RunInput,
     tpl: TemplateUse,
-    run_no: i32,
-    ids: HashMap<JobStep, i64>,
-    how: Start,
+    opened: Opened,
 ) {
-    let worksheet_id = input.worksheet.id;
-    let job_id = ids[&JobStep::Template];
+    let job_id = opened.ids[&JobStep::Template];
     let steps = [
         Some(Step::new(JobStep::Template.as_str(), L_TEMPLATE)),
         pictures_step(state, !input.worksheet.settings.pictures.is_empty()),
     ];
-    let tracker = open_progress(state, worksheet_id, run_no, steps.into_iter().flatten()).await;
-    let state2 = state.clone();
-    let progress = tracker.clone();
-    let work = async move {
-        let mut run = Run::new(&state2, input, run_no, Some(job_id), progress).await?;
+    let steps = steps.into_iter().flatten();
+    begin(state, input, opened, steps, move |mut run, _| async move {
         super::class_design::design(&mut run, job_id).await?;
         generate(&run, job_id, &tpl).await
-    };
-    drive(how, state, worksheet_id, run_no, tracker, work).await;
+    })
+    .await;
 }
 
 type BlockOutcome = Result<i64, (&'static str, String)>;
@@ -760,34 +754,27 @@ async fn generate(run: &Run, job_id: i64, tpl: &TemplateUse) -> AppResult<()> {
 
 // ---------------------------------------------------------------- one block again
 
-/// The progress and the work of regenerating one template block of run `run_no`.
-#[allow(clippy::too_many_arguments)]
+/// The progress and the work of regenerating one template block.
 pub(super) async fn begin_block(
     state: &AppState,
     input: RunInput,
     old: Block,
     tpl: TemplateUse,
     section: usize,
-    run_no: i32,
-    ids: HashMap<JobStep, i64>,
-    how: Start,
+    opened: Opened,
 ) {
-    let worksheet_id = input.worksheet.id;
-    let job_id = ids[&JobStep::Template];
+    let job_id = opened.ids[&JobStep::Template];
     let settings = input.content.generation_settings(&input.worksheet.settings);
     let asked = asked::ask_for(&settings.pictures, asked::place_of(old.kind)).is_some();
     let steps = [
         Some(Step::new(JobStep::Template.as_str(), L_TEMPLATE_AGAIN)),
         pictures_step(state, asked),
     ];
-    let tracker = open_progress(state, worksheet_id, run_no, steps.into_iter().flatten()).await;
-    let state2 = state.clone();
-    let progress = tracker.clone();
-    let work = async move {
-        let run = Run::new(&state2, input, run_no, Some(job_id), progress).await?;
+    let steps = steps.into_iter().flatten();
+    begin(state, input, opened, steps, move |run, _| async move {
         regenerate(&run, job_id, old, &tpl, section).await
-    };
-    drive(how, state, worksheet_id, run_no, tracker, work).await;
+    })
+    .await;
 }
 
 async fn regenerate(
@@ -886,7 +873,7 @@ async fn regenerate(
         .cloned()
         .collect();
     let mut one = [block];
-    assemble::unify_terms(&mut one, &[&assemble::blocks_text(&others)], false);
+    assemble::unify_terms(&mut one, &[&assemble::blocks_text(others)], false);
     let [block] = one;
     let asked_slots = !run.slot_rules.is_empty();
     replace_block(run, &old, block, asked_slots, interaction_id, Vec::new()).await

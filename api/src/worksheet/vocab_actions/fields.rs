@@ -67,175 +67,94 @@ pub fn field_mut<'a>(
     level: Level,
     key: &FieldKey,
 ) -> Option<&'a mut String> {
-    let levels = content.levels.clone();
-    let as_written = content.differentiated_from.is_some();
-    let b = content
-        .blocks
-        .iter_mut()
-        .find(|b| b.enabled && b.id == key.block)?;
-    let id = key.id.as_deref();
-    match key.part {
-        FieldPart::Title => Some(&mut b.title),
-        FieldPart::Instructions => Some(&mut b.instructions),
-        FieldPart::Step | FieldPart::Support => {
-            let s = b
-                .scaffolds
-                .iter_mut()
-                .find(|s| Some(s.id.as_str()) == id && s.levels.contains(&level))?;
-            if key.part == FieldPart::Step {
-                if s.kind_type != ScaffoldType::Procedural {
-                    return None;
-                }
-                s.steps.get_mut(key.index?)
-            } else if changeable_support(s.kind_type, &s.kind) {
-                Some(&mut s.content)
-            } else {
-                None
-            }
-        }
-        _ => {
-            let it = b
-                .items
-                .iter_mut()
-                .find(|i| Some(i.id.as_str()) == id && i.levels.contains(&level))?;
-            match key.part {
-                // The wording this version prints: its own, else the question's.
-                FieldPart::Prompt => match it
-                    .tiers
-                    .iter()
-                    .position(|t| t.level == level && !t.prompt.trim().is_empty())
-                {
-                    Some(at) => Some(&mut it.tiers[at].prompt),
-                    None => Some(&mut it.prompt),
-                },
-                FieldPart::Option => {
-                    let count = it.options.len();
-                    match it
-                        .tiers
-                        .iter()
-                        .position(|t| t.level == level && t.options.len() == count)
-                    {
-                        Some(at) => it.tiers[at].options.get_mut(key.index?),
-                        None => it.options.get_mut(key.index?),
-                    }
-                }
-                FieldPart::Start => it
-                    .tiers
-                    .iter_mut()
-                    .find(|t| t.level == level)?
-                    .start
-                    .get_mut(key.index?),
-                FieldPart::Share => it
-                    .tiers
-                    .iter_mut()
-                    .find(|t| t.level == level)
-                    .map(|t| &mut t.share),
-                FieldPart::TableHeading => it.table.as_mut()?.columns.get_mut(key.index?),
-                // Only while the question prints its organizer (its format is 圖像組織).
-                FieldPart::OrganizerTitle | FieldPart::OrganizerLabel => {
-                    it.printed_organizer()?;
-                    let org = it.organizer.as_mut()?;
-                    if key.part == FieldPart::OrganizerTitle {
-                        Some(&mut org.title)
-                    } else {
-                        org.sections.get_mut(key.index?).map(|s| &mut s.label)
-                    }
-                }
-                FieldPart::Hint
-                    if it.tier(level).is_none() && (as_written || hint_shown(level, &levels)) =>
-                {
-                    Some(&mut it.hint)
-                }
-                FieldPart::Frame
-                    if it.tier(level).is_none() && (as_written || frame_shown(level, &levels)) =>
-                {
-                    Some(&mut it.frame)
-                }
-                FieldPart::TierSupport => it
-                    .tiers
-                    .iter_mut()
-                    .find(|t| t.level == level)?
-                    .support
-                    .get_mut(key.index?),
-                _ => None,
-            }
-        }
-    }
+    texts_mut(content, level)
+        .into_iter()
+        .find(|(k, _)| k == key)
+        .map(|(_, text)| text)
 }
 
 /// Every text `level` prints that 換字 may change, with where it is: block titles and
 /// instructions, steps, supports (not a simplified text or a word bank), and this version's
-/// questions, options, table headings, hints and support lines (not word banks). Shared texts
-/// change in every version that prints them.
-pub fn changeable_fields(content: &Content, level: Level) -> Vec<(FieldKey, String)> {
+/// questions, options, table headings, organizer title and labels, hints and support lines (not
+/// word banks). Shared texts change in every version that prints them.
+pub(super) fn texts_mut(content: &mut Content, level: Level) -> Vec<(FieldKey, &mut String)> {
+    let levels = content.levels.clone();
+    let as_written = content.differentiated_from.is_some();
     let mut out = Vec::new();
-    for b in content.blocks.iter().filter(|b| b.enabled) {
+    for b in content.blocks.iter_mut().filter(|b| b.enabled) {
+        let block = &b.id;
         let key = |part, id: Option<&str>, index| FieldKey {
-            block: b.id.clone(),
+            block: block.clone(),
             part,
             id: id.map(str::to_string),
             index,
         };
-        out.push((key(FieldPart::Title, None, None), b.title.clone()));
+        out.push((key(FieldPart::Title, None, None), &mut b.title));
         out.push((
             key(FieldPart::Instructions, None, None),
-            b.instructions.clone(),
+            &mut b.instructions,
         ));
-        for s in b.scaffolds.iter().filter(|s| s.levels.contains(&level)) {
+        for s in b.scaffolds.iter_mut().filter(|s| s.levels.contains(&level)) {
             if s.kind_type == ScaffoldType::Procedural {
-                for (i, step) in s.steps.iter().enumerate() {
-                    out.push((key(FieldPart::Step, Some(&s.id), Some(i)), step.clone()));
+                for (i, step) in s.steps.iter_mut().enumerate() {
+                    out.push((key(FieldPart::Step, Some(&s.id), Some(i)), step));
                 }
             } else if changeable_support(s.kind_type, &s.kind) {
-                out.push((
-                    key(FieldPart::Support, Some(&s.id), None),
-                    s.content.clone(),
-                ));
+                out.push((key(FieldPart::Support, Some(&s.id), None), &mut s.content));
             }
         }
-        for it in b.items.iter().filter(|i| i.levels.contains(&level)) {
+        for it in b.items.iter_mut().filter(|i| i.levels.contains(&level)) {
+            // Only while the question prints its organizer (its format is 圖像組織).
+            let prints_organizer = it.printed_organizer().is_some();
             let id = Some(it.id.as_str());
-            let tier = it.tier(level);
-            let prompt = tier
-                .map(|t| &t.prompt)
+            let count = it.options.len();
+            let (own_prompt, own_options, tier) =
+                match it.tiers.iter_mut().find(|t| t.level == level) {
+                    Some(t) => (
+                        Some(&mut t.prompt),
+                        Some(&mut t.options),
+                        Some((&mut t.start, &mut t.support, &mut t.share)),
+                    ),
+                    None => (None, None, None),
+                };
+            // The wording this version prints: its own, else the question's.
+            let prompt = own_prompt
                 .filter(|p| !p.trim().is_empty())
-                .unwrap_or(&it.prompt);
-            out.push((key(FieldPart::Prompt, id, None), prompt.clone()));
-            let options = tier
-                .map(|t| &t.options)
-                .filter(|o| o.len() == it.options.len())
-                .unwrap_or(&it.options);
-            for (i, o) in options.iter().enumerate() {
-                out.push((key(FieldPart::Option, id, Some(i)), o.clone()));
+                .unwrap_or(&mut it.prompt);
+            out.push((key(FieldPart::Prompt, id, None), prompt));
+            let options = own_options
+                .filter(|o| o.len() == count)
+                .unwrap_or(&mut it.options);
+            for (i, o) in options.iter_mut().enumerate() {
+                out.push((key(FieldPart::Option, id, Some(i)), o));
             }
-            for (i, c) in it.table.iter().flat_map(|t| t.columns.iter()).enumerate() {
-                out.push((key(FieldPart::TableHeading, id, Some(i)), c.clone()));
+            let columns = it.table.iter_mut().flat_map(|t| t.columns.iter_mut());
+            for (i, c) in columns.enumerate() {
+                out.push((key(FieldPart::TableHeading, id, Some(i)), c));
             }
-            if let Some(org) = it.printed_organizer() {
-                out.push((key(FieldPart::OrganizerTitle, id, None), org.title.clone()));
-                for (i, s) in org.sections.iter().enumerate() {
-                    out.push((key(FieldPart::OrganizerLabel, id, Some(i)), s.label.clone()));
+            if let Some(org) = it.organizer.as_mut().filter(|_| prints_organizer) {
+                out.push((key(FieldPart::OrganizerTitle, id, None), &mut org.title));
+                for (i, s) in org.sections.iter_mut().enumerate() {
+                    out.push((key(FieldPart::OrganizerLabel, id, Some(i)), &mut s.label));
                 }
             }
-            let as_written = content.differentiated_from.is_some();
-            if it.tier(level).is_none() && (as_written || hint_shown(level, &content.levels)) {
-                out.push((key(FieldPart::Hint, id, None), it.hint.clone()));
-            }
-            if it.tier(level).is_none()
-                && (as_written || frame_shown(level, &content.levels))
-                && !it.frame.trim().is_empty()
-            {
-                out.push((key(FieldPart::Frame, id, None), it.frame.clone()));
-            }
-            for t in it.tiers.iter().filter(|t| t.level == level) {
-                for (i, line) in t.start.iter().enumerate() {
-                    out.push((key(FieldPart::Start, id, Some(i)), line.clone()));
+            match tier {
+                None => {
+                    if as_written || hint_shown(level, &levels) {
+                        out.push((key(FieldPart::Hint, id, None), &mut it.hint));
+                    }
+                    if as_written || frame_shown(level, &levels) {
+                        out.push((key(FieldPart::Frame, id, None), &mut it.frame));
+                    }
                 }
-                for (i, line) in t.support.iter().enumerate() {
-                    out.push((key(FieldPart::TierSupport, id, Some(i)), line.clone()));
-                }
-                if !t.share.trim().is_empty() {
-                    out.push((key(FieldPart::Share, id, None), t.share.clone()));
+                Some((start, support, share)) => {
+                    for (i, line) in start.iter_mut().enumerate() {
+                        out.push((key(FieldPart::Start, id, Some(i)), line));
+                    }
+                    for (i, line) in support.iter_mut().enumerate() {
+                        out.push((key(FieldPart::TierSupport, id, Some(i)), line));
+                    }
+                    out.push((key(FieldPart::Share, id, None), share));
                 }
             }
         }
@@ -346,11 +265,11 @@ pub fn collect_places(
 ) -> Vec<Place> {
     let sheet = project(title, content, level, Audience::Student);
     let mut out: Vec<Place> = Vec::new();
-    for (key, text) in changeable_fields(content, level) {
+    for (key, text) in texts_mut(&mut content.clone(), level) {
         if text.trim().is_empty() {
             continue;
         }
-        let analysis = vocabulary::analyze(&text, lex, target);
+        let analysis = vocabulary::analyze(text, lex, target);
         let chars: Vec<char> = text.chars().collect();
         let line_starts = vocabulary::line_starts(&chars);
         let mut spans: Vec<(usize, usize, Vec<String>)> = Vec::new();

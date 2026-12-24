@@ -164,7 +164,7 @@ pub fn api_router() -> Router<AppState> {
         .route(
             "/worksheets/{id}/share/images",
             post(community::share_image_upload).layer(DefaultBodyLimit::max(
-                (crate::community::attachments::MAX_IMAGE_BYTES + 1024 * 1024) as usize,
+                (crate::materials::photo::MAX_BYTES + 1024 * 1024) as usize,
             )),
         )
         // 資源 and the pictures of every post (both switches)
@@ -198,7 +198,7 @@ pub fn api_router() -> Router<AppState> {
         .route(
             "/community/resources/{id}/images",
             post(community::resource_image_upload).layer(DefaultBodyLimit::max(
-                (crate::community::attachments::MAX_IMAGE_BYTES + 1024 * 1024) as usize,
+                (crate::materials::photo::MAX_BYTES + 1024 * 1024) as usize,
             )),
         )
         .route(
@@ -240,7 +240,7 @@ pub fn api_router() -> Router<AppState> {
                 .put(home::put_avatar)
                 .post(home::post_avatar)
                 .layer(DefaultBodyLimit::max(
-                    (crate::community::attachments::MAX_IMAGE_BYTES + 1024 * 1024) as usize,
+                    (crate::materials::photo::MAX_BYTES + 1024 * 1024) as usize,
                 )),
         )
         .route("/me/setup", get(home::get_setup).put(home::put_setup))
@@ -553,7 +553,7 @@ pub fn api_router() -> Router<AppState> {
         .route(
             "/prep-sessions/{id}/images",
             post(prep::upload_image).layer(DefaultBodyLimit::max(
-                (crate::request_images::MAX_BYTES + 1024 * 1024) as usize,
+                (crate::materials::photo::MAX_BYTES + 1024 * 1024) as usize,
             )),
         )
         .route(

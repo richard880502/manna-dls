@@ -838,7 +838,7 @@ pub async fn update(
         .await?;
     }
     tx.commit().await?;
-    attachments::forget_objects(state, &forget).await;
+    crate::storage::forget(state, &forget).await;
     detail_of(&state.db, teacher_id, id).await
 }
 
@@ -871,7 +871,7 @@ pub async fn delete(state: &AppState, teacher_id: i64, id: i64) -> AppResult<()>
     )
     .await?;
     tx.commit().await?;
-    attachments::forget_objects(state, &keys).await;
+    crate::storage::forget(state, &keys).await;
     Ok(())
 }
 

@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 use super::{Failed, Run};
 use crate::ai::pipeline::AiContextItem;
 use crate::audit::log_usage;
-use crate::error::{AppError, AppResult};
+use crate::error::AppResult;
 use crate::lesson_text::ObjectiveType;
 use crate::teaching_context::track_label;
 use crate::worksheet::store::{self, VersionSource};
@@ -71,11 +71,7 @@ pub(super) async fn save(run: &Run, sheet: Assembled, log: Value) -> AppResult<(
         notices: sheet.notices,
         class_design: None,
     };
-    content.normalise().map_err(|e| {
-        AppError::Internal(anyhow::anyhow!(
-            "generated worksheet failed validation: {e}"
-        ))
-    })?;
+    store::normalise_own(&mut content, "generated worksheet")?;
     let saved = store::save(db, ws.id, &content, None, &VersionSource::Generate).await?;
     store::set_generated(db, ws.id).await?;
     super::notify_ready(run, "worksheet_ready").await;
@@ -115,11 +111,7 @@ pub(super) async fn put_back(
     block.title = previous.title.clone();
     block.objective_ids = previous.objective_ids.clone();
     // A 差異化學習單 has the new block in all its versions, with the same questions.
-    let levels = if next.levels.is_empty() {
-        vec![Level::Standard]
-    } else {
-        next.levels.clone()
-    };
+    let levels = next.printed_levels();
     for (i, item) in block.items.iter_mut().enumerate() {
         item.id = format!("{}-r{}i{}", old.id, run.run_no, i + 1);
         item.levels = levels.clone();
@@ -135,9 +127,7 @@ pub(super) async fn put_back(
     let block_ids = vec![old.id.clone()];
     next.notices.extend(notices);
     next.notices.dedup();
-    next.normalise().map_err(|e| {
-        AppError::Internal(anyhow::anyhow!("regenerated block failed validation: {e}"))
-    })?;
+    store::normalise_own(&mut next, "regenerated block")?;
     let source = match interaction_id {
         Some(interaction_id) => VersionSource::Regenerate {
             interaction_id,

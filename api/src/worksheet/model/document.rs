@@ -1105,6 +1105,15 @@ impl Content {
         self.chosen.as_ref().map_or(own, |chosen| &chosen.settings)
     }
 
+    /// The worksheet's versions, in order (一般版 when none is set).
+    pub fn printed_levels(&self) -> Vec<Level> {
+        if self.levels.is_empty() {
+            vec![Level::Standard]
+        } else {
+            self.levels.clone()
+        }
+    }
+
     /// Checks what a client sent and puts labels and levels in canonical order. Labels must come
     /// from the spec's sets here too, so an edit can never introduce another one.
     pub fn normalise(&mut self) -> Result<(), String> {

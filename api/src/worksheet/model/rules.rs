@@ -117,54 +117,48 @@ pub fn resolve(settings: &Settings, material: &Material, has_objectives: bool) -
 
 // ---------------------------------------------------------------- titles and file names
 
-/// The worksheet's printed title: the material's title when it has one.
-pub fn auto_title(material: &Material) -> String {
+/// "{material title}: {name}", or the name alone when the material has no title.
+fn titled(material: &Material, name: &str) -> String {
     let t = material.title.trim();
     if t.is_empty() {
-        "Worksheet".to_string()
+        name.to_string()
     } else {
-        format!("{t}: Worksheet")
+        format!("{t}: {name}")
     }
+}
+
+/// The file name "{base} {name}", or the name alone when there is no base.
+fn filename_of(base: &str, name: &str) -> String {
+    if base.is_empty() {
+        name.to_string()
+    } else {
+        safe_filename(&format!("{base} {name}"))
+    }
+}
+
+/// The worksheet's printed title: the material's title when it has one.
+pub fn auto_title(material: &Material) -> String {
+    titled(material, "Worksheet")
 }
 
 /// The title of a 單字學習單 (#642), like [`auto_title`].
 pub fn vocabulary_title(material: &Material) -> String {
-    let t = material.title.trim();
-    if t.is_empty() {
-        "Vocabulary".to_string()
-    } else {
-        format!("{t}: Vocabulary")
-    }
+    titled(material, "Vocabulary")
 }
 
 /// Its file name, like [`auto_filename`].
 pub fn vocabulary_filename(material: &Material) -> String {
-    let t = material.title.trim();
-    if t.is_empty() {
-        "單字學習單".to_string()
-    } else {
-        safe_filename(&format!("{t} 單字學習單"))
-    }
+    filename_of(material.title.trim(), "單字學習單")
 }
 
 /// The title of a 句型學習單 (#642): never the pattern, which the students may have to find.
 pub fn pattern_title(material: &Material) -> String {
-    let t = material.title.trim();
-    if t.is_empty() {
-        "Sentence Pattern".to_string()
-    } else {
-        format!("{t}: Sentence Pattern")
-    }
+    titled(material, "Sentence Pattern")
 }
 
 /// Its file name, like [`auto_filename`].
 pub fn pattern_filename(material: &Material) -> String {
-    let t = material.title.trim();
-    if t.is_empty() {
-        "句型學習單".to_string()
-    } else {
-        safe_filename(&format!("{t} 句型學習單"))
-    }
+    filename_of(material.title.trim(), "句型學習單")
 }
 
 /// Characters a file name may not contain on common systems are replaced.
@@ -194,9 +188,5 @@ pub fn auto_filename(material: &Material, lesson_title: Option<&str>) -> String 
     .into_iter()
     .find(|s| !s.is_empty())
     .unwrap_or("");
-    if base.is_empty() {
-        "學習單".to_string()
-    } else {
-        safe_filename(&format!("{base} 學習單"))
-    }
+    filename_of(base, "學習單")
 }

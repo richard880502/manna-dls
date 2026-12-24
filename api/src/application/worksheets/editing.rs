@@ -279,14 +279,6 @@ pub async fn undo_block(
         block_ids: vec![block_id.to_string()],
     };
     let saved = store::insert_version(&mut tx, id, &content, &source).await?;
-    let pictures = images::undo::snapshot(&mut *tx, id).await?;
-    store::set_version_pictures(
-        &mut *tx,
-        id,
-        saved.version_no,
-        &images::undo::snapshot_pictures(&pictures),
-    )
-    .await?;
     store::mark_undone(&mut *tx, step.id, saved.version_no).await?;
     if let Some(proposal_id) = step.proposal_id {
         sqlx::query(

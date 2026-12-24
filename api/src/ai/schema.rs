@@ -4,6 +4,18 @@
 
 use serde_json::{json, Value};
 
+pub(crate) fn string() -> Value {
+    json!({ "type": "string" })
+}
+
+pub(crate) fn integer() -> Value {
+    json!({ "type": "integer" })
+}
+
+pub(crate) fn array(items: Value) -> Value {
+    json!({ "type": "array", "items": items })
+}
+
 pub(crate) fn b() -> Value {
     json!({ "type": "boolean" })
 }

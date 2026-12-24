@@ -11,8 +11,8 @@
 //!   the material ([`draft`]). The two kinds are drafted one after the other ([`Stage`]): the
 //!   內容目標 first; once the teacher decided them, a second request drafts the 語言目標 from
 //!   the ones she kept (which reading, listening, speaking or writing shows that students reached
-//!   them; strategy first, R2). The server checks R1 by rule ([`check_rules`]); a second call
-//!   judges R3 for every draft on its own ([`evaluate_check`]); only drafts that pass both are
+//!   them; strategy first, R2). The server checks R1 by rule ([`check_rules_after`]); a second
+//!   call judges R3 for every draft on its own ([`evaluate_check`]); only drafts that pass both are
 //!   shown, and when the asked-for group is left without one the server drafts once more. The
 //!   teacher's 採用／修改／改寫 goes to `POST /api/ai/:id/decision`.
 
@@ -1087,7 +1087,7 @@ mod tests {
         );
     }
 
-    /// The same cases as `printedObjective` in web/src/__tests__/worksheetPrint.test.ts: the
+    /// The same cases as `printedObjective` in web/src/__tests__/worksheetPrint.test.tsx: the
     /// preview and the exports print a line the same way.
     #[test]
     fn an_i_can_line_says_what_the_student_can_do() {

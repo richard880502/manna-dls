@@ -163,26 +163,16 @@ pub const MAX_REQUEST_CHARS: usize = 2000;
 /// A session's default title from the first request: at most this many characters.
 pub const AUTO_TITLE_CHARS: usize = 40;
 
-/// Labels the pages send as a request when the teacher typed nothing: the server's chip labels
-/// and the home page's chips and tool names. Such a request is no 「教師的要求」. 差異化學習單 was
-/// called 分層練習 before: a page loaded before the rename still sends the old name.
-const BARE_LABELS: [&str; 17] = [
-    "做學習單",
-    "設計評量",
-    "規劃教學活動",
-    "找教學資源",
-    "直接問 AI",
-    "修改學習單",
-    "閱讀理解題",
-    "差異化學習單",
+/// Labels the pages send as a request when the teacher typed nothing, besides the
+/// [`TurnKind::label`] of each kind: the home page's chips and tool names. Such a request is no
+/// 「教師的要求」. 差異化學習單 was called 分層練習 before: a page loaded before the rename still sends
+/// the old name, so a renamed label adds its old name here.
+const BARE_LABELS: [&str; 6] = [
     "分層練習",
     "課堂活動",
-    "教學套件",
     "學習單",
     "完整學習單",
     "照我的學習單做",
-    "單字學習單",
-    "句型學習單",
     ACTIVITY_FROM_WORKSHEET,
 ];
 
@@ -190,9 +180,14 @@ const BARE_LABELS: [&str; 17] = [
 /// conversation (#351): a label, not a request of the teacher's.
 pub const ACTIVITY_FROM_WORKSHEET: &str = "依這份學習單做課堂活動";
 
-/// Whether a request is only a chip or tool label.
+/// Whether a request is only a chip or tool label. Chat's label does not count: an empty chat
+/// message is refused, so its label is never a request.
 pub fn is_bare_label(request: &str) -> bool {
-    BARE_LABELS.contains(&request.trim())
+    let request = request.trim();
+    BARE_LABELS.contains(&request)
+        || TurnKind::ALL
+            .into_iter()
+            .any(|kind| kind != TurnKind::Chat && kind.label() == request)
 }
 
 /// The 「教師的要求」 of a request: trimmed, at most [`MAX_REQUEST_CHARS`], and empty when it is

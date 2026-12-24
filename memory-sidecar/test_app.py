@@ -14,8 +14,8 @@ import app
 GROUP = "manna_t1_r2_0123456789ab"
 HABIT = {"id": 1, "kind": "choice_options", "value": "3",
     "statement": "選擇題使用 3 個選項。", "valid_at": "2026-11-19T09:00:00Z", "interaction_id": 1}
-# Mirror of api/src/memory/graph.rs (sanitize_chat / sanitize_embeddings): the forwarder
-# refuses any other field, so the SDK calls Graphiti makes must stay inside these sets.
+# Mirror of api/src/memory/graph/forwarder.rs (sanitize_chat / sanitize_embeddings): the
+# forwarder refuses any other field, so the SDK calls Graphiti makes must stay inside these sets.
 CHAT_FIELDS = {"model", "messages", "temperature", "max_tokens", "response_format", "n"}
 EMBEDDING_FIELDS = {"model", "input", "encoding_format"}
 

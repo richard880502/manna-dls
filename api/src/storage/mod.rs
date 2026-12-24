@@ -83,6 +83,32 @@ pub fn write_failed() -> AppError {
     AppError::Unavailable("檔案沒有存成功（儲存空間暫時無法使用），請稍後再試。".into())
 }
 
+/// Stores a re-encoded picture under a new random key in `folder` and returns the key.
+pub async fn put_picture(storage: &dyn Storage, folder: &str, jpeg: &[u8]) -> AppResult<String> {
+    let token = crate::auth::new_token();
+    let key = format!("{folder}/{}.jpg", &token[..24]);
+    storage
+        .put(&key, "image/jpeg", Bytes::copy_from_slice(jpeg))
+        .await
+        .map_err(|e| {
+            tracing::error!(key, error = %e, "storing a picture failed");
+            write_failed()
+        })?;
+    Ok(key)
+}
+
+/// Deletes stored objects, best effort: a failure is logged and never undoes what was done.
+pub async fn forget(state: &AppState, keys: &[String]) {
+    let Some(storage) = state.storage.as_deref() else {
+        return;
+    };
+    for key in keys {
+        if let Err(e) = storage.delete(key).await {
+            tracing::warn!(key, error = %e, "removing a stored picture failed");
+        }
+    }
+}
+
 /// The bytes of a stored picture: 404 with `gone` when the object is not there, 503 when the
 /// storage is down.
 pub async fn bytes_of(state: &AppState, key: &str, gone: &'static str) -> AppResult<Vec<u8>> {

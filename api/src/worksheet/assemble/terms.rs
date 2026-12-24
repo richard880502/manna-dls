@@ -27,7 +27,8 @@ static TERM_PATTERNS: std::sync::LazyLock<Vec<regex::Regex>> = std::sync::LazyLo
         .collect()
 });
 
-/// Every text of a block the student or teacher reads, except quotes from the material.
+/// Every text of a block the student or teacher reads, except quotes from the material: the ones
+/// whose terms are counted, renamed and read as a reference.
 fn block_texts(b: &mut Block) -> Vec<&mut String> {
     let mut out: Vec<&mut String> = vec![&mut b.title, &mut b.instructions];
     for it in &mut b.items {
@@ -52,37 +53,13 @@ fn block_texts(b: &mut Block) -> Vec<&mut String> {
     out
 }
 
-/// The same texts, to read.
-fn block_strings(b: &Block) -> Vec<&str> {
-    let mut out = vec![b.title.as_str(), b.instructions.as_str()];
-    for it in &b.items {
-        out.extend([
-            it.prompt.as_str(),
-            it.answer.as_str(),
-            it.hint.as_str(),
-            it.frame.as_str(),
-            it.suggested_start.as_str(),
-            it.suggested_share.as_str(),
-        ]);
-        out.extend(it.options.iter().map(String::as_str));
-        for t in &it.tiers {
-            out.extend([t.prompt.as_str(), t.share.as_str()]);
-            out.extend(t.options.iter().chain(&t.start).map(String::as_str));
-        }
-    }
-    for s in &b.scaffolds {
-        out.push(s.content.as_str());
-        out.extend(s.steps.iter().map(String::as_str));
-    }
-    out
-}
-
 /// The texts of `blocks` ([`block_texts`]), one per line: a reference for [`unify_terms`].
-pub fn blocks_text(blocks: &[Block]) -> String {
+pub fn blocks_text(mut blocks: Vec<Block>) -> String {
     blocks
-        .iter()
-        .flat_map(block_strings)
+        .iter_mut()
+        .flat_map(block_texts)
         .filter(|t| !t.trim().is_empty())
+        .map(|t| t.as_str())
         .collect::<Vec<_>>()
         .join("\n")
 }
@@ -108,8 +85,8 @@ pub fn unify_terms(blocks: &mut [Block], reference: &[&str], mixed_only: bool) -
     for pattern in TERM_PATTERNS.iter() {
         let mut order: Vec<String> = Vec::new();
         let mut used: HashMap<String, usize> = HashMap::new();
-        for b in blocks.iter() {
-            for text in block_strings(b) {
+        for b in blocks.iter_mut() {
+            for text in block_texts(b) {
                 for c in pattern.captures_iter(text) {
                     let w = c[1].to_lowercase();
                     if !order.contains(&w) {
