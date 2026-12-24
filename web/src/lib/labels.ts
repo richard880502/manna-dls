@@ -38,8 +38,6 @@ export const AI_STATUS_FALLBACK: Record<Exclude<AiStatus, "shown">, string> = {
   disabled: "AI 功能目前未開放，你可以繼續手動完成。",
 };
 
-export const PRIVACY_HINT = "請不要輸入學生姓名或其他個人資料。";
-
 // ---- Teach & Record ----
 
 export const POLARITY_LABELS: Record<Polarity, string> = { good: "有好事", stuck: "有問題" };

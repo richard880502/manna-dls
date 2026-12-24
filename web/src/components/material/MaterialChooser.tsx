@@ -5,6 +5,7 @@ import { withTextOnly } from "../../lib/templates";
 import { ErrorText, LoadError, Loading } from "../common";
 import { MaterialAddForm, MaterialPicker, useMaterialLibrary } from "./MaterialLibrary";
 import { OcrFollow } from "./Ocr";
+import { materialTitle } from "../../lib/materials";
 
 export type { MaterialChoice, MaterialWay, PickedMaterial } from "../../api/types";
 
@@ -75,7 +76,7 @@ export function LibraryStep({
   if (reading) {
     return (
       <div className="ocr-upload">
-        <p className="quiet-note">已上傳「{reading.title.trim() || "未命名教材"}」。文字辨識好就會放進來。</p>
+        <p className="quiet-note">已上傳「{materialTitle(reading)}」。文字辨識好就會放進來。</p>
         <OcrFollow
           material={reading}
           onDone={(m) => {

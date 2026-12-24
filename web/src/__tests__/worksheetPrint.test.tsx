@@ -1,4 +1,4 @@
-// What the printed sheet says, the way the exports print it (api/src/worksheet/export.rs): the
+// What the printed sheet says, the way the exports print it (api/src/worksheet/export/): the
 // objectives under 「Today I can …」 without their own "I can", the choices lettered (A)–(D) once,
 // and a 選擇題 answer key with the letter of its choice. The individual choice cases are in
 // worksheetRules.test.ts.

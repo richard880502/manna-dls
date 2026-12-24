@@ -38,7 +38,7 @@ const labelOf: Record<string, string> = {
 const number = new Intl.NumberFormat("zh-TW");
 const label = (value: string) => labelOf[value] ?? value;
 const message = (error: unknown) => error instanceof RequestError ? error.message : "暫時無法連線，請再試一次。";
-const track = (value: string) => (SCHOOL_TRACK_LABELS as Record<string, string>)[value] ?? value;
+export const trackLabel = (value: string) => (SCHOOL_TRACK_LABELS as Record<string, string>)[value] ?? value;
 const untitled = (title: string) => title || "未命名學習單";
 /** Where a worksheet was started: the 備課對話 says from which page. */
 const entryLabel = (sheet: Worksheet) =>
@@ -195,7 +195,7 @@ function TeacherFacts({ teacher }: { teacher: Teacher }) {
   return (
     <dl className="research-facts" aria-label="老師資料">
       <div><dt>學習單</dt><dd>{number.format(teacher.worksheet_count)} 份</dd></div>
-      <div><dt>學校類型</dt><dd>{track(teacher.school_track)}</dd></div>
+      <div><dt>學校類型</dt><dd>{trackLabel(teacher.school_track)}</dd></div>
       <div><dt>教學經歷</dt><dd>{experienceFull(teacher)}</dd></div>
     </dl>
   );

@@ -2,10 +2,9 @@
 // teachers' comments behind a model's name, and the CSV download. Every number is already
 // aggregated by the API; this file only formats it.
 import { useCallback, useMemo, useState } from "react";
-import { SCHOOL_TRACK_LABELS } from "../lib/labels";
 import { research, type BlindModelStats, type BlindRoundSummary } from "./client";
 import { dayOf } from "./dashboardModel";
-import { LoadState, useLoad } from "./Dashboard";
+import { LoadState, trackLabel, useLoad } from "./Dashboard";
 
 /** The 結果種類 filter's choices; the empty value means no filter. */
 const KINDS: [string, string][] = [
@@ -25,7 +24,6 @@ const pct = (value: number | null) => value === null ? "—" : `${Math.round(val
 const seconds = (value: number | null) => value === null ? "—" : `${value.toFixed(1)} 秒`;
 /** A mean, two decimals. */
 const mean = (value: number | null) => value === null ? "—" : value.toFixed(2);
-const trackLabel = (value: string) => (SCHOOL_TRACK_LABELS as Record<string, string>)[value] ?? value;
 /** `2026-12-18` as `12/18`, for the round's label. */
 const stamp = (at: string) => dayOf(at).slice(5).replace("-", "/");
 /** Which round, when it started, and whether it is still running. */

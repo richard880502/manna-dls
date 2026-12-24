@@ -84,7 +84,6 @@ export const TEMPLATE_FILTERS: ReadonlyArray<{ id: string; label: string; icon: 
   { id: "zh", label: "中文指示", icon: "speech", lang: "中文" },
 ];
 
-export const cardTitle = (c: { title: string }) => c.title.trim() || "未命名教材";
 export const templateCardTitle = (c: { title: string }) => c.title.trim() || "未命名的範本";
 
 /** 「4 區」「英文指示」「閱讀理解」, one item each; 「讀取中」 and 「沒有讀成功」 while it is not ready. */

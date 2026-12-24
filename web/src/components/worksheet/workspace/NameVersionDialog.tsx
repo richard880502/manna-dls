@@ -1,8 +1,9 @@
 import { useId, useState } from "react";
-import { api, errorMessage } from "../../../api/client";
+import { api } from "../../../api/client";
 import type { WsSnapshot } from "../../../api/types";
 import { Dialog, DialogCancel, useDialogGuard } from "../../Dialog";
 import { ErrorText } from "../../common";
+import { useAction } from "../../../lib/useAction";
 
 /** Version names are at most this long (the server answers 400 beyond it). */
 export const VERSION_NAME_MAX = 60;
@@ -59,15 +60,12 @@ function NameVersionForm({
 }) {
   const id = useId();
   const [name, setName] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { busy, error, setError, run } = useAction();
   const [placeholder] = useState(() => defaultVersionName());
   useDialogGuard({ busy, dirty: false });
 
   async function save() {
-    setBusy(true);
-    setError(null);
-    try {
+    await run(async () => {
       let base = baseVersionNo;
       const flushed = await flush?.();
       if (flushed && !flushed.ok) {
@@ -77,11 +75,7 @@ function NameVersionForm({
       if (flushed?.versionNo !== undefined) base = flushed.versionNo;
       const trimmed = name.trim();
       onSaved(await api.createWorksheetSnapshot(worksheetId, { ...(trimmed ? { name: trimmed } : {}), base_version_no: base }));
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
+    });
   }
 
   return (

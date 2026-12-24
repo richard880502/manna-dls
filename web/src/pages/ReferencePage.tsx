@@ -3,12 +3,13 @@ import { adminLibraryApi } from "../api/client";
 import type { MaterialCard as MaterialCardData } from "../api/types";
 import { MaterialBrowser } from "../components/library/BrowsePanel";
 import { MoreMenu, UseMaterialMenu } from "../components/library/Cards";
-import { PREVIEW, cardTitle, unusableReason, usableMaterial } from "../components/library/labels";
+import { PREVIEW, unusableReason, usableMaterial } from "../components/library/labels";
 import { PLATFORM_MATERIAL_DELETE_NOTE, PlatformDeleteDialog } from "../components/library/PlatformDeleteDialog";
 import { MaterialViewer } from "../components/material/MaterialViewer";
 import { useApp } from "../context/AppContext";
 import { can } from "../lib/permissions";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
+import { materialTitle } from "../lib/materials";
 
 /**
  * 平台教材 (/reference): the knowledge base's materials (課綱, 詞彙表, past 學測／統測 papers…).
@@ -51,7 +52,7 @@ export function ReferencePage() {
         refreshSignal={changed}
         empty={<p className="empty-line">知識庫還沒有教材。</p>}
         renderActions={(card) => {
-          const title = cardTitle(card);
+          const title = materialTitle(card);
           return (
             <>
               <button
@@ -68,15 +69,8 @@ export function ReferencePage() {
               {manages && (
                 <MoreMenu
                   label={`更多動作「${title}」`}
-                  items={[
-                    {
-                      label: "刪除",
-                      onSelect: (from) => {
-                        opener.current = from;
-                        setDeleting(card);
-                      },
-                    },
-                  ]}
+                  opener={opener}
+                  items={[{ label: "刪除", onSelect: () => setDeleting(card) }]}
                 />
               )}
             </>
@@ -91,7 +85,7 @@ export function ReferencePage() {
       />
       {deleting && (
         <PlatformDeleteDialog
-          title={cardTitle(deleting)}
+          title={materialTitle(deleting)}
           note={PLATFORM_MATERIAL_DELETE_NOTE}
           remove={() => adminLibraryApi.deleteMaterial(deleting.id)}
           returnFocus={backToOpener}
@@ -99,7 +93,7 @@ export function ReferencePage() {
           onDone={() => {
             if (viewing === deleting.id) setViewing(null);
             setDeleting(null);
-            setNotice(`已永久刪除「${cardTitle(deleting)}」。`);
+            setNotice(`已永久刪除「${materialTitle(deleting)}」。`);
             setChanged((n) => n + 1);
           }}
         />

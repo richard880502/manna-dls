@@ -1,31 +1,25 @@
 import { useId, useState, type ReactNode } from "react";
 import type { QueueInfo, RunProgress } from "../api/types";
-import { api, errorMessage } from "../api/client";
+import { api } from "../api/client";
 import { PROGRESS_WORDS, QUEUE_WORDS, announcement, estimateText, queueText, stepText } from "../lib/progress";
 import { useConfirmFocus } from "../lib/useConfirmFocus";
 import { ErrorText } from "./common";
 import { Icon } from "./Icon";
+import { useAction } from "../lib/useAction";
 
 /** 「排隊中…」 with 取消排隊 (an in-page confirm); `onCancelled` refreshes the page after the job is cancelled. */
 export function QueueLine({ queue, onCancelled }: { queue: QueueInfo; onCancelled?: () => void }) {
   const [asking, setAsking] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { busy, error, run } = useAction();
   const { triggerRef, safeRef } = useConfirmFocus(asking);
   async function cancel() {
     if (busy) return;
-    setBusy(true);
-    setError(null);
-    try {
+    const result = await run(async () => {
       await api.cancelAiJob(queue.job_id);
       setAsking(false);
       onCancelled?.();
-    } catch (err) {
-      setError(errorMessage(err));
-      setAsking(false);
-    } finally {
-      setBusy(false);
-    }
+    });
+    if (!result.ok) setAsking(false);
   }
   return (
     <div className="run-progress-queue">

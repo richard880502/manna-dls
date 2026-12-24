@@ -15,6 +15,17 @@ export function DemoBanner() {
 }
 
 
+/** The button under a list that has more pages. */
+export function ShowMoreButton({ busy, disabled = busy, onMore }: { busy: boolean; disabled?: boolean; onMore: () => void }) {
+  return (
+    <p className="lib-more">
+      <button type="button" className="secondary-button" disabled={disabled} onClick={onMore}>
+        {busy ? "載入中…" : "顯示更多"}
+      </button>
+    </p>
+  );
+}
+
 export function ErrorText({ message }: { message: string | null | undefined }) {
   if (!message) return null;
   return (

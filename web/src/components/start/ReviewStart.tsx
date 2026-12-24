@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { api, errorMessage } from "../../api/client";
-import type { MaterialDetail, Unit } from "../../api/types";
+import type { DraftUploadNote, MaterialDetail, Unit } from "../../api/types";
 import {
   DRAFT_LAYOUT_WAIT,
   DRAFT_OCR_EMPTY,
@@ -13,7 +13,6 @@ import {
 import { emptyHomeDraft, saveHomeDraft, type HomeDraft } from "../../lib/longMaterial";
 import { canRunOcr, ocrFailed, ocrOpen } from "../../lib/ocr";
 import {
-  NO_EDIT,
   ROW_ARTICLE_MIMIC,
   ROW_TOOL,
   STEP_CONFIRM,
@@ -64,7 +63,8 @@ import { ArticleOptions, AttachDialog, PrivacyReminder, choiceTitle, type Attach
 import { useDialogOpener } from "../material/useDialogOpener";
 import { materialFields } from "../material/MaterialChooser";
 import { OcrFollow } from "../material/Ocr";
-import { StartAnswers, StartCard, StartOption, StartOptions } from "./StartCard";
+import { NoEdit, StartAnswers, StartCard, StartOption, StartOptions } from "./StartCard";
+import { useAction } from "../../lib/useAction";
 
 type ReviewStep = "draft" | "article" | "confirm";
 
@@ -74,6 +74,16 @@ type ReviewRow = { key: StepKey; label: string; value: string };
 
 /** The questions in the order they are asked; 最後確認 is the last card. */
 const STEPS: readonly ReviewStep[] = ["draft", "article", "confirm"];
+
+/**
+ * Why Manna cannot read an uploaded draft; null while it is still being recognised or when its text
+ * can be used. A file over the review's limit already (`draft_note`) is said now, not after a submit.
+ */
+function unreadable(file: MaterialDetail, note: DraftUploadNote | null): string | null {
+  if (ocrOpen(file.ocr)) return null;
+  if (note?.reason === "too_long") return note.message;
+  return file.text_status === "ready" && !file.text_truncated ? null : REVIEW_UNREADABLE;
+}
 
 /** 貼上初稿: the two fields of the old form, in the dialog the window opens. */
 function PasteForm({
@@ -150,12 +160,11 @@ export function ReviewStart({
   /** The answered row whose card is open again (「改」). */
   const [editing, setEditing] = useState<StepKey | null>(null);
   const [dialog, setDialog] = useState<ReviewDialog | null>(null);
-  const [busy, setBusy] = useState(false);
+  /** The submit of the last question: its busy state and its own failure. */
+  const { busy, error, setError, run } = useAction();
   const [uploading, setUploading] = useState(false);
   /** What the draft question says: a wrong extension, a failed request, a file Manna cannot read. */
   const [uploadError, setUploadError] = useState<string | null>(null);
-  /** What the last question says: the submit's own failure. */
-  const [error, setError] = useState<string | null>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const { openDialog, returnFocus } = useDialogOpener<ReviewDialog>(setDialog, headingRef);
@@ -168,31 +177,17 @@ export function ReviewStart({
   const draftNote = draft.method === "upload" ? draft.draftNote : null;
   const ocrReading = source !== null && ocrOpen(source.ocr);
   const ocrDown = source !== null && ocrFailed(source.ocr);
-  // Over the review's limit already (`draft_note`): said now, not after a submit.
-  const tooLong = draftNote?.reason === "too_long";
-  const sourceReady =
-    source !== null &&
-    source.text_status === "ready" &&
-    !source.text_truncated &&
-    !ocrReading &&
-    !tooLong;
+  const refusal = source === null ? null : unreadable(source, draftNote);
+  const sourceReady = source !== null && !ocrReading && refusal === null;
   const fromFileText = sourceReady && source !== null && canRunOcr(source) && source.text_source !== "ocr";
   // Why the file's own text is cut: the server's reason first; a run that read nothing is done.
   const fileTextLine =
     draftNote?.message ??
     (ocrDown ? DRAFT_OCR_FAILED : source?.ocr?.status === "done" ? DRAFT_OCR_EMPTY : DRAFT_OCR_OFF);
   // A file Manna cannot read at all keeps the question open, and says why.
-  const refused =
-    source !== null &&
-    !ocrOpen(source.ocr) &&
-    !(source.text_status === "ready" && !source.text_truncated && draftNote?.reason !== "too_long");
+  const refused = refusal !== null;
   // A failed run says why itself (OcrFollow carries the reason and 再試一次).
-  const refusedLine =
-    refused && !ocrDown
-      ? draftNote?.reason === "too_long"
-        ? draftNote.message
-        : REVIEW_UNREADABLE
-      : null;
+  const refusedLine = ocrDown ? null : refusal;
 
   const draftAnswered =
     (draft.method === "paste" && draft.draft.trim() !== "") ||
@@ -296,11 +291,9 @@ export function ReviewStart({
       const uploaded = await api.uploadLibraryMaterial(file, { read_layout: true });
       const note = uploaded.draft_note ?? null;
       // A file refused at once is not stored: the draft she had stays, and the reason is said here.
-      const unusable =
-        !ocrOpen(uploaded.ocr) &&
-        !(uploaded.text_status === "ready" && !uploaded.text_truncated && note?.reason !== "too_long");
-      if (unusable) {
-        setUploadError(note?.reason === "too_long" ? note.message : REVIEW_UNREADABLE);
+      const why = unreadable(uploaded, note);
+      if (why !== null) {
+        setUploadError(why);
         // The question did not change: the disabled option buttons gave the focus to the body.
         headingRef.current?.focus({ preventScroll: true });
         return;
@@ -318,9 +311,7 @@ export function ReviewStart({
 
   async function submit() {
     if (busy || uploading || ocrReading || !passage || !draftInput) return;
-    setBusy(true);
-    setError(null);
-    try {
+    await run(async () => {
       const { id: reviewId } = await api.draftReviews.create({ ...passage, ...draftInput, unit_id: unitId });
       // The review exists now: Back must not offer the same check again, and the home draft written
       // below makes Back open 「今天想準備什麼？」 without taking the focus.
@@ -334,27 +325,17 @@ export function ReviewStart({
         startError = errorMessage(err);
       }
       navigate(`/draft-reviews/${reviewId}`, { state: { startError } });
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
+    });
   }
 
   const quietRow =
     editingStep !== null && current === editingStep ? (
-      <div className="start-quiet">
-        <button
-          type="button"
-          className="text-link is-plain"
-          onClick={() => {
-            setEditing(null);
-            setUploadError(null);
-          }}
-        >
-          {NO_EDIT}
-        </button>
-      </div>
+      <NoEdit
+        onClick={() => {
+          setEditing(null);
+          setUploadError(null);
+        }}
+      />
     ) : null;
 
   function draftCard() {

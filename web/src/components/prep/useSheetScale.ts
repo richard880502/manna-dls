@@ -16,7 +16,7 @@ export const SCALE_MAX = 1.5;
  */
 export const SheetScaleContext = createContext(1);
 
-function remPx(): number {
+export function remPx(): number {
   try {
     return parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
   } catch {

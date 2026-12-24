@@ -1,4 +1,4 @@
-// 我的學習單版型 (docs/WORKSHEET_TEMPLATES_CONTRACT.md, "Frontend"; now 學習單範本's 我的範本 tab, library
+// 我的學習單版型 (docs/api/worksheets.md 「Phase 2.5：我的學習單版型」; now 學習單範本's 我的範本 tab, library
 // contract): upload a worksheet, the cards with their state, polling while Manna reads), the template page
 // (edit, reorder, toggles, save as a new version, delete, failed and retry), and the 照我的版型 select on the worksheet settings view.
 import { screen, waitFor, within } from "@testing-library/react";

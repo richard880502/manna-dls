@@ -59,9 +59,6 @@
   /* The softer tints of the third and fourth prep cards (sampled from the mock); dark ink on them (11:1 and 14:1). */
   --color-card-green: #a8ce7b;
   --color-card-pink: #f1c9da;
-  --color-lupine-blue-wash: #e8ebf8;
-  --color-lupine-green-wash: #e6f0d9;
-  --color-lupine-pink-wash: #f9e9f1;
   --color-lupine-leaf: #4f8a3a;
 
   /* ---------- colour: Manna's gold (only anything the AI contributed; a thin edge or a small mark) ---------- */
@@ -182,11 +179,9 @@
   --top-bar-h: 3.5rem; /* 56: the top bar (narrow screens; the in-class console) */
   --top-h: var(--top-bar-h); /* what sticky things clear at the top: the top bar, when there is one */
   --shell-left: 0rem; /* where the page starts: fixed panels sit right of the sidebar */
-  --container-narrow: 50rem; /* 800: one-column pages (the home, the create flow, the shell's narrow views) */
+  --container-narrow: 50rem; /* 800: the create form; the conversation column beside a worksheet */
   --container-prep: 54rem; /* 864: the prep conversation column */
-  --container: 65rem; /* 1040: list pages */
-  --container-wide: 75rem; /* 1200: working pages with two columns */
-  --container-gallery: 80rem; /* 1280: 我的備課, a wall of cards (four across at 1280) */
+  --container-wide: 75rem; /* 1200: every page's frame and the top bar (#565) */
   --container-console: 55rem; /* 880: the in-class console */
   --gutter: 2.5rem;
   --card-pad: var(--space-lg);

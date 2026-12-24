@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, type ReactNode } from "react";
+import { useEffect, useId, useRef, type ReactNode, type RefObject } from "react";
 import { Link } from "react-router";
 import type { MaterialCard as MaterialCardData, TemplateCard as TemplateCardData } from "../../api/types";
 import { TOOLS, TOOL_NAME, toolMaterialPath } from "../../lib/create";
@@ -8,7 +8,6 @@ import { usePopover } from "../Popover";
 import {
   TEMPLATE_AREA_LABEL,
   USE_MATERIAL,
-  cardTitle,
   fileTypeLabel,
   materialCardMeta,
   templateCardMeta,
@@ -17,6 +16,7 @@ import {
 import { MetaList } from "../MetaList";
 import { Highlighted } from "../search/Highlighted";
 import { MatchNote } from "../search/MatchNote";
+import { materialTitle } from "../../lib/materials";
 
 const TAGS_SHOWN = 3;
 
@@ -102,7 +102,7 @@ export function MaterialCard({ card, actions, q }: { card: MaterialCardData; act
         </div>
         <div className="lib-card-body">
           <h3 className="lib-card-title clamp-2" id={`${ids}-title`}>
-            <Highlighted text={cardTitle(card)} q={q} />
+            <Highlighted text={materialTitle(card)} q={q} />
           </h3>
           <MatchNote match={card.match} q={q} />
           <MetaList className="lib-card-meta" items={materialCardMeta(card)} />
@@ -202,7 +202,7 @@ export function UseMaterialMenu({
     onOpened?.();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only when it mounts
   }, []);
-  const name = cardTitle(card);
+  const name = materialTitle(card);
   return (
     <div className="popover-root lib-use" ref={rootRef} onBlur={onBlur}>
       <button
@@ -239,13 +239,18 @@ export function UseMaterialMenu({
   );
 }
 
-/** A small popover of quiet actions behind 「⋯」 (改名, 刪除). Each gets the ⋯ button, to give focus back to. */
+/**
+ * A small popover of quiet actions behind 「⋯」 (改名, 刪除). The ⋯ button is stored in `opener` before an
+ * action runs, to give focus back to.
+ */
 export function MoreMenu({
   label,
+  opener,
   items,
 }: {
   label: string;
-  items: Array<{ label: string; onSelect: (trigger: HTMLButtonElement | null) => void }>;
+  opener: RefObject<HTMLElement | null>;
+  items: Array<{ label: string; onSelect: () => void }>;
 }) {
   const ids = useId();
   const { open, toggle, close, rootRef, triggerRef, onBlur } = usePopover();
@@ -272,7 +277,8 @@ export function MoreMenu({
               className="popover-item"
               onClick={() => {
                 close();
-                item.onSelect(triggerRef.current);
+                opener.current = triggerRef.current;
+                item.onSelect();
               }}
             >
               {item.label}

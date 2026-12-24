@@ -1,7 +1,7 @@
-import { useState } from "react";
-import { api, errorMessage } from "../../api/client";
+import { api } from "../../api/client";
 import { saveBlob } from "../../lib/download";
 import { ErrorText } from "../common";
+import { useAction } from "../../lib/useAction";
 
 export const KIT_DOWNLOAD_LABEL = "下載教學套件 (DOCX)";
 export const ACTIVITY_DOWNLOAD_LABEL = "下載課堂活動 (DOCX)";
@@ -21,20 +21,13 @@ function DocxDownload({
   waiting?: string;
   fetchFile: () => Promise<{ blob: Blob; filename: string }>;
 }) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { busy, error, run } = useAction();
 
   async function download() {
-    setBusy(true);
-    setError(null);
-    try {
+    await run(async () => {
       const { blob, filename } = await fetchFile();
       saveBlob(blob, filename);
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
+    });
   }
 
   return (

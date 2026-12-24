@@ -2,7 +2,7 @@ import { date } from "../lib/time";
 import { useLoad } from "../lib/useLoad";
 import { useCallback, useId, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
-import { api, errorMessage } from "../api/client";
+import { api } from "../api/client";
 import type { Lesson, LessonRun, UnitLesson } from "../api/types";
 import { ErrorText, LoadError, Loading } from "../components/common";
 import { Dialog, useDialogGuard } from "../components/Dialog";
@@ -16,6 +16,7 @@ import { useActiveClass } from "../context/useActiveClass";
 import { usedByText } from "../lib/classes";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
 import type { LibraryLocationState } from "./LibraryPage";
+import { useAction } from "../lib/useAction";
 
 /** 「高一 3 班、高一 7 班上過」 for one lesson, from the teacher's finished runs. */
 function taughtBy(runs: LessonRun[], lessonId: number): string {
@@ -47,8 +48,7 @@ function NewLessonForm({
   const ids = useId();
   const [title, setTitle] = useState("");
   const [lessonDate, setLessonDate] = useState("");
-  const [creating, setCreating] = useState(false);
-  const [createError, setCreateError] = useState<string | null>(null);
+  const { busy: creating, error: createError, setError: setCreateError, run } = useAction();
   const requestClose = useDialogGuard({ busy: creating, dirty: title.trim() !== "" || lessonDate !== "" });
 
   async function onCreate(event: FormEvent) {
@@ -58,19 +58,14 @@ function NewLessonForm({
       setCreateError("請輸入課例名稱。");
       return;
     }
-    setCreating(true);
-    setCreateError(null);
-    try {
+    await run(async () => {
       onCreated(
         await api.createLesson(unitId, {
           title: trimmed,
           ...(lessonDate ? { lesson_date: lessonDate } : {}),
         }),
       );
-    } catch (err) {
-      setCreateError(errorMessage(err));
-      setCreating(false);
-    }
+    }, { keepBusyOnSuccess: true });
   }
 
   return (
@@ -205,21 +200,10 @@ export function UnitPage() {
             <h1 id="unit-heading">{unit.title}</h1>
             <MoreMenu
               label={`更多動作「${unit.title}」`}
+              opener={menuOpener}
               items={[
-                {
-                  label: "改名",
-                  onSelect: (from) => {
-                    menuOpener.current = from;
-                    setRenamingUnit(true);
-                  },
-                },
-                {
-                  label: "刪除",
-                  onSelect: (from) => {
-                    menuOpener.current = from;
-                    setDeletingUnit(true);
-                  },
-                },
+                { label: "改名", onSelect: () => setRenamingUnit(true) },
+                { label: "刪除", onSelect: () => setDeletingUnit(true) },
               ]}
             />
           </div>
@@ -295,21 +279,10 @@ export function UnitPage() {
                   {runs && <span>{taughtBy(runs, lesson.id)}</span>}
                   <MoreMenu
                     label={`更多動作「${lesson.title}」`}
+                    opener={menuOpener}
                     items={[
-                      {
-                        label: "改名",
-                        onSelect: (from) => {
-                          menuOpener.current = from;
-                          setRenamingLesson(lesson);
-                        },
-                      },
-                      {
-                        label: "刪除",
-                        onSelect: (from) => {
-                          menuOpener.current = from;
-                          setDeletingLesson(lesson);
-                        },
-                      },
+                      { label: "改名", onSelect: () => setRenamingLesson(lesson) },
+                      { label: "刪除", onSelect: () => setDeletingLesson(lesson) },
                     ]}
                   />
                 </div>

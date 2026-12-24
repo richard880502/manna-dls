@@ -29,6 +29,7 @@ import { ANSWER_FORMATS, BLOCK_KIND_LABEL, toggleIn } from "../lib/worksheet";
 import { useAction } from "../lib/useAction";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
 import { MetaList } from "../components/MetaList";
+import { materialTitle } from "../lib/materials";
 
 const ITEM_COUNTS = Array.from({ length: MAX_ITEMS - MIN_ITEMS + 1 }, (_, i) => MIN_ITEMS + i);
 
@@ -200,7 +201,7 @@ function TemplateWorkspace({ id }: { id: number }) {
       <p className="quiet-note template-source">
         {source ? (
           <>
-            從「{source.title.trim() || "未命名教材"}」讀出來的。
+            從「{materialTitle(source)}」讀出來的。
             <button
               type="button"
               className="text-link is-plain"
@@ -357,23 +358,17 @@ function TemplateWorkspace({ id }: { id: number }) {
 function PlatformTemplate({ detail }: { detail: WsTemplateDetail }) {
   const navigate = useNavigate();
   const [viewing, setViewing] = useState(false);
-  const [copying, setCopying] = useState(false);
-  const [copyError, setCopyError] = useState<string | null>(null);
+  const { busy: copying, error: copyError, run } = useAction();
   const closeViewer = useCallback(() => setViewing(false), []);
   const source = detail.source_material;
   const content = detail.content;
   const ready = detail.status === "ready";
 
   async function copy() {
-    setCopying(true);
-    setCopyError(null);
-    try {
+    await run(async () => {
       const mine = await api.copyWorksheetTemplate(detail.id);
       navigate(`/templates/${mine.id}`);
-    } catch (err) {
-      setCopyError(errorMessage(err));
-      setCopying(false);
-    }
+    }, { keepBusyOnSuccess: true });
   }
 
   return (

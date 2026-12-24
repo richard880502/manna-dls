@@ -1,6 +1,4 @@
-import { useState } from "react";
 import { Link, useNavigate } from "react-router";
-import { errorMessage } from "../../api/client";
 import type { ClassNextAction } from "../../api/types";
 import { useApp } from "../../context/AppContext";
 import { nextLessonTitle } from "../../lib/classes";
@@ -8,24 +6,18 @@ import { startOrResumeRun } from "../../lib/runs";
 import { ErrorText } from "../common";
 import { MetaList } from "../MetaList";
 import { InstallHint } from "../record/InstallHint";
+import { useAction } from "../../lib/useAction";
 
 /** Starts a lesson in a class, which is already known here: nothing is asked. */
 export function useStartInClass(classId: number) {
   const navigate = useNavigate();
   const { setCurrentClassId } = useApp();
-  const [starting, setStarting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { busy: starting, error, run } = useAction();
 
   async function start(lessonId: number) {
-    setStarting(true);
-    setError(null);
-    setCurrentClassId(classId);
-    try {
+    await run(async () => {
       navigate(`/runs/${await startOrResumeRun(lessonId, classId)}`);
-    } catch (err) {
-      setError(errorMessage(err));
-      setStarting(false);
-    }
+    }, { keepBusyOnSuccess: true, onStart: () => setCurrentClassId(classId) });
   }
 
   return { start, starting, error };

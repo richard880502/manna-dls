@@ -1,4 +1,4 @@
-/* 我的學習單版型 (docs/WORKSHEET_TEMPLATES_CONTRACT.md): the section on 教材, the template page,
+/* 我的學習單版型 (docs/api/worksheets.md 「Phase 2.5：我的學習單版型」): the section on 教材, the template page,
    and the template parts of the worksheet generator. Ruled sections, no boxes; the only washes
    are Manna's (gold) while it reads a worksheet. */
 
@@ -168,14 +168,6 @@
 }
 
 /* ================= the worksheet generator ================= */
-.ws-picked {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--space-2xs) var(--space-sm);
-  margin-top: var(--space-md);
-}
-
 .ws-template-line {
   margin-top: var(--space-3xs);
 }

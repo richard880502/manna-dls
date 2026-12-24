@@ -314,11 +314,13 @@ export interface PrepTurn {
 export interface PrepSessionOptions {
   bloom?: Bloom[];
   question_count?: number;
+  /** 每個層次的題數（0–12，合計 3–30）；有它就不看 bloom 與 question_count */
   bloom_counts?: BloomCounts;
+  /** 固定標籤（選擇題、是非題…）；省略＝自動 */
   answer_formats?: string[];
-  /** 內容目標（一行一項）；舊的對話的 objective 讀成這一欄 */
+  /** 內容目標（≤300，一行一項）；舊的對話的 objective 讀成這一欄 */
   content_objective?: string;
-  /** 語言目標（一行一項） */
+  /** 語言目標（≤300，一行一項） */
   language_objective?: string;
   /** 只選要用的段落：教材的段落 id；省略＝全部（用 putPrepMaterialSelection 改） */
   paragraph_ids?: string[];
@@ -378,29 +380,7 @@ export interface CreatePrepSessionRequest {
   /** 哪一頁開始的（只寫進研究紀錄；其他值伺服器會忽略） */
   entry?: "home" | "create";
   /** 帶進這次備課做的每一份學習單（省略＝全部層次、自動題數） */
-  options?: {
-    bloom?: Array<"remember" | "understand" | "apply" | "analyze" | "evaluate" | "create">;
-    question_count?: number;
-    /** 每個層次的題數（0–12，合計 3–30）；有它就不看 bloom 與 question_count */
-    bloom_counts?: Partial<Record<"remember" | "understand" | "apply" | "analyze" | "evaluate" | "create", number>>;
-    /** 固定標籤（選擇題、是非題…）；省略＝自動 */
-    answer_formats?: string[];
-    /** 內容目標（≤300，一行一項） */
-    content_objective?: string;
-    /** 語言目標（≤300，一行一項） */
-    language_objective?: string;
-    /** 只選要用的段落（教材庫那份教材的段落 id）；省略＝全部 */
-    paragraph_ids?: string[];
-    /** 需要配圖的位置（見 `WorksheetSettings.pictures`） */
-    pictures?: WsPictureAsk[];
-    /** 單字學習單（kind vocabulary） */
-    words?: string[];
-    word_extras?: WsWordExtra[];
-    /** 句型學習單（kind pattern） */
-    pattern?: WsPatternAsk;
-    /** 歷屆試題例句（kind vocabulary、pattern） */
-    real_examples?: ExamplePick[];
-  };
+  options?: PrepSessionOptions;
 }
 
 // =============================================================================================

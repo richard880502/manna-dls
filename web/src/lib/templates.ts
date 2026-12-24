@@ -1,4 +1,4 @@
-// 我的學習單版型 (docs/WORKSHEET_TEMPLATES_CONTRACT.md): what the template screens say and the
+// 我的學習單版型 (docs/api/worksheets.md 「Phase 2.5：我的學習單版型」): what the template screens say and the
 // small rules they check before sending. The server validates again; the fixed labels are the
 // worksheet spec's, never renamed.
 import type {
@@ -6,10 +6,10 @@ import type {
   MaterialLibrary,
   WsTemplateDetail,
   WsTemplateSection,
-  WsTemplateSummary,
   WsTemplateSupport,
   WsTemplateSupportRole,
 } from "../api/types";
+import { materialTitle } from "./materials";
 
 /** How often a template being read is asked for. Tests shorten it. */
 export const templateConfig = { pollMs: 3000 };
@@ -32,7 +32,7 @@ export function templateDeleteConsequences(
 ): string {
   const base = "刪除後無法復原：這個版型的所有版本都會刪除。用它做過的學習單會留著，只是不再連到版型";
   if (!t.source_material) return `${base}。`;
-  const file = `「${t.source_material.title.trim() || "未命名教材"}」`;
+  const file = `「${materialTitle(t.source_material)}」`;
   return t.deletes_source_material
     ? `${base}；原本上傳的檔案${file}也會一起永久刪除。`
     : `${base}；原本的檔案${file}還有別的範本在用，所以會留著。`;
@@ -51,16 +51,6 @@ export const SUPPORT_ROLE_LABEL: Record<WsTemplateSupportRole, string> = {
 
 /** 「Sentence Frame for Sharing（分享句型）」: a support box as the template page lists it. */
 export const supportLine = (s: WsTemplateSupport) => `${s.heading}（${SUPPORT_ROLE_LABEL[s.role] ?? s.role}）`;
-
-/** 「4 區」「第 2 版」, one item each, or 「讀取中」 / 「沒有讀成功」: what a row says under the title. */
-export function templateMeta(t: WsTemplateSummary): string[] {
-  if (t.status === "extracting") return ["讀取中"];
-  if (t.status === "failed") return ["沒有讀成功"];
-  const parts = [`${t.section_count} 區`];
-  if (t.version_no) parts.push(`第 ${t.version_no} 版`);
-  parts.push(t.source_material ? `來自「${t.source_material.title.trim() || "未命名教材"}」` : "原本的檔案已刪除");
-  return parts;
-}
 
 /** Only materials with text can be read as a worksheet or used as a worksheet's material. */
 export function withTextOnly(library: MaterialLibrary): MaterialLibrary {

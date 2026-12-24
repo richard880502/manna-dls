@@ -220,12 +220,6 @@
   text-align: right;
 }
 
-.stage .suggestion-card {
-  margin-top: var(--space-2xl);
-  padding-top: var(--space-lg);
-  border-top: var(--rule-hair) solid var(--color-rule-strong);
-}
-
 /* A form opened in place: between two rules, no frame. */
 .stage-form {
   display: grid;

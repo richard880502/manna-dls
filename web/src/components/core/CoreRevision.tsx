@@ -10,6 +10,7 @@ import { ErrorText, Loading, Notice } from "../common";
 import { useLeaveGuard, LeaveConfirm } from "../LeaveGuard";
 import { HeadlineDialog } from "./HeadlineDialog";
 import { RevisionCell } from "./RevisionCell";
+import { useAction } from "../../lib/useAction";
 
 /** 教完後修訂單元想法: start, edit next to the pre-teaching answers, tick bookmarks, finish. */
 export function CoreRevision({ unitId }: { unitId: number }) {
@@ -20,8 +21,7 @@ export function CoreRevision({ unitId }: { unitId: number }) {
   const [unitTitle, setUnitTitle] = useState("");
   const [focuses, setFocuses] = useState<FocusState[]>([]);
   const [ticked, setTicked] = useState<Set<string>>(new Set());
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { busy, error, run } = useAction();
   const [message, setMessage] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
   const [dirty, setDirty] = useState(false);
@@ -52,16 +52,7 @@ export function CoreRevision({ unitId }: { unitId: number }) {
   }, [unitId]);
 
   async function act(work: () => Promise<void>) {
-    setBusy(true);
-    setError(null);
-    setMessage(null);
-    try {
-      await work();
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
+    await run(() => work(), { onStart: () => setMessage(null) });
   }
 
   const start = () => act(async () => adopt(await api.startCoreRevision(unitId)));

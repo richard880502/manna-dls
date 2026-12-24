@@ -7,12 +7,13 @@ import { ocrBadge, ocrOpen } from "../../lib/ocr";
 import { Icon } from "../Icon";
 import { MaterialBrowser } from "../library/BrowsePanel";
 import { TagList } from "../library/Cards";
-import { cardTitle, fileTypeLabel, materialCardMeta } from "../library/labels";
+import { fileTypeLabel, materialCardMeta } from "../library/labels";
 import { Dialog } from "../Dialog";
 import { MaterialContent } from "../material/MaterialViewer";
 import { MetaList } from "../MetaList";
 import { Highlighted } from "../search/Highlighted";
 import { MatchNote } from "../search/MatchNote";
+import { materialTitle } from "../../lib/materials";
 
 /** Uploaded PDFs and images have a preview image (docs/API.md「知識庫：教材牆與預覽圖」). */
 export const hasThumbnail = (card: Pick<MaterialCardData, "file_type">) =>
@@ -87,7 +88,7 @@ function GalleryCard({ card, q, onOpen }: { card: MaterialCardData; q: string; o
               onClick={(e) => onOpen({ card, thumb: url, from: e.currentTarget })}
             >
               <span className="kb-card-title-text clamp-2">
-                <Highlighted text={cardTitle(card)} q={q} />
+                <Highlighted text={materialTitle(card)} q={q} />
               </span>
             </button>
           </h3>
@@ -109,7 +110,7 @@ function GalleryCard({ card, q, onOpen }: { card: MaterialCardData; q: string; o
 function PreviewDialog({ opened, onClose }: { opened: Opened; onClose: () => void }) {
   const { card, thumb, from } = opened;
   const returnFocus = useCallback(() => from, [from]);
-  const title = cardTitle(card);
+  const title = materialTitle(card);
   const ocr = ocrBadge(card.ocr);
   // An image is shown whole by the viewer; a PDF's first page goes beside its text.
   const page = card.file_type === "pdf" ? thumb : null;

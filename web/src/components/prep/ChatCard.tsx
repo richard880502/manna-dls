@@ -1,5 +1,4 @@
 import { useRef, useState } from "react";
-import { errorMessage } from "../../api/client";
 import type {
   PrepChatResult,
 } from "../../api/types";
@@ -9,6 +8,7 @@ import {
 } from "../../lib/prep";
 import { VersionHistoryDialog } from "../worksheet/VersionHistory";
 import { SectionTools } from "./SectionTools";
+import { useAction } from "../../lib/useAction";
 
 /**
  * 備課對話 (tool chat): Manna's answer in paragraphs, the follow-up questions, what this turn
@@ -42,27 +42,17 @@ export function ChatCard({
 }) {
   const [historyAt, setHistoryAt] = useState<number | null>(null);
   const [confirming, setConfirming] = useState(false);
-  const [undoing, setUndoing] = useState(false);
+  const { busy: undoing, error: undoError, run } = useAction();
   const answerRef = useRef<HTMLDivElement>(null);
   // 復原 opens on 不復原; cancelling returns to the button; once undone the card itself takes focus.
   const { triggerRef, safeRef } = useConfirmFocus(confirming, () => answerRef.current);
-  const [undoError, setUndoError] = useState<string | null>(null);
   const changes = result.changes ?? [];
   const notApplied = result.not_applied ?? [];
   const followUps = result.follow_ups ?? [];
 
   async function undo() {
-    setUndoing(true);
-    setUndoError(null);
-    try {
-      await onUndo();
-      setConfirming(false);
-    } catch (err) {
-      setUndoError(errorMessage(err));
-      setConfirming(false);
-    } finally {
-      setUndoing(false);
-    }
+    await run(() => onUndo());
+    setConfirming(false);
   }
 
   return (

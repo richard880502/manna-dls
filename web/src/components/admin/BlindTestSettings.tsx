@@ -5,6 +5,7 @@ import { useLoad } from "../../lib/useLoad";
 import type { BlindModelTest, BlindRoundModel, BlindTestStatus } from "../../api/types";
 import { ErrorText, Loading } from "../common";
 import { defaultEffort, effortLabel, effortName } from "./effort";
+import { useAction } from "../../lib/useAction";
 
 /** 名單上的一列：一個還沒開始比較、但已經（或還沒）測試過的模型。 */
 interface Row {
@@ -33,8 +34,7 @@ export function BlindTestSettings() {
       return next ? [next, data[1]] : data;
     });
   const [rows, setRows] = useState<Row[]>([]);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { busy, error, setError, run } = useAction();
 
   if (!status || !ai) {
     return (
@@ -121,48 +121,30 @@ export function BlindTestSettings() {
   async function start() {
     if (!canStart) return;
     if (!window.confirm("開始後不能修改名單和比例，要修改就先結束這一輪。確定開始？")) return;
-    setBusy(true);
-    setError(null);
-    try {
+    await run(async () => {
       const { round: started } = await api.admin.startBlindRound({
         models: rows.map((r) => ({ test_id: r.result?.test_id ?? 0, weight: r.weight })),
       });
       setStatus((s) => (s ? { ...s, round: started } : s));
       setRows([]);
-    } catch (e) {
-      setError(errorMessage(e));
-    } finally {
-      setBusy(false);
-    }
+    });
   }
 
   async function stopModel(roundId: number, model: BlindRoundModel) {
     if (!window.confirm("停用後，這個模型的對話改用平台預設模型，並標記為不列入比較。")) return;
-    setBusy(true);
-    setError(null);
-    try {
+    await run(async () => {
       const { round: next } = await api.admin.stopBlindModel(roundId, model.id);
       setStatus((s) => (s ? { ...s, round: next } : s));
-    } catch (e) {
-      setError(errorMessage(e));
-    } finally {
-      setBusy(false);
-    }
+    });
   }
 
   async function endRound(roundId: number) {
     if (!window.confirm("結束後，所有對話的新輪次改用平台預設模型。")) return;
-    setBusy(true);
-    setError(null);
-    try {
+    await run(async () => {
       await api.admin.endBlindRound(roundId);
       // An ended round is over: the card goes back to the list for the next one.
       setStatus((s) => (s ? { ...s, round: null } : s));
-    } catch (e) {
-      setError(errorMessage(e));
-    } finally {
-      setBusy(false);
-    }
+    });
   }
 
   return (

@@ -5,6 +5,7 @@ import type { VocabularyListed, WorksheetState, WsLevel, WsVocabApplied, WsVocab
 import { ErrorText } from "../common";
 import { VocabActions, appliedSummary } from "./VocabActions";
 import { LEVEL_LABEL, percent } from "../../lib/worksheet";
+import { useAction } from "../../lib/useAction";
 
 const DEFAULT_TARGET = 4;
 
@@ -51,8 +52,7 @@ export function useVocabCheck(id: number, onChanged?: () => void): VocabCheck {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [level, setLevel] = useState<WsLevel | null>(null);
   const [target, setTarget] = useState(DEFAULT_TARGET);
-  const [running, setRunning] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { busy: running, error, run } = useAction();
   const [applied, setApplied] = useState<string | null>(null);
 
   useEffect(() => {
@@ -75,17 +75,10 @@ export function useVocabCheck(id: number, onChanged?: () => void): VocabCheck {
 
   async function analyse() {
     if (!level) return;
-    setRunning(true);
-    setError(null);
-    setApplied(null);
-    try {
+    await run(async () => {
       const result = await api.checkWorksheetVocabulary(id, level, target);
       setChecks((prev) => [result, ...prev.filter((c) => c.level !== result.level)]);
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setRunning(false);
-    }
+    }, { onStart: () => setApplied(null) });
   }
 
   return {

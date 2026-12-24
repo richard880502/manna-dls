@@ -2,11 +2,11 @@ import { useId, useState, type FormEvent } from "react";
 import { ErrorText } from "../common";
 import { Dialog, useDialogGuard } from "../Dialog";
 import "./addPicture.css";
+import { PICTURE_ACCEPT } from "../../lib/worksheet";
 
 /** What the dialog hands to `onAdd`: the teacher's own file, or a sentence for Manna to draw. */
 export type NewPicture = { file: File; caption?: string } | { description: string; caption?: string };
 
-const ACCEPT = "image/png,image/jpeg,image/webp,image/gif";
 const PROMPT_CHARS = 300;
 const CAPTION_CHARS = 80;
 
@@ -122,7 +122,7 @@ function AddPictureForm({
           <input
             id={`${id}-file`}
             type="file"
-            accept={ACCEPT}
+            accept={PICTURE_ACCEPT}
             disabled={busy}
             onChange={(event) => setFile(event.target.files?.[0] ?? null)}
           />

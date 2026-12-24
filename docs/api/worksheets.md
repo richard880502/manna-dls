@@ -94,10 +94,10 @@ interface WsItem {
 
 **填空題的空格**（每個寫題目的步驟都檢查：完整學習單的主要任務與 Exit ticket、照版型產生、閱讀理解題、差異化學習單、逐區修改、備課對話的修改）：填空題不印作答線，學生寫在題目的空格裡，所以題目一定要有空格——三個以上的底線（`______`、`___`）、全形 `＿＿＿`、`( )` 或 `（　）`。沒有空格 → `items_wellformed` 不通過，修正呼叫會寫明問題；修正後仍沒有 → 程式把參考答案的片語（以逗號、分號、斜線或換行分開，去掉編號與句尾標點，三個字元以上，長的先換）在題目裡逐字出現的地方（不分大小寫、整個字）換成 `______`；一個都找不到（或換完題目沒有字可讀）→ 改成簡答題（印作答線）。怎麼處理的記在該次呼叫的 `check_results.repairs`。`0030_fill_in_blanks.sql` 的提示詞新版本寫明空格一定要在題目裡、答案的字詞不可以留在題目裡。
 
-**句型框架不是題目**（完整學習單的主要任務與 Exit ticket）：語言鷹架（句型框架，SIOP Q2／T4）印在區塊的「Sentence frames」方框裡（`scaffolds` 的 `句型框架`），不編題號。模型把句型框架本身寫成一題時（題目有空格、用學生的口吻 I／my／we、沒有問號、沒有一句以指示或疑問詞開頭，而且不是逐字取自教材的克漏字；`checks::sentence_frame_only`）→ `items_wellformed` 不通過，修正呼叫會寫明要換成一題針對課文內容的題目、只在框架前面加「Complete the statement:」之類的開頭不算題目、不要用 Hi! 之類的招呼語開頭（照抄學習目標的框架另見「學習目標不是題目」）；修正後仍是句型框架 → 組成區塊時（`assemble::lift_frames`）框架移到這一區的 `句型框架` 鷹架（印的版本＝那一題印的版本），前一題是簡答題或段落寫作時這一題拿掉（那是前一題的框架），否則這一題改成「Use the sentence frame above to write your answer.」（簡答題，印作答線），所以 Exit ticket 的題數與目標檢核不變；後面的題號連續。教師自己寫的題目不動。`0031_sentence_frames_apart.sql` 的提示詞新版本（Exit ticket、主要任務、逐區修改、備課對話的修改）寫明句型框架不能單獨當一題、題目不用招呼語開頭；兩種修改沒有放鷹架的欄位，句型框架接在它要幫助的那一題最後。
+**句型框架不是題目**（完整學習單的主要任務與 Exit ticket）：語言鷹架（句型框架，SIOP Q2／T4）印在區塊的「Sentence frames」方框裡（`scaffolds` 的 `句型框架`），不編題號。模型把句型框架本身寫成一題時（題目有空格、用學生的口吻 I／my／we、沒有問號、沒有一句以指示或疑問詞開頭，而且不是逐字取自教材的克漏字；`frames::sentence_frame_only`）→ `items_wellformed` 不通過，修正呼叫會寫明要換成一題針對課文內容的題目、只在框架前面加「Complete the statement:」之類的開頭不算題目、不要用 Hi! 之類的招呼語開頭（照抄學習目標的框架另見「學習目標不是題目」）；修正後仍是句型框架 → 組成區塊時（`assemble::lift_frames`）框架移到這一區的 `句型框架` 鷹架（印的版本＝那一題印的版本），前一題是簡答題或段落寫作時這一題拿掉（那是前一題的框架），否則這一題改成「Use the sentence frame above to write your answer.」（簡答題，印作答線），所以 Exit ticket 的題數與目標檢核不變；後面的題號連續。教師自己寫的題目不動。`0031_sentence_frames_apart.sql` 的提示詞新版本（Exit ticket、主要任務、逐區修改、備課對話的修改）寫明句型框架不能單獨當一題、題目不用招呼語開頭；兩種修改沒有放鷹架的欄位，句型框架接在它要幫助的那一題最後。
 
 **招呼語開頭的分享句型、句型框架裡的步驟、是非題**（`0036_template_supports.sql`，所有產生學習單的路徑）：
-- 題目是以 Hi!、Hello! 等招呼語開頭、有空格、不是逐字取自教材的句型（口頭分享用的句型框架；`checks::greeting_frame`），或把這樣的句型包在題目裡（「Write a short analysis paragraph using the frame: Hi! …」「Complete the analysis paragraph: Hi! …」）→ 一樣是 `items_wellformed` 不通過；修正後仍是 → 完整學習單照上面的方式移到 Sentence frames 方框（不含外面那層題目）；照版型產生的區塊見「提示框」。
+- 題目是以 Hi!、Hello! 等招呼語開頭、有空格、不是逐字取自教材的句型（口頭分享用的句型框架；`frames::greeting_frame`），或把這樣的句型包在題目裡（「Write a short analysis paragraph using the frame: Hi! …」「Complete the analysis paragraph: Hi! …」）→ 一樣是 `items_wellformed` 不通過；修正後仍是 → 完整學習單照上面的方式移到 Sentence frames 方框（不含外面那層題目）；照版型產生的區塊見「提示框」。
 - 鷹架步驟的「句型框架」裡寫了作答步驟（沒有空格、以祈使動詞開頭的句子，例如「Identify the common idea in the first sentence.」）→ `supports_wellformed` 不通過（`worksheet_scaffolds` 第 2 版要求步驟寫在程序鷹架）；修正後仍是 → 步驟移到這一區的分步指示（程序鷹架的 `steps`），句型框架只留有空格的句子；「Use this frame:」這類只是指向框架的開頭拿掉。
 - **是非題要是可以依課文判斷對錯的直述句**（「The second sentence of Paragraph 1 is the topic sentence.」）。題目是問句，或問學生的看法（「Do you think this sentence serves as a topic sentence?」「In your opinion …」）→ `items_wellformed` 不通過（主要任務、Exit ticket、閱讀理解題、照版型產生與兩種修改的檢查都有；提示詞新版本寫明規則）；修正後仍是 → 「Do you think X?」「Do you agree that X?」「Is it true that X?」改成判斷「X.」（仍是是非題、答案不變），其他改成簡答題，題目後加「Answer Yes or No, and give one reason from the text.」，選項拿掉，答案 True／False 改成 Yes.／No.。
 
@@ -2161,14 +2161,12 @@ interface ObjectiveDraft {
 | `FAKE_REVISE_FRAME`／`ADD_FRAME` | 逐區修改：第一個句型框架與第一個程序鷹架的第一步加「 (reworded)」／新增一個句型框架 |
 | `FAKE_REVISE_ADD_WORD`（加 `_BAD`） | 逐區修改：字詞表新增 umbrella（加 `_BAD` 時另有教材裡沒有的 zebra） |
 | `FAKE_REVISE_CLAIM_NONE`（`_ALWAYS`） | 逐區修改：回覆說「這一區沒有單字表格」（只有第一次呼叫；重試時刪掉字詞表／兩次都說） |
-| `FAKE_PREP_PIC_ADD`／`REDRAW`／`REMOVE` | revise：另外提出加圖（第一個有題目的區塊）／重畫第一張圖（「no text in the picture」）／移除最後一張圖 |
-| `FAKE_PREP_PIC_BAD` | revise：四個不合格的動作（不存在的區塊、不存在的 slot ×2、含網址） |
-| `FAKE_PREP_PIC_MANY` | revise：每個有題目的區塊兩個 `add`（超過 3 個，伺服器只留前 3 個） |
-| `FAKE_PREP_PIC_ONLY` | revise：沒有文字修改，只有圖片動作 |
-| `FAKE_REVISE_PIC_ADD`／`REDRAW`／`REMOVE`／`BAD`／`ONLY` | 逐區修改的同類標記 |
+| `FAKE_REVISE_PIC_ADD`／`REDRAW`／`REMOVE` | 逐區修改：另外提出在這一區加圖／重畫這一區第一張圖（「no text in the picture」）／移除這一區最後一張圖 |
+| `FAKE_REVISE_PIC_BAD` | 逐區修改：兩個不合格的動作（不存在的 slot、別的區塊） |
+| `FAKE_REVISE_PIC_ONLY` | 逐區修改：題目全部 keep，只有圖片動作 |
 | （自動）請求帶圖片 | 假模型在 `reply` 後面加「（收到 N 張圖片）」 |
 
-測試：`api/tests/revise_pictures.rs`；網頁：`web/src/__tests__/prepImages.test.tsx`。
+測試：`api/tests/worksheet/block_history.rs`；網頁：`web/src/__tests__/prepImages.test.tsx`。
 
 ### 沒做的
 

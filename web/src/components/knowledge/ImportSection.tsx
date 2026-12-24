@@ -1,10 +1,10 @@
 import { useState,type ChangeEvent } from "react";
-import { errorMessage } from "../../api/client";
 import type {
   KnowledgeImportResult
 } from "../../api/types";
 import { ErrorText,Notice } from "../common";
 import { count } from "./knowledgeLabels";
+import { useAction } from "../../lib/useAction";
 
 export function ImportSection({
   title,
@@ -29,10 +29,9 @@ export function ImportSection({
   onImported: () => void;
 }) {
   const [file, setFile] = useState<File | null>(null);
-  const [busy, setBusy] = useState(false);
+  const { busy, error, setError, run: runAction } = useAction();
   const [preview, setPreview] = useState<KnowledgeImportResult | null>(null);
   const [result, setResult] = useState<KnowledgeImportResult | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const shown = active ? preview : null;
 
   function onFile(e: ChangeEvent<HTMLInputElement>) {
@@ -48,9 +47,7 @@ export function ImportSection({
       setError("請先選擇 CSV 檔案。");
       return;
     }
-    setBusy(true);
-    setError(null);
-    try {
+    await runAction(async () => {
       const res = await upload(await file.text(), dryRun);
       if (dryRun) {
         setResult(null);
@@ -61,11 +58,7 @@ export function ImportSection({
         setResult(res);
         onImported();
       }
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
+    });
   }
 
   const groups = (r: KnowledgeImportResult) =>

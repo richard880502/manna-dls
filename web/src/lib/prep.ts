@@ -77,7 +77,6 @@ export const NEXT_LABEL: Record<"comprehension" | "tiered" | "vocabulary" | "pat
   resources: "找教學資源",
 };
 
-export const REVISE_PLACEHOLDER = "針對上面產出的內容，你有什麼想修改的嗎？";
 export const WORKING_LINE = "Manna 正在處理…";
 /** A worksheet turn whose template (the teacher's own worksheet) is still being read. */
 export const READING_SAMPLE_LINE = "Manna 正在讀你的學習單設計…（約 20 秒）";

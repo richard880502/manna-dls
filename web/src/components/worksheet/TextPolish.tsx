@@ -1,10 +1,11 @@
 import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from "react";
-import { api, errorMessage } from "../../api/client";
+import { api } from "../../api/client";
 import type { WorksheetPolishDecision, WorksheetPolishPreview, WorksheetPolishTarget } from "../../api/types";
 import { useAiEnabled } from "../../context/AppContext";
 import { Dialog } from "../Dialog";
 import { ErrorText, Loading } from "../common";
 import type { WorksheetController } from "./useWorksheet";
+import { useAction } from "../../lib/useAction";
 
 type OpenPolish = (target: WorksheetPolishTarget, label: string, original: string, trigger: HTMLButtonElement) => void;
 const PolishContext = createContext<OpenPolish | null>(null);
@@ -35,21 +36,12 @@ export function WorksheetPolish({ worksheetId, ws, children }: {
   const [label, setLabel] = useState<string | null>(null);
   const [preview, setPreview] = useState<WorksheetPolishPreview | null>(null);
   const [edited, setEdited] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const { busy, error, run: runAction } = useAction();
   const trigger = useRef<HTMLButtonElement>(null);
   const returnFocus = useCallback(() => trigger.current, []);
 
   async function run(operation: () => Promise<void>) {
-    setBusy(true);
-    setError("");
-    try {
-      await operation();
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
+    await runAction(() => operation());
   }
 
   async function flush() {

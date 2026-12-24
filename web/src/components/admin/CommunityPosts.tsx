@@ -4,7 +4,7 @@ import { useAction } from "../../lib/useAction";
 import { useLoad } from "../../lib/useLoad";
 import { date } from "../../lib/time";
 import type { AdminCommunityPost, CommunityMeta, ResourceCard } from "../../api/types";
-import { ErrorText, Loading } from "../common";
+import { ErrorText, Loading, ShowMoreButton } from "../common";
 import { PreviewOverlay } from "../community/Preview";
 import { REPORT_REASON_LABEL } from "../community/ReportDialog";
 import { ResourceDetailDialog } from "../community/ResourceDetail";
@@ -226,11 +226,7 @@ export function CommunityPosts() {
         </ul>
       )}
       {list !== null && posts.data !== null && list.length < posts.data.total && (
-        <p className="lib-more">
-          <button type="button" className="secondary-button" disabled={more.busy} onClick={() => void loadMore()}>
-            {more.busy ? "載入中…" : "顯示更多"}
-          </button>
-        </p>
+        <ShowMoreButton busy={more.busy} onMore={() => void loadMore()} />
       )}
       {looking?.kind === "resource" && (
         <ResourceDetailDialog card={asResource(looking)} busy={false} review onClose={() => setLooking(null)} onToggleSave={NOOP} />

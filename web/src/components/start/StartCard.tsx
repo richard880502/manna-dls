@@ -1,5 +1,5 @@
 import { useId, type ReactNode, type RefObject } from "react";
-import { ANSWERS_LABEL, EDIT } from "../../lib/start";
+import { ANSWERS_LABEL, EDIT, NO_EDIT } from "../../lib/start";
 import type { StepKey } from "../../lib/start";
 
 /** One question of the guided start: the small step line, the question (an h2 that can take focus), and what answers it. */
@@ -74,6 +74,17 @@ export function StartOption({
         </span>
       )}
     </button>
+  );
+}
+
+/** The quiet way out of a card opened again: 不改了. */
+export function NoEdit({ onClick }: { onClick: () => void }) {
+  return (
+    <div className="start-quiet">
+      <button type="button" className="text-link is-plain" onClick={onClick}>
+        {NO_EDIT}
+      </button>
+    </div>
   );
 }
 

@@ -1,6 +1,6 @@
 import { useId, useRef, useState, type FormEvent } from "react";
 import { useLoad } from "../../lib/useLoad";
-import { api, errorMessage } from "../../api/client";
+import { api } from "../../api/client";
 import type { Material, MaterialDetail, MaterialLibrary, MaterialPurpose } from "../../api/types";
 import {
   UPLOAD_WARNING,
@@ -9,12 +9,14 @@ import {
   formatBytes,
   materialMeta,
   ruleForFile,
+  materialTitle,
 } from "../../lib/materials";
 import { OCR_NOT_YET, ocrOpen } from "../../lib/ocr";
 import { ErrorText } from "../common";
 import { useDialogGuard } from "../Dialog";
 import { useFirstOnPage } from "../OncePerPage";
 import { MetaList } from "../MetaList";
+import { useAction } from "../../lib/useAction";
 
 /** The teacher's library as the server reports it: materials, usage, limits, whether uploads work. */
 export function useMaterialLibrary() {
@@ -50,8 +52,7 @@ export function MaterialAddForm({ way, library, lessonId, onAdded, onCancel, sub
   const [text, setText] = useState("");
   const [url, setUrl] = useState("");
   const [file, setFile] = useState<File | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { busy, error, setError, run } = useAction();
   const fileRef = useRef<HTMLInputElement>(null);
   const rules = library.limits.files;
   // The privacy reminder is said once per page (another add form may already show it).
@@ -78,14 +79,14 @@ export function MaterialAddForm({ way, library, lessonId, onAdded, onCancel, sub
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
     setError(null);
-    let work: Promise<MaterialDetail>;
+    let work: () => Promise<MaterialDetail>;
     if (way === "upload") {
       if (!file) {
         setError("請選擇要上傳的檔案。");
         return;
       }
       if (fileProblem) return;
-      work = api.uploadLibraryMaterial(file, {
+      work = () => api.uploadLibraryMaterial(file, {
         title: title.trim(),
         source_note: sourceNote.trim(),
         lesson_id: lessonId,
@@ -96,7 +97,7 @@ export function MaterialAddForm({ way, library, lessonId, onAdded, onCancel, sub
         setError("請貼上教材文字。");
         return;
       }
-      work = api.createLibraryMaterial({
+      work = () => api.createLibraryMaterial({
         kind: "text",
         title: title.trim(),
         source_note: sourceNote.trim(),
@@ -109,7 +110,7 @@ export function MaterialAddForm({ way, library, lessonId, onAdded, onCancel, sub
         setError("請輸入網址。");
         return;
       }
-      work = api.createLibraryMaterial({
+      work = () => api.createLibraryMaterial({
         kind: "link",
         title: title.trim(),
         source_note: sourceNote.trim(),
@@ -117,14 +118,9 @@ export function MaterialAddForm({ way, library, lessonId, onAdded, onCancel, sub
         lesson_id: lessonId,
       });
     }
-    setBusy(true);
-    try {
-      onAdded(await work);
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
+    await run(async () => {
+      onAdded(await work());
+    });
   }
 
   if (way === "upload" && !library.uploads_enabled) {
@@ -248,8 +244,6 @@ export function MaterialAddForm({ way, library, lessonId, onAdded, onCancel, sub
   );
 }
 
-export const titleOf = (m: { title: string }) => m.title.trim() || "未命名教材";
-
 /** 從教材庫選: the teacher's materials, one 選用 each. */
 export function MaterialPicker({
   library,
@@ -270,7 +264,7 @@ export function MaterialPicker({
       {library.materials.map((m) => (
         <li key={m.id} className="row">
           <div>
-            <h3>{titleOf(m)}</h3>
+            <h3>{materialTitle(m)}</h3>
             <MetaList className="meta" items={materialMeta(m)} />
           </div>
           <p className="side">
@@ -282,7 +276,7 @@ export function MaterialPicker({
                 className="secondary-button small-button"
                 disabled={busy || ocrOpen(m.ocr)}
                 title={ocrOpen(m.ocr) ? OCR_NOT_YET : undefined}
-                aria-label={`選用「${titleOf(m)}」`}
+                aria-label={`選用「${materialTitle(m)}」`}
                 onClick={() => onPick(m)}
               >
                 選用

@@ -181,8 +181,10 @@
   flex: 0 0 auto;
 }
 
-/* 需要協助 calls Manna, so it wears Manna's gold: an outline at rest, filled once open. */
-.help-button {
+/* 需要協助 and the follow-up button call Manna, so they wear Manna's gold: an outline at rest; 需要協助 is
+   filled once open. */
+.help-button,
+.follow-up-button {
   flex: 0 0 auto;
   min-height: var(--control-h-sm);
   padding: 0 var(--space-sm);
@@ -194,7 +196,9 @@
 
 @media (hover: hover) {
   .help-button:hover,
-  .ghost-button.help-button:hover {
+  .ghost-button.help-button:hover,
+  .follow-up-button:hover,
+  .ghost-button.follow-up-button:hover {
     background: var(--color-manna-wash-2);
     color: var(--color-manna-ink);
   }
@@ -211,24 +215,6 @@
   align-items: center;
   gap: var(--space-xs);
   margin-top: var(--space-xs);
-}
-
-.follow-up-button {
-  flex: 0 0 auto;
-  min-height: var(--control-h-sm);
-  padding: 0 var(--space-sm);
-  border-color: var(--color-manna-rule);
-  background: transparent;
-  color: var(--color-manna-ink);
-  font-size: var(--text-sm);
-}
-
-@media (hover: hover) {
-  .follow-up-button:hover,
-  .ghost-button.follow-up-button:hover {
-    background: var(--color-manna-wash-2);
-    color: var(--color-manna-ink);
-  }
 }
 
 .follow-up-close {

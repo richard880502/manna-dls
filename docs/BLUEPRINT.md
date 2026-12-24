@@ -109,8 +109,6 @@ AI 供應商 ◄──────────────┘（只經後端；�
 | 系統 | `notifications`、`export_logs`、`access_logs`、`system_versions`、`usage_logs` | `notifications` 建（migration `0083_notifications.sql`，見 API.md「通知」）；`announcements`、`announcement_views` 建（更新公告，migration `0118_announcements.sql`）；其餘預留 |
 | 其他 | `unit_materials`、`eval_sets`、`eval_runs`、`feedback`、`design_changes`、`expert_ratings` | 預留 |
 
-完整 ERD（主鍵、外鍵、基數、版本與刪除關係）放在 `docs/ERD.md`，由 migration 產生後補齊。
-
 ### 階層（Phase 1.4：班級與備課庫）
 
 ```
@@ -171,8 +169,8 @@ AI 供應商 ◄──────────────┘（只經後端；�
 - `.github/workflows/ci.yml`（push 與 PR 都跑）：
   - web：`pnpm install` → `lint` → `typecheck` → `vitest` → `build`
   - api：`cargo fmt --check` → `cargo clippy -D warnings` → `cargo test`（GitHub Actions 的 Postgres service，跑 migrations）
-  - docker：建置正式映像（不推送）
-- `main` 全部通過後，`deploy` job 呼叫 Coolify 部署 webhook（`COOLIFY_WEBHOOK_URL`、`COOLIFY_TOKEN` 由維護者存成 GitHub Secrets）。CI 失敗就不部署。
+  - docker：建置正式映像（PR 只檢查建得起來；`main` 上建好的推到 GHCR）
+- `main` 全部通過後，`deploy` job 移動映像的 `deploy` tag、把 `deploy` 分支快轉過去，Coolify 從該分支部署，job 等部署結果（變數 `COOLIFY_URL`、secret `COOLIFY_API_TOKEN`；見 README「部署」）。CI 失敗就不部署。
 
 ## 10. 部署（manna）
 

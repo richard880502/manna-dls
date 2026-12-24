@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { api,errorMessage } from "../../api/client";
+import { api } from "../../api/client";
 import type {
   KnowledgeSummary,
   RetireDemoResult
@@ -7,19 +7,17 @@ import type {
 import { ErrorText,Notice } from "../common";
 import { categoryLabel } from "./knowledgeLabels";
 import { count } from "./knowledgeLabels";
+import { useAction } from "../../lib/useAction";
 
 export function DemoRow({ summary, onChanged }: { summary: KnowledgeSummary; onChanged: () => void }) {
   const [preview, setPreview] = useState<RetireDemoResult | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { busy, error, run: runAction } = useAction();
   const [done, setDone] = useState<number | null>(null);
   const active = summary.knowledge.demo_active;
   if (active === 0 && done === null) return null;
 
   async function run(dryRun: boolean) {
-    setBusy(true);
-    setError(null);
-    try {
+    await runAction(async () => {
       const res = await api.knowledge.retireDemo(dryRun);
       if (dryRun) {
         setPreview(res);
@@ -28,11 +26,7 @@ export function DemoRow({ summary, onChanged }: { summary: KnowledgeSummary; onC
         setDone(res.retired);
         onChanged();
       }
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
+    });
   }
 
   return (

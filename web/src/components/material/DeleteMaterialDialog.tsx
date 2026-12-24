@@ -1,6 +1,7 @@
 import { api } from "../../api/client";
 import { ConfirmDeleteDialog } from "../ConfirmDeleteDialog";
-import { deleteConsequences, titleOf } from "./MaterialLibrary";
+import { deleteConsequences } from "./MaterialLibrary";
+import { materialTitle } from "../../lib/materials";
 
 /**
  * 永久刪除 one of the teacher's materials (我的教材, and 我的範本's 沒有範本在用的原檔): said in full
@@ -19,7 +20,7 @@ export function DeleteMaterialDialog({
 }) {
   return (
     <ConfirmDeleteDialog
-      title={`永久刪除「${titleOf(card)}」？`}
+      title={`永久刪除「${materialTitle(card)}」？`}
       returnFocus={returnFocus}
       onClose={onClose}
       showFinalWarning={false}

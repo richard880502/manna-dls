@@ -1,8 +1,9 @@
 import { useId, useState } from "react";
-import { api, errorMessage } from "../../api/client";
+import { api } from "../../api/client";
 import type { CommunityReportReason } from "../../api/types";
 import { useDialogGuard } from "../Dialog";
 import { ErrorText } from "../common";
+import { useAction } from "../../lib/useAction";
 
 /** The three fixed reasons, in the words a teacher would use (the PI's list uses the same). */
 export const REPORT_REASONS: ReadonlyArray<{ value: CommunityReportReason; label: string; hint: string }> = [
@@ -47,9 +48,8 @@ function ReportForm({ target, onDone }: { target: ReportTarget; onDone: () => vo
   const noteId = useId();
   const [reason, setReason] = useState<CommunityReportReason | null>(null);
   const [note, setNote] = useState("");
-  const [busy, setBusy] = useState(false);
+  const { busy, error, setError, run } = useAction();
   const [sent, setSent] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const isCard = target.kind === "teacher";
   // A card report has no reason to pick, so only the note counts as "dirty" there.
   const dirty = !sent && (isCard ? note.trim() !== "" : reason !== null || note.trim() !== "");
@@ -77,16 +77,10 @@ function ReportForm({ target, onDone }: { target: ReportTarget; onDone: () => vo
 
   /** The busy flag and the error text live here so a post report and a card report behave the same. */
   async function send(call: () => Promise<unknown>) {
-    setBusy(true);
-    setError(null);
-    try {
+    await run(async () => {
       await call();
       setSent(true);
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
+    });
   }
 
   const label = isCard ? "回報這張名片" : "回報這則分享";

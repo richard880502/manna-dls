@@ -396,12 +396,6 @@
   font-size: var(--text-sm-plus);
 }
 
-.ws-text.is-options {
-  margin-top: var(--space-2xs);
-  padding-left: 1.25rem;
-  color: var(--color-ink-2);
-}
-
 .ws-tools,
 .ws-item-tools,
 .ws-add,
@@ -1344,10 +1338,6 @@ button.bloom-seg:focus-visible {
 .ws-output-now {
   margin: 0;
   font-weight: var(--weight-display);
-}
-
-.ws-opt-note {
-  margin-top: 0;
 }
 
 .ws-count {

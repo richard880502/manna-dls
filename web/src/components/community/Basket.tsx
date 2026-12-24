@@ -4,9 +4,10 @@ import { api, errorMessage } from "../../api/client";
 import type { CommunityComposeRequest } from "../../api/types";
 import { Dialog, useDialogGuard } from "../Dialog";
 import { ErrorText, LoadError, Loading } from "../common";
-import { MaterialPicker, titleOf, useMaterialLibrary } from "../material/MaterialLibrary";
+import { MaterialPicker, useMaterialLibrary } from "../material/MaterialLibrary";
 import { basketSummary, useBasket, type BasketBlock } from "./useBasket";
 import { OwnerName } from "./OwnerName";
+import { materialTitle } from "../../lib/materials";
 
 export const DEFAULT_COMPOSE_TITLE = "組合學習單";
 
@@ -300,7 +301,7 @@ function AdaptLibrary({
         library={library}
         currentId={chosen?.id ?? null}
         busy={false}
-        onPick={(m) => onPick({ id: m.id, title: titleOf(m) })}
+        onPick={(m) => onPick({ id: m.id, title: materialTitle(m) })}
       />
     </>
   );

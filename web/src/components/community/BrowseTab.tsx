@@ -2,7 +2,7 @@ import { useId, useState, type ReactNode } from "react";
 import { useLocation, useNavigate } from "react-router";
 import type { CommunityCard, CommunityMeta, CommunitySort } from "../../api/types";
 import { LEVEL_LABEL } from "../../lib/worksheet";
-import { ErrorText, LoadError, Loading } from "../common";
+import { ErrorText, LoadError, Loading, ShowMoreButton } from "../common";
 import { SearchField } from "../search/SearchField";
 import { useSearchText } from "../search/useSearchText";
 import { useSearchSort } from "../search/useSearchSort";
@@ -161,11 +161,7 @@ export function BrowseTab({
         </ul>
       )}
       {items !== null && items.length < list.total && (
-        <p className="lib-more">
-          <button type="button" className="secondary-button" disabled={list.loadingMore} onClick={() => void list.loadMore()}>
-            {list.loadingMore ? "載入中…" : "顯示更多"}
-          </button>
-        </p>
+        <ShowMoreButton busy={list.loadingMore} onMore={() => void list.loadMore()} />
       )}
       {open && (
         <PreviewOverlay

@@ -42,6 +42,12 @@ export function shortDate(value: DateValue): string {
   return parsed ? monthDay(parsed) : "";
 }
 
+/** An ISO time in milliseconds, for sorting; 0 (not NaN) for an invalid date. */
+export const millis = (iso: string) => {
+  const t = Date.parse(iso);
+  return Number.isNaN(t) ? 0 : t;
+};
+
 /** Elapsed time as HH:MM:SS. */
 export function elapsed(ms: number): string {
   const total = Math.max(0, Math.floor(ms / 1000));

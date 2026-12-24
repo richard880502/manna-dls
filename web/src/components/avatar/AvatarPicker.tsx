@@ -1,10 +1,11 @@
 import { useId, useState, type ChangeEvent, type ReactElement } from "react";
-import { api, errorMessage } from "../../api/client";
+import { api } from "../../api/client";
 import type { Avatar as AvatarData } from "../../api/types";
 import { useApp } from "../../context/AppContext";
 import { ErrorText } from "../common";
 import { Avatar } from "./Avatar";
 import { AVATAR_PRESETS } from "./presets";
+import { useAction } from "../../lib/useAction";
 
 /**
  * 大頭貼 in 個人設定 and the welcome steps: pick a preset, upload a picture, or remove it. Saves at
@@ -15,8 +16,7 @@ export function AvatarPicker(props: { name: string; preview?: boolean }): ReactE
   const { teacher, refreshMe } = useApp();
   const fileInputId = useId();
 
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { busy, error, run } = useAction();
   const [status, setStatus] = useState<string | null>(null);
 
   // An upload wins: the server clears the preset when a picture is uploaded, and the reverse.
@@ -28,18 +28,11 @@ export function AvatarPicker(props: { name: string; preview?: boolean }): ReactE
   const selectedPreset = avatar && "preset" in avatar ? avatar.preset : null;
 
   async function save(action: () => Promise<unknown>, doneMessage: string): Promise<void> {
-    setBusy(true);
-    setError(null);
-    setStatus(null);
-    try {
+    await run(async () => {
       await action();
       await refreshMe();
       setStatus(doneMessage);
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setBusy(false);
-    }
+    }, { onStart: () => setStatus(null) });
   }
 
   function choosePreset(id: string): void {

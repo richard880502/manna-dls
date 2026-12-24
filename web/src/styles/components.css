@@ -648,14 +648,6 @@ summary {
   }
 }
 
-.section-heading {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: var(--space-md);
-  margin-bottom: var(--space-md);
-}
-
 /* A meta line above a head: the body face, a step smaller, sentence case, untracked. It carries a fact
    (stage, version, route, focus), never a name for the head beneath it. */
 .eyebrow {

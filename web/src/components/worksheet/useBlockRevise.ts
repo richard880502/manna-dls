@@ -32,9 +32,6 @@ export interface BlockReviseOptions {
 
 export interface BlockRevise {
   comments: WorksheetComment[];
-  proposals: WsProposal[];
-  /** Notes or proposals could not be loaded (an older server, a network hiccup). */
-  loadFailed: boolean;
   /** The last action that failed, and the block it was about. */
   error: { blockId: string | null; message: string } | null;
   /** An action is being sent. */
@@ -69,7 +66,6 @@ export interface BlockRevise {
 export function useBlockRevise(worksheetId: number | null, options: BlockReviseOptions = {}): BlockRevise {
   const [comments, setComments] = useState<WorksheetComment[]>([]);
   const [proposals, setProposals] = useState<WsProposal[]>([]);
-  const [loadFailed, setLoadFailed] = useState(false);
   const [error, setError] = useState<BlockRevise["error"]>(null);
   const [busy, setBusy] = useState(false);
   const [seq, setSeq] = useState(0);
@@ -97,9 +93,9 @@ export function useBlockRevise(worksheetId: number | null, options: BlockReviseO
         if (!current) return;
         setComments(c);
         setProposals(p);
-        setLoadFailed(false);
       })
-      .catch(() => current && setLoadFailed(true));
+      // An older server or a network hiccup: nothing is shown, and the next reload asks again.
+      .catch(() => undefined);
     return () => {
       current = false;
     };
@@ -160,8 +156,6 @@ export function useBlockRevise(worksheetId: number | null, options: BlockReviseO
 
   return {
     comments,
-    proposals,
-    loadFailed,
     error,
     busy,
     running,
