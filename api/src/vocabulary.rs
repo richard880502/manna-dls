@@ -814,17 +814,18 @@ fn ratio(n: usize, total: usize) -> f64 {
     }
 }
 
+/// Where each line of `chars` starts: `Position::line` counts these, from 1.
+pub fn line_starts(chars: &[char]) -> Vec<usize> {
+    let breaks = chars.iter().enumerate().filter(|(_, c)| **c == '\n');
+    std::iter::once(0)
+        .chain(breaks.map(|(i, _)| i + 1))
+        .collect()
+}
+
 /// Analyses `text` against `lex`. `target` is the highest level considered within reach (1–6).
 pub fn analyze(text: &str, lex: &Lexicon, target: u8) -> Analysis {
     let chars: Vec<char> = text.chars().collect();
-    let mut line_starts = vec![0usize];
-    line_starts.extend(
-        chars
-            .iter()
-            .enumerate()
-            .filter(|(_, c)| **c == '\n')
-            .map(|(i, _)| i + 1),
-    );
+    let line_starts = line_starts(&chars);
     let title_lines: Vec<bool> = line_starts
         .iter()
         .enumerate()

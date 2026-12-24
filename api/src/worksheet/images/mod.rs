@@ -609,6 +609,18 @@ async fn regenerations_used(db: impl PgExecutor<'_>, worksheet_id: i64) -> sqlx:
     .await
 }
 
+/// The pictures that count toward `max_per_worksheet`: one per slot Manna has drawn, redraws not
+/// included.
+async fn generated_slots(db: impl PgExecutor<'_>, worksheet_id: i64) -> sqlx::Result<i64> {
+    sqlx::query_scalar(
+        "SELECT COUNT(DISTINCT slot_id) FROM worksheet_images
+          WHERE worksheet_id = $1 AND source = 'generated' AND NOT regeneration",
+    )
+    .bind(worksheet_id)
+    .fetch_one(db)
+    .await
+}
+
 /// The pictures of a worksheet, after open rows that died with another process are closed.
 pub async fn states(state: &AppState, worksheet_id: i64) -> sqlx::Result<WorksheetImages> {
     expire_stale(state, worksheet_id).await?;
@@ -664,13 +676,7 @@ pub async fn enqueue(
     .await?
     .into_iter()
     .collect();
-    let mut generated: i64 = sqlx::query_scalar(
-        "SELECT COUNT(DISTINCT slot_id) FROM worksheet_images
-          WHERE worksheet_id = $1 AND source = 'generated' AND NOT regeneration",
-    )
-    .bind(worksheet_id)
-    .fetch_one(&mut *tx)
-    .await?;
+    let mut generated = generated_slots(&mut *tx, worksheet_id).await?;
     let mut queued: Vec<(i64, DateTime<Utc>)> = Vec::new();
     let mut made = VersionPictures::default();
     let (mut skipped, mut seen) = (0usize, HashSet::new());

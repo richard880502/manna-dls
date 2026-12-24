@@ -238,6 +238,27 @@ pub(crate) fn post_on_wall(alias: &str) -> String {
     format!("{alias}.shared_at IS NOT NULL AND {alias}.hidden_at IS NULL")
 }
 
+/// The post of a worksheet on the wall and its author, with the post row locked until the caller's
+/// transaction ends; 404 when it is not on the wall. [`post_on_wall`] is stated besides
+/// [`visible`] so that a withdrawal or a PI hide that commits while this waits wins.
+pub(super) async fn lock_shared_post(
+    conn: &mut sqlx::PgConnection,
+    worksheet_id: i64,
+) -> AppResult<(i64, i64)> {
+    sqlx::query_as(&format!(
+        "SELECT cp.id, cp.teacher_id
+           FROM community_posts cp JOIN worksheets w ON w.id = cp.worksheet_id
+          WHERE w.id = $1 AND {} AND {}
+            FOR SHARE OF cp",
+        visible("w"),
+        post_on_wall("cp")
+    ))
+    .bind(worksheet_id)
+    .fetch_optional(conn)
+    .await?
+    .ok_or_else(|| AppError::not_found(MSG_NOT_FOUND))
+}
+
 #[derive(sqlx::FromRow)]
 pub(super) struct CardRow {
     id: i64,

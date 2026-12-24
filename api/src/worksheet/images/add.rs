@@ -132,13 +132,7 @@ pub async fn add_picture(
     }
     if drawing {
         let max = i64::from(state.images.config().max_per_worksheet);
-        let generated: i64 = sqlx::query_scalar(
-            "SELECT COUNT(DISTINCT slot_id) FROM worksheet_images
-              WHERE worksheet_id = $1 AND source = 'generated' AND NOT regeneration",
-        )
-        .bind(ws.id)
-        .fetch_one(&mut *tx)
-        .await?;
+        let generated = super::generated_slots(&mut *tx, ws.id).await?;
         if generated >= max {
             return Err(AppError::Conflict(format!(
                 "這份學習單自動產生的圖已經到上限（{max} 張）；可以上傳自己的圖。"

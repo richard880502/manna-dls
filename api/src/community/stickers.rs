@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::{PgConnection, PgPool};
 
-use super::{post_on_wall, require_enabled, visible, MSG_NOT_FOUND};
+use super::{lock_shared_post, post_on_wall, require_enabled, visible};
 use crate::audit::log_usage;
 use crate::error::{AppError, AppResult};
 use crate::AppState;
@@ -125,20 +125,7 @@ pub async fn give_in_tx(
     if !STICKERS.contains(&sticker) {
         return Err(AppError::bad_request("沒有這種貼紙。"));
     }
-    let post: Option<(i64, i64)> = sqlx::query_as(&format!(
-        "SELECT cp.id, cp.teacher_id
-           FROM community_posts cp JOIN worksheets w ON w.id = cp.worksheet_id
-          WHERE w.id = $1 AND {} AND {}
-            FOR SHARE OF cp",
-        visible("w"),
-        post_on_wall("cp")
-    ))
-    .bind(worksheet_id)
-    .fetch_optional(&mut *tx)
-    .await?;
-    let Some((post_id, author_id)) = post else {
-        return Err(AppError::not_found(MSG_NOT_FOUND));
-    };
+    let (post_id, author_id) = lock_shared_post(tx, worksheet_id).await?;
     if author_id == giver {
         return Err(AppError::bad_request(
             "這是你自己的學習單，貼紙是送給別人的。",

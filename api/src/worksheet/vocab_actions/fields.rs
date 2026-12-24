@@ -352,14 +352,7 @@ pub fn collect_places(
         }
         let analysis = vocabulary::analyze(&text, lex, target);
         let chars: Vec<char> = text.chars().collect();
-        let mut line_starts = vec![0usize];
-        line_starts.extend(
-            chars
-                .iter()
-                .enumerate()
-                .filter(|(_, c)| **c == '\n')
-                .map(|(i, _)| i + 1),
-        );
+        let line_starts = vocabulary::line_starts(&chars);
         let mut spans: Vec<(usize, usize, Vec<String>)> = Vec::new();
         for base in bases {
             let Some(entry) = analysis.above_target.iter().find(|a| &a.base == base) else {

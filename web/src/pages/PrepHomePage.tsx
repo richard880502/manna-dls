@@ -14,10 +14,7 @@ import { OncePerPage } from "../components/OncePerPage";
 import { Greeting } from "../components/shell/Greeting";
 import { useShellHome } from "../components/shell/useShellHome";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
-import { useMediaQuery } from "../lib/useMediaQuery";
-
-/** The sidebar's width class: from here the greeting sits in the top bar instead of on the page. */
-const WIDE_QUERY = "(min-width: 56.25rem)";
+import { useMediaQuery, WIDE_QUERY } from "../lib/useMediaQuery";
 
 /**
  * 首頁: 「完成設定」 while something is left to set up (#313 B), what happened lately (a strip), her
