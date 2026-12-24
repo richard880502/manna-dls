@@ -5,9 +5,9 @@
 //! what happens to an output from a provider that does not enforce the schema.
 
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::Value;
 
-use crate::ai::schema::{enum_array, enum_of, nullable, strings};
+use crate::ai::schema::{array, enum_array, enum_of, integer, nullable, obj, string, strings};
 
 use super::{
     student_tasks, Bloom, Practice, ANSWER_FORMATS, EXIT_PURPOSES, INFO_FUNCTIONS,
@@ -72,64 +72,35 @@ fn bloom_schema() -> Value {
     enum_of(&Bloom::ALL.map(Bloom::as_str))
 }
 
-fn nullable_string() -> Value {
-    nullable(json!({ "type": "string" }))
-}
-
 pub fn tasks_schema() -> Value {
     let functions: Vec<&str> = INFO_FUNCTIONS.iter().map(|(_, l)| *l).collect();
     let stages: Vec<&str> = Practice::ALL.iter().map(|p| p.label()).collect();
-    json!({
-        "type": "object",
-        "properties": {
-            "blocks": {
-                "type": "array",
-                "items": {
-                    "type": "object",
-                    "properties": {
-                        "block_id": { "type": "string" },
-                        "paragraph_nos": { "type": "array", "items": { "type": "integer" } },
-                        "title_en": { "type": "string" },
-                        "info_function": enum_of(&functions),
-                        "practice": enum_of(&stages),
-                        "student_tasks": enum_array(&student_tasks()),
-                        "objective_refs": strings(),
-                        "instructions_en": { "type": "string" },
-                        "items": {
-                            "type": "array",
-                            "items": {
-                                "type": "object",
-                                "properties": {
-                                    "item_id": { "type": "string" },
-                                    "answer_format": enum_of(&ANSWER_FORMATS),
-                                    // Every version has the same questions (issue #289).
-                                    "tier": enum_of(&[TIER_CORE]),
-                                    "prompt_en": { "type": "string" },
-                                    "options": strings(),
-                                    "organizer": super::organizer::schema(),
-                                    "table": super::table::schema(),
-                                    "answer_en": { "type": "string" },
-                                    "evidence": nullable_string(),
-                                    "bloom": bloom_schema()
-                                },
-                                "required": ["item_id", "answer_format", "tier", "prompt_en",
-                                             "options", "organizer", "table", "answer_en", "evidence",
-                                             "bloom"],
-                                "additionalProperties": false
-                            }
-                        },
-                        "design_reason_zh": { "type": "string" }
-                    },
-                    "required": ["block_id", "paragraph_nos", "title_en", "info_function",
-                                 "practice", "student_tasks", "objective_refs", "instructions_en",
-                                 "items", "design_reason_zh"],
-                    "additionalProperties": false
-                }
-            }
-        },
-        "required": ["blocks"],
-        "additionalProperties": false
-    })
+    let item = obj(vec![
+        ("item_id", string()),
+        ("answer_format", enum_of(&ANSWER_FORMATS)),
+        // Every version has the same questions (issue #289).
+        ("tier", enum_of(&[TIER_CORE])),
+        ("prompt_en", string()),
+        ("options", strings()),
+        ("organizer", super::organizer::schema()),
+        ("table", super::table::schema()),
+        ("answer_en", string()),
+        ("evidence", nullable(string())),
+        ("bloom", bloom_schema()),
+    ]);
+    let block = obj(vec![
+        ("block_id", string()),
+        ("paragraph_nos", array(integer())),
+        ("title_en", string()),
+        ("info_function", enum_of(&functions)),
+        ("practice", enum_of(&stages)),
+        ("student_tasks", enum_array(&student_tasks())),
+        ("objective_refs", strings()),
+        ("instructions_en", string()),
+        ("items", array(item)),
+        ("design_reason_zh", string()),
+    ]);
+    obj(vec![("blocks", array(block))])
 }
 
 // ---------------------------------------------------------------- (d) warm-up
@@ -171,58 +142,27 @@ pub struct RawWarmup {
 }
 
 pub fn warmup_schema() -> Value {
-    json!({
-        "type": "object",
-        "properties": {
-            "background_activities": {
-                "type": "array",
-                "items": {
-                    "type": "object",
-                    "properties": {
-                        "title_en": { "type": "string" },
-                        "instructions_en": { "type": "string" },
-                        "prompts_en": {
-                            "type": "array",
-                            "items": {
-                                "type": "object",
-                                "properties": {
-                                    "text": { "type": "string" },
-                                    "bloom": bloom_schema()
-                                },
-                                "required": ["text", "bloom"],
-                                "additionalProperties": false
-                            }
-                        },
-                        "student_tasks": enum_array(&student_tasks()),
-                        "answer_format": enum_of(&ANSWER_FORMATS),
-                        "purpose_zh": { "type": "string" }
-                    },
-                    "required": ["title_en", "instructions_en", "prompts_en", "student_tasks",
-                                 "answer_format", "purpose_zh"],
-                    "additionalProperties": false
-                }
-            },
-            "key_vocabulary": {
-                "type": "array",
-                "items": {
-                    "type": "object",
-                    "properties": {
-                        "word": { "type": "string" },
-                        "paragraph_no": { "type": "integer" },
-                        "context_sentence": { "type": "string" },
-                        "student_friendly_definition_en": { "type": "string" },
-                        "pos": { "type": "string" },
-                        "meaning_zh": { "type": "string" }
-                    },
-                    "required": ["word", "paragraph_no", "context_sentence",
-                                 "student_friendly_definition_en", "pos", "meaning_zh"],
-                    "additionalProperties": false
-                }
-            }
-        },
-        "required": ["background_activities", "key_vocabulary"],
-        "additionalProperties": false
-    })
+    let prompt = obj(vec![("text", string()), ("bloom", bloom_schema())]);
+    let activity = obj(vec![
+        ("title_en", string()),
+        ("instructions_en", string()),
+        ("prompts_en", array(prompt)),
+        ("student_tasks", enum_array(&student_tasks())),
+        ("answer_format", enum_of(&ANSWER_FORMATS)),
+        ("purpose_zh", string()),
+    ]);
+    let key_word = obj(vec![
+        ("word", string()),
+        ("paragraph_no", integer()),
+        ("context_sentence", string()),
+        ("student_friendly_definition_en", string()),
+        ("pos", string()),
+        ("meaning_zh", string()),
+    ]);
+    obj(vec![
+        ("background_activities", array(activity)),
+        ("key_vocabulary", array(key_word)),
+    ])
 }
 
 // ---------------------------------------------------------------- (e) scaffolds
@@ -280,72 +220,26 @@ pub struct RawScaffolds {
 
 pub fn scaffolds_schema() -> Value {
     let support = |kinds: &[&str]| {
-        json!({
-            "type": "array",
-            "items": {
-                "type": "object",
-                "properties": { "kind": enum_of(kinds), "content_en": { "type": "string" } },
-                "required": ["kind", "content_en"],
-                "additionalProperties": false
-            }
-        })
+        array(obj(vec![
+            ("kind", enum_of(kinds)),
+            ("content_en", string()),
+        ]))
     };
-    json!({
-        "type": "object",
-        "properties": {
-            "scaffolds": {
-                "type": "array",
-                "items": {
-                    "type": "object",
-                    "properties": {
-                        "target": { "type": "string" },
-                        "verbal": support(&VERBAL_KINDS),
-                        "instructional": support(&INSTRUCTIONAL_KINDS),
-                        "procedural": {
-                            "type": "array",
-                            "items": {
-                                "type": "object",
-                                "properties": {
-                                    "kind": enum_of(&PROCEDURAL_KINDS),
-                                    "steps_en": strings()
-                                },
-                                "required": ["kind", "steps_en"],
-                                "additionalProperties": false
-                            }
-                        },
-                        "item_frames": {
-                            "type": "array",
-                            "items": {
-                                "type": "object",
-                                "properties": {
-                                    "item_no": { "type": "integer" },
-                                    "frame_en": { "type": "string" }
-                                },
-                                "required": ["item_no", "frame_en"],
-                                "additionalProperties": false
-                            }
-                        },
-                        "item_hints": {
-                            "type": "array",
-                            "items": {
-                                "type": "object",
-                                "properties": {
-                                    "item_no": { "type": "integer" },
-                                    "hint_en": { "type": "string" }
-                                },
-                                "required": ["item_no", "hint_en"],
-                                "additionalProperties": false
-                            }
-                        }
-                    },
-                    "required": ["target", "verbal", "instructional", "procedural", "item_frames", "item_hints"],
-                    "additionalProperties": false
-                }
-            }
-        },
-        "required": ["scaffolds"],
-        "additionalProperties": false
-    })
+    let procedure = obj(vec![
+        ("kind", enum_of(&PROCEDURAL_KINDS)),
+        ("steps_en", strings()),
+    ]);
+    let frame = obj(vec![("item_no", integer()), ("frame_en", string())]);
+    let hint = obj(vec![("item_no", integer()), ("hint_en", string())]);
+    let set = obj(vec![
+        ("target", string()),
+        ("verbal", support(&VERBAL_KINDS)),
+        ("instructional", support(&INSTRUCTIONAL_KINDS)),
+        ("procedural", array(procedure)),
+        ("item_frames", array(frame)),
+        ("item_hints", array(hint)),
+    ]);
+    obj(vec![("scaffolds", array(set))])
 }
 
 // ---------------------------------------------------------------- (f) exit ticket
@@ -371,34 +265,21 @@ pub struct RawExit {
 
 pub fn exit_schema() -> Value {
     let purposes: Vec<&str> = EXIT_PURPOSES.iter().map(|(_, l)| *l).collect();
-    json!({
-        "type": "object",
-        "properties": {
-            "estimated_minutes": { "type": "integer" },
-            "items": {
-                "type": "array",
-                "items": {
-                    "type": "object",
-                    "properties": {
-                        "item_id": { "type": "string" },
-                        "purpose": enum_of(&purposes),
-                        "prompt_en": { "type": "string" },
-                        "answer_format": enum_of(&ANSWER_FORMATS),
-                        "options": strings(),
-                        "student_tasks": enum_array(&student_tasks()),
-                        "objective_refs": strings(),
-                        "sample_answer_en": nullable_string(),
-                        "bloom": bloom_schema()
-                    },
-                    "required": ["item_id", "purpose", "prompt_en", "answer_format", "options",
-                                 "student_tasks", "objective_refs", "sample_answer_en", "bloom"],
-                    "additionalProperties": false
-                }
-            }
-        },
-        "required": ["estimated_minutes", "items"],
-        "additionalProperties": false
-    })
+    let item = obj(vec![
+        ("item_id", string()),
+        ("purpose", enum_of(&purposes)),
+        ("prompt_en", string()),
+        ("answer_format", enum_of(&ANSWER_FORMATS)),
+        ("options", strings()),
+        ("student_tasks", enum_array(&student_tasks())),
+        ("objective_refs", strings()),
+        ("sample_answer_en", nullable(string())),
+        ("bloom", bloom_schema()),
+    ]);
+    obj(vec![
+        ("estimated_minutes", integer()),
+        ("items", array(item)),
+    ])
 }
 
 // ---------------------------------------------------------------- template section output
@@ -485,6 +366,7 @@ fn line_list<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<String>, D::E
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     #[test]
     fn schemas_only_offer_spec_labels() {

@@ -71,7 +71,7 @@ fn exit_redo_note(redo: &super::super::ai::ItemRedo, kind: ExitKind) -> String {
         text_of(&redo.declined),
         lines_or(
             redo.others.iter().map(|o| format!("- {}", text_of(o))).collect(),
-            "（沒有）"
+            NONE
         ),
         if kind == ExitKind::Formative {
             "；objective_refs 填它檢核的目標代號，並附 sample_answer_en"
@@ -163,7 +163,7 @@ pub async fn run_exit(
                     .filter(|e| !e.text.trim().is_empty())
                     .map(|e| format!("- {}", clip_chars(e.text.trim(), 300)))
                     .collect(),
-                "（沒有）",
+                NONE,
             ),
         ),
         ("tasks_summary", existing_tasks_text(content, paragraphs)),
@@ -176,14 +176,7 @@ pub async fn run_exit(
         ),
     ]);
     let mut context = base_context(input);
-    context.add(
-        "第 3 步的目標",
-        &if codes.is_empty() {
-            String::new()
-        } else {
-            format!("{} 項", codes.len())
-        },
-    );
+    context.add("第 3 步的目標", &counted(codes.len(), "項"));
     let context = context.into_vec();
     let mut call = new_call(
         KEY_EXIT,

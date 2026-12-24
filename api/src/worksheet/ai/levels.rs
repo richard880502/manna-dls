@@ -22,9 +22,8 @@ use futures_util::stream::{self, StreamExt, TryStreamExt};
 use serde_json::json;
 
 use super::{
-    close, drive, empty_message, mark_outcome, open_progress, pictures_step, replace_block,
-    run_step, skip, Close, Failed, JobStep, Run, RunInput, Start, StepCall, StepInfo, StepResult,
-    L_VERSIONS, SKIPPED,
+    begin, close, empty_message, mark_outcome, pictures_step, replace_block, run_step, skip, Close,
+    Failed, JobStep, Opened, Run, RunInput, StepCall, StepInfo, StepResult, L_VERSIONS, SKIPPED,
 };
 use crate::error::AppResult;
 use crate::progress::{Step, Tracker};
@@ -714,18 +713,11 @@ fn chosen_for(settings: &Settings, plan: &[(Bloom, usize)]) -> Chosen {
 
 // ---------------------------------------------------------------- a whole generation
 
-/// The progress and the work of the per-level generation of run `run_no`.
-pub(super) async fn begin_generation(
-    state: &AppState,
-    input: RunInput,
-    run_no: i32,
-    ids: HashMap<JobStep, i64>,
-    how: Start,
-) {
-    let worksheet_id = input.worksheet.id;
+/// The progress and the work of the per-level generation.
+pub(super) async fn begin_generation(state: &AppState, input: RunInput, opened: Opened) {
     // One step per level, in the order they are written, then the judge; a 差異化學習單 then
     // writes its two other versions.
-    let versions = ids.contains_key(&JobStep::Versions);
+    let versions = opened.ids.contains_key(&JobStep::Versions);
     // Questions per Bloom level ask for no pictures: the step is there when the teacher did.
     let asked = !input.worksheet.settings.pictures.is_empty();
     let steps: Vec<Step> = bl::plan(&input.worksheet.settings)
@@ -735,20 +727,11 @@ pub(super) async fn begin_generation(
         .chain(versions.then(|| Step::new(JobStep::Versions.as_str(), L_VERSIONS)))
         .chain(asked.then(|| pictures_step(state, true)).flatten())
         .collect();
-    let tracker = open_progress(state, worksheet_id, run_no, steps).await;
-    let state2 = state.clone();
-    let progress = tracker.clone();
-    let work = async move {
-        // The run's last job stays open until the result is saved.
-        let hold = ids
-            .get(&JobStep::Versions)
-            .or_else(|| ids.get(&JobStep::BloomCheck))
-            .copied();
-        let mut run = Run::new(&state2, input, run_no, hold, progress).await?;
+    begin(state, input, opened, steps, |mut run, ids| async move {
         super::class_design::design(&mut run, ids[&JobStep::Bloom]).await?;
         generate(&run, &ids).await
-    };
-    drive(how, state, worksheet_id, run_no, tracker, work).await;
+    })
+    .await;
 }
 
 /// The judge's step of the run's progress, as the judge ended.
@@ -1000,17 +983,14 @@ pub(super) fn level_of_block(input: &RunInput, block: &Block) -> Option<Bloom> {
         })
 }
 
-/// The progress and the work of regenerating one level's block of run `run_no`.
+/// The progress and the work of regenerating one level's block.
 pub(super) async fn begin_block(
     state: &AppState,
     input: RunInput,
     old: Block,
     level: Bloom,
-    run_no: i32,
-    ids: HashMap<JobStep, i64>,
-    how: Start,
+    opened: Opened,
 ) {
-    let worksheet_id = input.worksheet.id;
     let settings = input.content.generation_settings(&input.worksheet.settings);
     let asked = asked::ask_for(&settings.pictures, asked::place_of(old.kind)).is_some();
     let mut steps = vec![
@@ -1018,15 +998,10 @@ pub(super) async fn begin_block(
         Step::new(JobStep::BloomCheck.as_str(), L_CHECK),
     ];
     steps.extend(asked.then(|| pictures_step(state, true)).flatten());
-    let tracker = open_progress(state, worksheet_id, run_no, steps).await;
-    let state2 = state.clone();
-    let progress = tracker.clone();
-    let work = async move {
-        let hold = ids.get(&JobStep::BloomCheck).copied();
-        let run = Run::new(&state2, input, run_no, hold, progress).await?;
+    begin(state, input, opened, steps, move |run, ids| async move {
         regenerate(&run, &ids, old, level).await
-    };
-    drive(how, state, worksheet_id, run_no, tracker, work).await;
+    })
+    .await;
 }
 
 async fn regenerate(
@@ -1040,11 +1015,7 @@ async fn regenerate(
     let content = &run.input.content;
     // The settings of the generation this block belongs to.
     let settings = content.generation_settings(&ws.settings);
-    let levels = if !content.levels.is_empty() {
-        content.levels.clone()
-    } else {
-        vec![Level::Standard]
-    };
+    let levels = content.printed_levels();
     let count = if old.items.is_empty() {
         bl::plan(settings)
             .into_iter()

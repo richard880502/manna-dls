@@ -107,8 +107,7 @@ pub(super) async fn post_avatar(
     state.storage()?;
     let _slot = crate::routes::upload::upload_slot(&state).await?;
     let Some((filename, data)) =
-        crate::routes::upload::single_file(&mut form, crate::community::attachments::accept_upload)
-            .await?
+        crate::routes::upload::single_file(&mut form, crate::materials::photo::accept).await?
     else {
         return Err(crate::error::AppError::bad_request("請選擇要上傳的圖片。"));
     };

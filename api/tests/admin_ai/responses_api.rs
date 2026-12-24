@@ -334,7 +334,6 @@ async fn a_400_a_rate_limit_and_a_used_up_quota_are_handled_like_every_other_cal
     assert_eq!(turn["status"], "failed");
     assert_eq!(turn["error"], "今天的 AI 用量已達上限，請通知計畫主持人。");
     assert_eq!(stub.bodies("/responses").len(), sent, "nothing sent");
-    app.state.ai.clear_quota_cooldown();
 }
 
 #[tokio::test]

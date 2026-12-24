@@ -23,6 +23,15 @@ pub fn or_none(s: &str) -> String {
     }
 }
 
+/// 「3 項」, or empty when there are none (a context list leaves an empty line out).
+pub fn counted(n: usize, unit: &str) -> String {
+    if n == 0 {
+        String::new()
+    } else {
+        format!("{n} {unit}")
+    }
+}
+
 /// `lines` one per line, or `empty` when there are none.
 pub fn lines_or(lines: Vec<String>, empty: &str) -> String {
     if lines.is_empty() {
@@ -308,6 +317,14 @@ pub fn tokenize(text: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_count_of_nothing_is_left_blank() {
+        assert_eq!(
+            (counted(0, "項"), counted(3, "項")),
+            (String::new(), "3 項".into())
+        );
+    }
 
     const P1: &str =
         "Mrs. Lin put an umbrella stand outside her shop. A sign said, “Take one if you need it.”";

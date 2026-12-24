@@ -96,19 +96,9 @@ async fn own_materials(
             item_code: id.to_string(),
             version: 1,
             category: "material".to_string(),
-            school_track: String::new(),
             title,
             content: text,
-            source_doc: String::new(),
-            source_version: String::new(),
-            source_page: String::new(),
-            official_code: String::new(),
-            item_kind: String::new(),
-            strand_name: String::new(),
-            stage: String::new(),
-            subject: String::new(),
-            advanced: false,
-            recurring: false,
+            ..KbItem::default()
         })
         .collect();
     // Sharing a couple of common words ("students", "people") is not being related: a material

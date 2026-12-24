@@ -394,7 +394,7 @@ pub async fn set_material(
     };
     let row = material_in_tx(&mut tx, material_id, teacher_id)
         .await?
-        .ok_or_else(|| AppError::not_found("找不到這份教材。"))?;
+        .ok_or_else(|| AppError::not_found(crate::materials::MSG_MATERIAL_NOT_FOUND))?;
     let current_id = current.as_ref().and_then(|v| v.material_id);
     if current_id == Some(row.id) {
         return Ok(current);

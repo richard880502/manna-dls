@@ -12,7 +12,9 @@ use std::sync::Arc;
 use serde::de::DeserializeOwned;
 use serde_json::{json, Map, Value};
 
-use self::attempt::{attempt, finish_failure, finish_output, set_final, Attempt, Failure};
+use self::attempt::{
+    attempt, finish_failure, finish_output, read_output, set_final, Attempt, Failure,
+};
 use crate::ai::pipeline::{InteractionMeta, Links};
 use crate::ai::{ErrorKind, LlmRequest, ProviderError};
 use crate::audit::scaffold_id;
@@ -225,8 +227,8 @@ where
                 }
                 retry_of = Some(a.id);
                 let problems: Vec<String> = match &a.response {
-                    Ok(resp) => match serde_json::from_value::<R>(resp.json.clone()) {
-                        Ok(raw) => {
+                    Ok(resp) => match read_output::<R>(db, &a, resp).await? {
+                        Some(raw) => {
                             let checked = p.judge(check(&raw).into());
                             match checked.output {
                                 // A usable output from the retry is what the teacher gets, problems and
@@ -249,12 +251,7 @@ where
                                 checked.problems
                             }
                         }
-                        Err(e) => {
-                            let report =
-                                base_checks::report(&[CheckResult::fail("schema", e.to_string())]);
-                            finish_output(db, &a, resp, "blocked", report).await?;
-                            vec!["上一次的輸出不符合指定的 JSON 格式。".to_string()]
-                        }
+                        None => vec!["上一次的輸出不符合指定的 JSON 格式。".to_string()],
                     },
                     Err(e) => match finish_failure(db, a.id, a.latency_ms, e).await? {
                         // The retry did not answer: what was usable in the first attempt is kept.

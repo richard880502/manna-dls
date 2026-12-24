@@ -131,20 +131,9 @@ pub fn find<'a>(sections: &'a [Section], query: &str, top_k: usize) -> Vec<&'a S
         .map(|(i, s)| KbItem {
             item_code: i.to_string(),
             version: 1,
-            category: String::new(),
-            school_track: String::new(),
             title: format!("{} {}", s.title, s.phrases),
             content: s.text.clone(),
-            source_doc: String::new(),
-            source_version: String::new(),
-            source_page: String::new(),
-            official_code: String::new(),
-            item_kind: String::new(),
-            strand_name: String::new(),
-            stage: String::new(),
-            subject: String::new(),
-            advanced: false,
-            recurring: false,
+            ..KbItem::default()
         })
         .collect();
     retrieval::rank(query, items, usize::MAX)

@@ -468,7 +468,7 @@ pub async fn material_card(db: &PgPool, id: i64, admin: bool) -> AppResult<Mater
     .fetch_optional(db)
     .await?;
     row.map(|r| r.card(admin, &Query::default()))
-        .ok_or_else(|| AppError::not_found("找不到這份教材。"))
+        .ok_or_else(|| AppError::not_found(crate::materials::MSG_MATERIAL_NOT_FOUND))
 }
 
 /// One template's card.

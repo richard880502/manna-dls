@@ -280,9 +280,9 @@
 - 回應裡：`stickers`（數量）在探索／收藏卡片、預覽標頭與我的分享；`my_sticker` 是**呼叫者自己**送的那一張；我的分享（`GET /api/community/mine`）另外有 `sticker_kinds`（每種貼紙幾張，只給作者自己）。沒有任何回應帶送貼紙的人。
 - 研究事件：`community_sticker_given`（`worksheet_id`、`post_id`、`sticker`、`changed_from`＝換貼紙時原本的那一張；同一張再送不記）、
   `community_sticker_removed`（`worksheet_id`、`post_id`、`sticker`）。和其他事件一樣只有操作者自己的 teacher id。
-- 通知：`community::stickers::give_in_tx(tx, giver, worksheet_id, sticker)` 在交易裡寫入貼紙，`first_time` 時在**同一個交易**、commit 之前替作者寫一則 `sticker` 通知
+- 通知：`community::stickers::give_in_tx(tx, giver, worksheet_id, sticker)` 在交易裡寫入貼紙；這位老師對這份貼文原本沒有貼紙時，在**同一個交易**、commit 之前替作者寫一則 `sticker` 通知
   （內容是學習單編號、標題和貼紙代號 `sticker`，不帶送的人；見 API.md「通知」）。鈴鐺裡那一行直接畫出那張貼紙，點了到「我的分享」那份學習單的那一列（`/community?tab=mine&worksheet={id}`），列上看得到各種貼紙幾張（#346）。
-  `first_time` 只代表「這位老師對這份貼文目前沒有貼紙」：送、收回、再送都會是 true，所以通知依（貼文, 送的人）去重（`sticker:{post_id}:{giver}`，只留在伺服器，不回傳），反覆按不會洗通知；換一張貼紙（或收回後改送另一張）不再通知，只把那一則的 `sticker` 改成現在的那一張。
+  「原本沒有貼紙」只看目前這一刻：送、收回、再送也算，所以通知依（貼文, 送的人）去重（`sticker:{post_id}:{giver}`，只留在伺服器，不回傳），反覆按不會洗通知；換一張貼紙（或收回後改送另一張）不再通知，只把那一則的 `sticker` 改成現在的那一張。
 
 ## 資源
 

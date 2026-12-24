@@ -5,7 +5,7 @@
 //! printed, so switching back and forth loses neither. New worksheets get both from the warm-up
 //! step (content words) or from [`super::task_words`] (academic words). A row without a Chinese
 //! meaning (an older worksheet, a word the teacher added) is filled by ONE call of the existing
-//! gloss prompt when the teacher switches to Chinese ([`fill_chinese`]); when that cannot be
+//! gloss prompt when the teacher switches to Chinese ([`fill`]); when that cannot be
 //! done the row keeps its English meaning and the teacher is told so.
 
 use std::collections::{BTreeMap, HashMap};
@@ -19,9 +19,8 @@ use super::words::POS_SET;
 use super::words::{normalise_pos, occurs_in, sentence_with};
 use super::{task_words, BankWord, Content, Vocab, GLOSS_DEFINITION_CHARS, GLOSS_MEANING_CHARS};
 use crate::ai::pipeline::Links;
-use crate::checks::{self as base_checks, CheckResult};
 use crate::error::AppResult;
-use crate::generation::attempt::{finish_failure, finish_output, Failure};
+use crate::generation::attempt::{finish_failure, finish_output, read_output, Failure};
 use crate::generation::{self, Checked};
 use crate::text::{clip_chars, collapse_ws, contains_cjk};
 use crate::vocabulary::{self, Lexicon};
@@ -323,8 +322,8 @@ pub async fn fill(
     // word → (Chinese meaning, part of speech, English meaning)
     let mut got: BTreeMap<String, (String, String, String)> = BTreeMap::new();
     match &a.response {
-        Ok(resp) => match serde_json::from_value::<RawGlosses>(resp.json.clone()) {
-            Ok(raw) => {
+        Ok(resp) => {
+            if let Some(raw) = read_output::<RawGlosses>(&state.db, &a, resp).await? {
                 let mut problems = Vec::new();
                 for g in &raw.glosses {
                     let word = g.word.trim().to_lowercase();
@@ -353,11 +352,7 @@ pub async fn fill(
                 let report = p.judge(Checked { output, problems }.into()).report;
                 finish_output(&state.db, &a, resp, status, report).await?;
             }
-            Err(e) => {
-                let report = base_checks::report(&[CheckResult::fail("schema", e.to_string())]);
-                finish_output(&state.db, &a, resp, "blocked", report).await?;
-            }
-        },
+        }
         Err(e) => {
             let _: Failure = finish_failure(&state.db, a.id, a.latency_ms, e).await?;
         }

@@ -41,8 +41,8 @@ use crate::checks::{self, CheckResult};
 use crate::curriculum::{self, CurriculumItem};
 use crate::error::{AppError, AppResult};
 use crate::generation::attempt::{
-    attempt, finish_failure, finish_output, finish_output_cited, report_with, set_final, Attempt,
-    Failure,
+    attempt, finish_failure, finish_output, finish_output_cited, read_output, report_with,
+    set_final, Attempt, Failure,
 };
 use crate::lesson_text::{numbered_passage, ObjectiveType, Paragraph};
 use crate::materials::store::MaterialText;

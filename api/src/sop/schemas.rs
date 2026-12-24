@@ -3,9 +3,10 @@
 //! The model schemas are the ones validated in research/sop-validation/schemas.
 
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::Value;
 
 use super::{CurriculumLink, LinkStatus};
+use crate::ai::schema::{array, enum_of, integer, obj, string};
 use crate::lesson_text::ObjectiveType;
 
 pub const ANALYSIS_SCHEMA_NAME: &str = "sop_passage_analysis";
@@ -50,58 +51,34 @@ pub struct RawAnalysis {
 }
 
 pub fn analysis_schema() -> Value {
-    json!({
-        "type": "object",
-        "properties": {
-            "text_type": { "type": "string",
-                           "enum": ["記敘文", "描寫文", "說明文", "論說文", "討論文", "其他"] },
-            "main_idea_zh": { "type": "string" },
-            "structure_zh": { "type": "string" },
-            "paragraphs": {
-                "type": "array",
-                "items": {
-                    "type": "object",
-                    "properties": {
-                        "paragraph_no": { "type": "integer" },
-                        "function_zh": { "type": "string" },
-                        "summary_zh": { "type": "string" },
-                        "writing_features": {
-                            "type": "array",
-                            "items": {
-                                "type": "object",
-                                "properties": {
-                                    "feature_zh": { "type": "string" },
-                                    "evidence": { "type": "string" },
-                                    "explanation_zh": { "type": "string" }
-                                },
-                                "required": ["feature_zh", "evidence", "explanation_zh"],
-                                "additionalProperties": false
-                            }
-                        }
-                    },
-                    "required": ["paragraph_no", "function_zh", "summary_zh", "writing_features"],
-                    "additionalProperties": false
-                }
-            },
-            "language_focus": {
-                "type": "array",
-                "items": {
-                    "type": "object",
-                    "properties": {
-                        "kind": { "type": "string", "enum": ["字彙", "句型", "篇章標記"] },
-                        "item": { "type": "string" },
-                        "paragraph_no": { "type": "integer" },
-                        "evidence": { "type": "string" },
-                        "note_zh": { "type": "string" }
-                    },
-                    "required": ["kind", "item", "paragraph_no", "evidence", "note_zh"],
-                    "additionalProperties": false
-                }
-            }
-        },
-        "required": ["text_type", "main_idea_zh", "structure_zh", "paragraphs", "language_focus"],
-        "additionalProperties": false
-    })
+    let feature = obj(vec![
+        ("feature_zh", string()),
+        ("evidence", string()),
+        ("explanation_zh", string()),
+    ]);
+    let paragraph = obj(vec![
+        ("paragraph_no", integer()),
+        ("function_zh", string()),
+        ("summary_zh", string()),
+        ("writing_features", array(feature)),
+    ]);
+    let focus = obj(vec![
+        ("kind", enum_of(&["字彙", "句型", "篇章標記"])),
+        ("item", string()),
+        ("paragraph_no", integer()),
+        ("evidence", string()),
+        ("note_zh", string()),
+    ]);
+    obj(vec![
+        (
+            "text_type",
+            enum_of(&["記敘文", "描寫文", "說明文", "論說文", "討論文", "其他"]),
+        ),
+        ("main_idea_zh", string()),
+        ("structure_zh", string()),
+        ("paragraphs", array(paragraph)),
+        ("language_focus", array(focus)),
+    ])
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -168,43 +145,18 @@ pub struct RawObjectives {
 }
 
 pub fn objectives_schema() -> Value {
-    json!({
-        "type": "object",
-        "properties": {
-            "objectives": {
-                "type": "array",
-                "items": {
-                    "type": "object",
-                    "properties": {
-                        "objective_id": { "type": "string" },
-                        "siop_type": { "type": "string", "enum": [SIOP_CONTENT, SIOP_LANGUAGE] },
-                        "objective_zh": { "type": "string" },
-                        "student_facing_en": { "type": "string" },
-                        "reason_zh": { "type": "string" },
-                        "paragraph_refs": { "type": "array", "items": { "type": "integer" } },
-                        "link_status": { "type": "string", "enum": ["linked", "unlinked"] },
-                        "curriculum_links": {
-                            "type": "array",
-                            "items": {
-                                "type": "object",
-                                "properties": {
-                                    "item_code": { "type": "string" },
-                                    "why_zh": { "type": "string" }
-                                },
-                                "required": ["item_code", "why_zh"],
-                                "additionalProperties": false
-                            }
-                        }
-                    },
-                    "required": ["objective_id", "siop_type", "objective_zh", "student_facing_en",
-                                 "reason_zh", "paragraph_refs", "link_status", "curriculum_links"],
-                    "additionalProperties": false
-                }
-            }
-        },
-        "required": ["objectives"],
-        "additionalProperties": false
-    })
+    let link = obj(vec![("item_code", string()), ("why_zh", string())]);
+    let objective = obj(vec![
+        ("objective_id", string()),
+        ("siop_type", enum_of(&[SIOP_CONTENT, SIOP_LANGUAGE])),
+        ("objective_zh", string()),
+        ("student_facing_en", string()),
+        ("reason_zh", string()),
+        ("paragraph_refs", array(integer())),
+        ("link_status", enum_of(&["linked", "unlinked"])),
+        ("curriculum_links", array(link)),
+    ]);
+    obj(vec![("objectives", array(objective))])
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

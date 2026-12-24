@@ -16,7 +16,7 @@ use crate::queue::handlers::REF_WORKSHEET;
 use crate::worksheet::store::{self};
 use crate::AppState;
 
-use super::{RunInput, MSG_STALE};
+use super::{Run, RunInput, MSG_STALE};
 
 // ---------------------------------------------------------------- jobs
 
@@ -187,7 +187,7 @@ pub(super) fn pictures_step(state: &AppState, asked: bool) -> Option<Step> {
 }
 
 /// Starts the progress of run `run_no` of a worksheet: reading the material, then `steps`.
-pub(super) async fn open_progress(
+async fn open_progress(
     state: &AppState,
     worksheet_id: i64,
     run_no: i32,
@@ -494,8 +494,40 @@ pub(crate) enum Start {
     Await,
 }
 
+/// A run whose jobs are made: its number, the job of each step and how its work starts.
+pub(super) struct Opened {
+    pub(super) run_no: i32,
+    pub(super) ids: HashMap<JobStep, i64>,
+    pub(super) how: Start,
+}
+
+/// Starts the progress of a run with `steps`, then its `work` as `opened` says.
+pub(super) async fn begin<F>(
+    state: &AppState,
+    input: RunInput,
+    opened: Opened,
+    steps: impl IntoIterator<Item = Step>,
+    work: impl FnOnce(Run, HashMap<JobStep, i64>) -> F + Send + 'static,
+) where
+    F: std::future::Future<Output = AppResult<()>> + Send + 'static,
+{
+    let worksheet_id = input.worksheet.id;
+    let Opened { run_no, ids, how } = opened;
+    let tracker = open_progress(state, worksheet_id, run_no, steps).await;
+    let state2 = state.clone();
+    let progress = tracker.clone();
+    let work = async move {
+        // The run's last job stays open until the result is saved. It has the highest id,
+        // as the jobs are inserted in step order.
+        let hold = ids.values().copied().max();
+        let run = Run::new(&state2, input, run_no, hold, progress).await?;
+        work(run, ids).await
+    };
+    drive(how, state, worksheet_id, run_no, tracker, work).await;
+}
+
 /// Starts (or not, or awaits) the work of a run as `how` says.
-pub(crate) async fn drive<F>(
+async fn drive<F>(
     how: Start,
     state: &AppState,
     worksheet_id: i64,

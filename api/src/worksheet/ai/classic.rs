@@ -6,16 +6,16 @@ use super::steps::{
     ScaffoldTarget, TasksRequest,
 };
 use super::{
-    content_from_latest, drive, empty_message, fill_word_banks, open_progress, pictures_step,
-    replace_block, save_generated, skip, JobStep, Run, RunInput, Start, L_EXIT, L_EXIT_AGAIN,
-    L_SCAFFOLDS, L_TASKS, L_TASKS_AGAIN, L_WARMUP, L_WARMUP_AGAIN, SKIPPED,
+    begin, content_from_latest, empty_message, fill_word_banks, pictures_step, replace_block,
+    save_generated, skip, JobStep, Opened, Run, RunInput, L_EXIT, L_EXIT_AGAIN, L_SCAFFOLDS,
+    L_TASKS, L_TASKS_AGAIN, L_WARMUP, L_WARMUP_AGAIN, SKIPPED,
 };
-use crate::error::{AppError, AppResult};
+use crate::error::AppResult;
 use crate::progress::Step;
 use crate::worksheet::assemble::{self, EXIT_ID, WARMUP_ID};
 use crate::worksheet::images::asked;
 use crate::worksheet::schemas::{RawBlock, RawScaffoldSet, TARGET_WARMUP};
-use crate::worksheet::store::Worksheet;
+use crate::worksheet::store::{self, Worksheet};
 use crate::worksheet::{
     checks, resolve, student_tasks, Block, BlockKind, Level, PictureAsk, PicturePlace,
     ANSWER_FORMATS, GEN_WARMUP,
@@ -24,42 +24,25 @@ use crate::AppState;
 use serde_json::json;
 use std::collections::{HashMap, HashSet};
 
-/// The progress and the work of the four-step generation of run `run_no`.
-pub(super) async fn begin_generation(
-    state: &AppState,
-    input: RunInput,
-    run_no: i32,
-    ids: HashMap<JobStep, i64>,
-    how: Start,
-) {
-    let worksheet_id = input.worksheet.id;
+/// The progress and the work of the four-step generation.
+pub(super) async fn begin_generation(state: &AppState, input: RunInput, opened: Opened) {
     // The warm-up is written when it is ticked, or when nothing is (the usual set has it).
     let settings = &input.worksheet.settings;
     let warmup = settings.generation.is_empty() || settings.wants(GEN_WARMUP);
-    let tracker = open_progress(
-        state,
-        worksheet_id,
-        run_no,
-        [
-            Some(Step::new(JobStep::Tasks.as_str(), L_TASKS)),
-            warmup.then(|| Step::new(JobStep::Warmup.as_str(), L_WARMUP)),
-            Some(Step::new(JobStep::Scaffolds.as_str(), L_SCAFFOLDS)),
-            Some(Step::new(JobStep::ExitTicket.as_str(), L_EXIT)),
-            pictures_step(state, !settings.pictures.is_empty()),
-        ]
-        .into_iter()
-        .flatten(),
-    )
-    .await;
-    let state2 = state.clone();
-    let progress = tracker.clone();
-    let work = async move {
-        let hold = ids.get(&JobStep::ExitTicket).copied();
-        let mut run = Run::new(&state2, input, run_no, hold, progress).await?;
+    let steps = [
+        Some(Step::new(JobStep::Tasks.as_str(), L_TASKS)),
+        warmup.then(|| Step::new(JobStep::Warmup.as_str(), L_WARMUP)),
+        Some(Step::new(JobStep::Scaffolds.as_str(), L_SCAFFOLDS)),
+        Some(Step::new(JobStep::ExitTicket.as_str(), L_EXIT)),
+        pictures_step(state, !settings.pictures.is_empty()),
+    ]
+    .into_iter()
+    .flatten();
+    begin(state, input, opened, steps, |mut run, ids| async move {
         class_design::design(&mut run, ids[&JobStep::Tasks]).await?;
         generate(&run, &ids).await
-    };
-    drive(how, state, worksheet_id, run_no, tracker, work).await;
+    })
+    .await;
 }
 
 async fn generate(run: &Run, jobs: &HashMap<JobStep, i64>) -> AppResult<()> {
@@ -299,11 +282,7 @@ async fn generate(run: &Run, jobs: &HashMap<JobStep, i64>) -> AppResult<()> {
     let mut content = content_from_latest(run, blocks, chosen, levels, notices).await?;
     // V2: the words of the instructions, with Chinese hints, in the vocabulary section.
     crate::worksheet::task_words::refresh(&mut content, run.lexicon.as_deref());
-    content.normalise().map_err(|e| {
-        AppError::Internal(anyhow::anyhow!(
-            "assembled worksheet failed validation: {e}"
-        ))
-    })?;
+    store::normalise_own(&mut content, "assembled worksheet")?;
     // 字詞表鷹架: the part of speech (the word list's, else one model call for all the words
     // of the worksheet) and the meanings of each word, so the sheet can print them.
     fill_word_banks(run, ws.teacher_id, ws.id, ws.lesson_id, &mut content).await;
@@ -353,17 +332,8 @@ pub(super) fn block_steps(block: &Block) -> &'static [JobStep] {
     }
 }
 
-/// The progress and the work of regenerating one block of run `run_no`.
-pub(super) async fn begin_block(
-    state: &AppState,
-    input: RunInput,
-    block: Block,
-    run_no: i32,
-    ids: HashMap<JobStep, i64>,
-    how: Start,
-) {
-    let worksheet_id = input.worksheet.id;
-    let steps = block_steps(&block);
+/// The progress and the work of regenerating one block.
+pub(super) async fn begin_block(state: &AppState, input: RunInput, block: Block, opened: Opened) {
     // An activity block always asks for picture slots; a warm-up or exit ticket only when the
     // teacher asked for a picture there or mentions one.
     let settings = input.content.generation_settings(&input.worksheet.settings);
@@ -385,16 +355,10 @@ pub(super) async fn begin_block(
         BlockKind::ExitTicket => vec![Step::new(JobStep::ExitTicket.as_str(), L_EXIT_AGAIN)],
     };
     plan.extend(pictures);
-    let tracker = open_progress(state, worksheet_id, run_no, plan).await;
-    let last_step = steps.last().copied();
-    let state2 = state.clone();
-    let progress = tracker.clone();
-    let work = async move {
-        let hold = last_step.and_then(|s| ids.get(&s)).copied();
-        let run = Run::new(&state2, input, run_no, hold, progress).await?;
+    begin(state, input, opened, plan, move |run, ids| async move {
         regenerate(&run, &ids, block).await
-    };
-    drive(how, state, worksheet_id, run_no, tracker, work).await;
+    })
+    .await;
 }
 
 async fn regenerate(run: &Run, jobs: &HashMap<JobStep, i64>, old: Block) -> AppResult<()> {

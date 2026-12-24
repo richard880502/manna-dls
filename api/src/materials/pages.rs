@@ -20,9 +20,9 @@ use tokio::io::AsyncWriteExt;
 
 use super::ocr::render::{self, WorkDir};
 use super::store::MaterialRow;
-use super::thumbnail::{held_elsewhere, is_sha256, normalize_jpeg};
+use super::thumbnail::{held_elsewhere, is_sha256, kept_or_made, normalize_jpeg};
 use crate::error::{AppError, AppResult};
-use crate::storage::StorageError;
+use crate::storage::{Storage, StorageError};
 use crate::AppState;
 
 /// Width of a rendered page: readable on a phone, sharp enough on a laptop.
@@ -100,24 +100,19 @@ pub async fn render_page(state: &AppState, row: &MaterialRow, page: i32) -> AppR
         return Err(AppError::Unavailable(MSG_NO_STORAGE.into()));
     };
     let key = cache_key(sha, page);
-    match storage.read_all(&key).await {
-        Ok(bytes) => return Ok(bytes),
-        Err(StorageError::NotFound) => {}
-        Err(e) => {
-            tracing::warn!(material_id = row.id, page, error = %e, "reading a kept page failed");
-        }
-    }
+    let draw = draw_page(storage, row, original, page);
+    kept_or_made(storage, &key, &state.page_slots, "page", draw).await
+}
+
+/// Draws page `page` of the original as a JPEG.
+async fn draw_page(
+    storage: &dyn Storage,
+    row: &MaterialRow,
+    original: &str,
+    page: i32,
+) -> AppResult<Vec<u8>> {
     if !render::have_pdftoppm().await {
         return Err(AppError::Unavailable(MSG_NO_PDFTOPPM.into()));
-    }
-    let _slot = state
-        .page_slots
-        .acquire()
-        .await
-        .map_err(|e| anyhow::anyhow!("page slots closed: {e}"))?;
-    // Another request may have rendered it while this one waited for a slot.
-    if let Ok(bytes) = storage.read_all(&key).await {
-        return Ok(bytes);
     }
     let dir = WorkDir::new().map_err(anyhow::Error::from)?;
     let file = dir.path().join("source.pdf");
@@ -145,17 +140,12 @@ pub async fn render_page(state: &AppState, row: &MaterialRow, page: i32) -> AppR
             tracing::warn!(material_id = row.id, page, error = %e, "rendering a page failed");
             AppError::not_found(MSG_UNREADABLE)
         })?;
-    let bytes = tokio::task::spawn_blocking(move || {
+    tokio::task::spawn_blocking(move || {
         normalize_jpeg(&png, MAX_SIDE, JPEG_QUALITY, MSG_UNREADABLE).map(|(bytes, _, _)| bytes)
     })
     .await
     .map_err(|e| anyhow::anyhow!("page task failed: {e}"))?
-    .map_err(AppError::not_found)?;
-    if let Err(e) = storage.put(&key, MIME, bytes.clone().into()).await {
-        // Sent anyway; the next request renders it again.
-        tracing::warn!(material_id = row.id, page, error = %e, "keeping a page failed");
-    }
-    Ok(bytes)
+    .map_err(AppError::not_found)
 }
 
 /// Removes the kept pages of `row`'s file, unless another material holds the same file. The

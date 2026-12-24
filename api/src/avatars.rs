@@ -13,8 +13,9 @@ use serde::Serialize;
 use serde_json::json;
 
 use crate::audit::log_usage;
-use crate::community::attachments::check_upload;
 use crate::error::{AppError, AppResult};
+use crate::materials::photo;
+use crate::storage;
 use crate::AppState;
 
 /// The platform's pictures. Their drawings live in `web/src/components/avatar/presets.tsx`; this
@@ -107,7 +108,7 @@ pub async fn set_preset(
     .await?;
     tx.commit().await?;
     if let Some(key) = removed {
-        crate::community::attachments::forget_objects(state, &[key]).await;
+        storage::forget(state, &[key]).await;
     }
     Ok(Changed {
         avatar: current(state, teacher_id).await?,
@@ -146,32 +147,25 @@ pub async fn upload(
     data: Bytes,
 ) -> AppResult<Changed> {
     let storage = state.storage()?;
-    check_upload(filename, &data, MSG_UNREADABLE)?;
+    photo::check(filename, &data, MSG_UNREADABLE)?;
     let bytes = tokio::task::spawn_blocking(move || square_jpeg(&data))
         .await
         .map_err(|e| AppError::Internal(anyhow::anyhow!("avatar task failed: {e}")))?
         .map_err(AppError::bad_request)?;
-    let token = crate::auth::new_token();
-    let key = format!("avatars/t{teacher_id}/{}.jpg", &token[..24]);
-    storage
-        .put(&key, MIME, Bytes::from(bytes.clone()))
-        .await
-        .map_err(|e| {
-            tracing::error!(teacher_id, error = %e, "storing an avatar failed");
-            crate::storage::write_failed()
-        })?;
+    let key =
+        storage::put_picture(storage.as_ref(), &format!("avatars/t{teacher_id}"), &bytes).await?;
     let saved = save_upload(state, teacher_id, &key, &bytes).await;
     match saved {
         Ok(old) => {
             if let Some(old) = old {
-                crate::community::attachments::forget_objects(state, &[old]).await;
+                storage::forget(state, &[old]).await;
             }
             Ok(Changed {
                 avatar: current(state, teacher_id).await?,
             })
         }
         Err(e) => {
-            crate::community::attachments::forget_objects(state, &[key]).await;
+            storage::forget(state, &[key]).await;
             Err(e)
         }
     }

@@ -51,8 +51,8 @@ pub use run::RunInput;
 pub(crate) use steps::raw_block_detail;
 
 use jobs::{
-    drive, expire_stale, mark_outcome, mark_running, open_progress, open_run, pictures_step,
-    queue_block, queue_run, step_ids, Close, JobRow, Start,
+    begin, expire_stale, mark_outcome, mark_running, open_run, pictures_step, queue_block,
+    queue_run, step_ids, Close, JobRow, Opened, Start,
 };
 use run::Run;
 use steps::{close, run_step, Failed, StepCall, StepInfo, StepResult};
@@ -241,39 +241,20 @@ impl Pipeline {
         }
     }
 
-    async fn begin(
-        self,
-        state: &AppState,
-        input: RunInput,
-        run_no: i32,
-        ids: HashMap<JobStep, i64>,
-        how: Start,
-    ) {
+    async fn begin(self, state: &AppState, input: RunInput, opened: Opened) {
         // On the heap: a caller that waits for the run (a prep turn, a lesson kit) would otherwise
         // carry the largest pipeline inside its own future and run out of stack in a debug build.
         match self {
-            Self::Classic => {
-                Box::pin(classic::begin_generation(state, input, run_no, ids, how)).await
-            }
+            Self::Classic => Box::pin(classic::begin_generation(state, input, opened)).await,
             Self::Levels | Self::LevelsAndVersions => {
-                Box::pin(levels::begin_generation(state, input, run_no, ids, how)).await
+                Box::pin(levels::begin_generation(state, input, opened)).await
             }
             Self::Template(tpl) => {
-                Box::pin(template::begin_generation(
-                    state, input, *tpl, run_no, ids, how,
-                ))
-                .await
+                Box::pin(template::begin_generation(state, input, *tpl, opened)).await
             }
-            Self::Versions => Box::pin(differentiate::begin(state, input, run_no, ids, how)).await,
-            Self::Words => {
-                Box::pin(vocab_sheet::begin_generation(
-                    state, input, run_no, ids, how,
-                ))
-                .await
-            }
-            Self::Pattern => {
-                Box::pin(pattern_sheet::begin(state, input, None, run_no, ids, how)).await
-            }
+            Self::Versions => Box::pin(differentiate::begin_versions(state, input, opened)).await,
+            Self::Words => Box::pin(vocab_sheet::begin_generation(state, input, opened)).await,
+            Self::Pattern => Box::pin(pattern_sheet::begin_sheet(state, input, None, opened)).await,
         }
     }
 }
@@ -316,45 +297,25 @@ impl BlockPipeline {
         }
     }
 
-    async fn begin(
-        self,
-        state: &AppState,
-        input: RunInput,
-        block: Block,
-        run_no: i32,
-        ids: HashMap<JobStep, i64>,
-        how: Start,
-    ) {
+    async fn begin(self, state: &AppState, input: RunInput, block: Block, opened: Opened) {
         match self {
-            Self::Classic => {
-                Box::pin(classic::begin_block(state, input, block, run_no, ids, how)).await
-            }
+            Self::Classic => Box::pin(classic::begin_block(state, input, block, opened)).await,
             Self::Level(level) => {
-                Box::pin(levels::begin_block(
-                    state, input, block, level, run_no, ids, how,
-                ))
-                .await
+                Box::pin(levels::begin_block(state, input, block, level, opened)).await
             }
             Self::Template(tpl, section) => {
                 Box::pin(template::begin_block(
-                    state, input, block, *tpl, section, run_no, ids, how,
+                    state, input, block, *tpl, section, opened,
                 ))
                 .await
             }
-            Self::Words => {
-                Box::pin(vocab_sheet::begin_block(
-                    state, input, block, run_no, ids, how,
-                ))
-                .await
-            }
+            Self::Words => Box::pin(vocab_sheet::begin_block(state, input, block, opened)).await,
             Self::Pattern => {
-                Box::pin(pattern_sheet::begin(
+                Box::pin(pattern_sheet::begin_sheet(
                     state,
                     input,
                     Some(block),
-                    run_no,
-                    ids,
-                    how,
+                    opened,
                 ))
                 .await
             }
@@ -396,11 +357,10 @@ async fn start(state: &AppState, input: RunInput, planned: Planned) -> AppResult
     else {
         return Ok(false);
     };
+    let opened = Opened { run_no, ids, how };
     match planned {
-        Planned::Generation(pipeline) => pipeline.begin(state, input, run_no, ids, how).await,
-        Planned::Block(block, pipeline) => {
-            pipeline.begin(state, input, *block, run_no, ids, how).await
-        }
+        Planned::Generation(pipeline) => pipeline.begin(state, input, opened).await,
+        Planned::Block(block, pipeline) => pipeline.begin(state, input, *block, opened).await,
     }
     Ok(true)
 }
@@ -443,7 +403,15 @@ pub async fn run_queued(
     let input = RunInput::load(db, teacher_id, track, worksheet_id).await?;
     Pipeline::from_jobs(db, &input.worksheet, &ids)
         .await?
-        .begin(state, input, run_no, ids, Start::Await)
+        .begin(
+            state,
+            input,
+            Opened {
+                run_no,
+                ids,
+                how: Start::Await,
+            },
+        )
         .await;
     Ok(())
 }
@@ -545,11 +513,7 @@ async fn save_generated(
 ) -> AppResult<()> {
     let db = run.db();
     let ws = &run.input.worksheet;
-    content.normalise().map_err(|e| {
-        AppError::Internal(anyhow::anyhow!(
-            "generated worksheet failed validation: {e}"
-        ))
-    })?;
+    store::normalise_own(&mut content, "generated worksheet")?;
     // The share frames take turns through the PI's five (issue #543) and no step repeats from
     // one block to the next (issue #544): made sure of here, once, on what the model wrote.
     let frames_replaced = super::frames::rotate_share_frames(&mut content);
@@ -752,7 +716,16 @@ pub async fn run_block_queued(
     };
     BlockPipeline::for_block(&db, &input, &block)
         .await?
-        .begin(state, input, block, run_no, ids, Start::Await)
+        .begin(
+            state,
+            input,
+            block,
+            Opened {
+                run_no,
+                ids,
+                how: Start::Await,
+            },
+        )
         .await;
     Ok(())
 }
@@ -866,14 +839,11 @@ async fn replace_block(
     let settled = super::images::asked::settle(&mut next, &ask, run.run_no, Some(&old.id));
     // V2: the task words follow the instructions as they are now (the 完整學習單 only).
     super::task_words::refresh(&mut next, run.lexicon.as_deref());
-    next.normalise().map_err(|e| {
-        AppError::Internal(anyhow::anyhow!("regenerated block failed validation: {e}"))
-    })?;
+    store::normalise_own(&mut next, "regenerated block")?;
     // 字詞表鷹架: the part of speech (the word list's, else one model call for all the words
     // of the worksheet) and the meanings of each word, so the sheet can print them.
     fill_word_banks(run, ws.teacher_id, ws.id, ws.lesson_id, &mut next).await;
-    next.normalise()
-        .map_err(|e| AppError::Internal(anyhow::anyhow!("word banks failed validation: {e}")))?;
+    store::normalise_own(&mut next, "word banks")?;
     let mut tx = db.begin().await?;
     let source = store::VersionSource::Regenerate {
         interaction_id,

@@ -39,6 +39,7 @@ pub const MSG_CHANGED_MEANWHILE: &str =
 /// An earlier attempt of the round whose block was changed since.
 pub const MSG_EARLIER_CHANGED: &str = "這一區之後改過了，這個版本不能直接採用。";
 pub const MSG_ANOTHER_RUNNING: &str = "Manna 正在改另一區，好了之後再送出。";
+pub const MSG_BLOCK_RUNNING: &str = "Manna 還在改這一區，好了之後再採用。";
 
 mod persistence;
 mod rules;

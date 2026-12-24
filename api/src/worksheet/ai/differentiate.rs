@@ -8,9 +8,9 @@ use std::collections::{HashMap, HashSet};
 use serde_json::{json, Value};
 
 use super::{
-    adapt, check_material, close, drive, expire_stale, jobs as run_jobs, notify_ready,
-    open_progress, run_step, start as start_run, Failed, JobStep, Pipeline, Planned, Run, RunInput,
-    Start, StepCall, StepInfo, L_VERSIONS,
+    adapt, begin, check_material, close, expire_stale, jobs as run_jobs, notify_ready, run_step,
+    start as start_run, Failed, JobStep, Opened, Pipeline, Planned, Run, RunInput, StepCall,
+    StepInfo, L_VERSIONS,
 };
 use crate::audit::log_usage;
 use crate::error::{AppError, AppResult};
@@ -59,32 +59,12 @@ pub async fn start(state: &AppState, input: RunInput) -> AppResult<()> {
     Ok(())
 }
 
-pub(super) async fn begin(
-    state: &AppState,
-    input: RunInput,
-    run_no: i32,
-    ids: HashMap<JobStep, i64>,
-    how: Start,
-) {
-    let worksheet_id = input.worksheet.id;
-    let tracker = open_progress(
-        state,
-        worksheet_id,
-        run_no,
-        [Step::new(JobStep::Versions.as_str(), L_VERSIONS)],
-    )
+pub(super) async fn begin_versions(state: &AppState, input: RunInput, opened: Opened) {
+    let steps = [Step::new(JobStep::Versions.as_str(), L_VERSIONS)];
+    begin(state, input, opened, steps, |run, ids| async move {
+        generate(&run, ids[&JobStep::Versions], false).await
+    })
     .await;
-    let state2 = state.clone();
-    let progress = tracker.clone();
-    let work = async move {
-        let job = ids.get(&JobStep::Versions).copied();
-        let run = Run::new(&state2, input, run_no, job, progress).await?;
-        match job {
-            Some(job) => generate(&run, job, false).await,
-            None => Ok(()),
-        }
-    };
-    drive(how, state, worksheet_id, run_no, tracker, work).await;
 }
 
 /// question id → its number on the 一般版's sheet, for the questions it prints.
@@ -491,11 +471,7 @@ pub(super) async fn generate(run: &Run, job_id: i64, generating: bool) -> AppRes
     let mut tx = db.begin().await?;
     let latest = store::lock_latest(&mut tx, ws.id).await?;
     let mut content = assembled(run, &latest.content, &written, made_from.version_no);
-    content.normalise().map_err(|e| {
-        AppError::Internal(anyhow::anyhow!(
-            "differentiated worksheet failed validation: {e}"
-        ))
-    })?;
+    store::normalise_own(&mut content, "differentiated worksheet")?;
     let saved = store::save_in_tx(
         &mut tx,
         ws.id,

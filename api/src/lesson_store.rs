@@ -122,6 +122,18 @@ pub(crate) struct VersionRow {
     pub(crate) created_at: DateTime<Utc>,
 }
 
+/// Today's objective of a lesson: that of its newest version, or empty.
+pub async fn latest_objective(db: &sqlx::PgPool, lesson_id: i64) -> sqlx::Result<String> {
+    Ok(sqlx::query_scalar::<_, String>(
+        "SELECT objective FROM lesson_versions WHERE lesson_id = $1
+          ORDER BY version_no DESC LIMIT 1",
+    )
+    .bind(lesson_id)
+    .fetch_optional(db)
+    .await?
+    .unwrap_or_default())
+}
+
 pub async fn latest_version(
     db: &sqlx::PgPool,
     lesson_id: i64,

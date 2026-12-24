@@ -1,7 +1,7 @@
 //! The free-text parts of a community post (docs/COMMUNITY.md「說明、連結、圖片」): the note,
 //! up to five links and up to four pictures, for worksheet posts and 資源 posts alike.
 //!
-//! Pictures are re-encoded by the server (JPEG, upright, ≤ [`MAX_SIDE`] px, every metadata block
+//! Pictures are re-encoded by the server (JPEG, upright, ≤ 1568 px, every metadata block
 //! dropped: a phone photo carries its GPS position) and stored under `community/`. A picture is
 //! uploaded unpublished while the owner's dialog is open and only the 分享／儲存 that lists it
 //! publishes it ([`keep_images`]), so 取消 leaves the wall as it was. Its owner can always read
@@ -15,6 +15,8 @@ use sqlx::{PgConnection, Postgres, Transaction};
 
 use super::post_on_wall;
 use crate::error::{AppError, AppResult};
+use crate::materials::photo;
+use crate::storage;
 use crate::validation::max_chars_400;
 use crate::AppState;
 
@@ -29,16 +31,8 @@ pub const MAX_IMAGES: i64 = 4;
 const MAX_PENDING: i64 = 2 * MAX_IMAGES;
 /// Unpublished uploads older than this belong to a dialog that was closed without saving.
 const PENDING_TTL: &str = "1 day";
-/// Largest upload (before re-encoding).
-pub const MAX_IMAGE_BYTES: u64 = 5 * 1024 * 1024;
-/// Longest side of a stored picture.
-const MAX_SIDE: u32 = 1568;
-const JPEG_QUALITY: u8 = 85;
 const MIME: &str = "image/jpeg";
 
-pub const MSG_IMAGE_TYPE: &str = "只能附 PNG、JPEG 或 WebP 圖片。";
-pub const MSG_IMAGE_TOO_BIG: &str = "圖片最大 5 MB，這張超過了。";
-const MSG_IMAGE_UNREADABLE: &str = "這張圖讀不出來（可能已損壞），請換一張。";
 const MSG_IMAGE_COUNT: &str = "每則分享最多附 4 張圖片。";
 pub const MSG_IMAGE_NOT_FOUND: &str = "找不到這張圖。";
 const MSG_IMAGE_GONE: &str = "有一張圖片已經不在了，請把它移除後再加一次。";
@@ -226,18 +220,6 @@ pub async fn images_of<'e, E: sqlx::PgExecutor<'e>>(
     Ok(out)
 }
 
-/// Deletes stored objects, best effort: a failure is logged and never undoes what was done.
-pub async fn forget_objects(state: &AppState, keys: &[String]) {
-    let Some(storage) = state.storage.as_deref() else {
-        return;
-    };
-    for key in keys {
-        if let Err(e) = storage.delete(key).await {
-            tracing::warn!(key, error = %e, "removing a community picture failed");
-        }
-    }
-}
-
 /// The stored objects of a post's pictures, published or not (read before the post is deleted).
 pub async fn keys_of(conn: &mut PgConnection, post_id: i64) -> sqlx::Result<Vec<String>> {
     sqlx::query_scalar("SELECT storage_key FROM community_post_images WHERE post_id = $1")
@@ -324,31 +306,8 @@ pub async fn sweep_pending(conn: &mut PgConnection, teacher_id: i64) -> sqlx::Re
     .await
 }
 
-/// What an uploaded file may be, checked before the body is read: the size limit and the
-/// message for a file that is too big.
-pub fn accept_upload(filename: &str) -> AppResult<(u64, String)> {
-    match crate::materials::picture_type_for_name(filename) {
-        Some(_) => Ok((MAX_IMAGE_BYTES, MSG_IMAGE_TOO_BIG.to_string())),
-        None => Err(AppError::bad_request(MSG_IMAGE_TYPE)),
-    }
-}
-
-/// The finished upload: its type, its size, then whether the bytes are what the name says
-/// (`unreadable` if not).
-pub fn check_upload(filename: &str, data: &[u8], unreadable: &str) -> AppResult<()> {
-    let file_type = crate::materials::picture_type_for_name(filename)
-        .ok_or_else(|| AppError::bad_request(MSG_IMAGE_TYPE))?;
-    if data.len() as u64 > MAX_IMAGE_BYTES {
-        return Err(AppError::bad_request(MSG_IMAGE_TOO_BIG));
-    }
-    if !crate::materials::content_matches(file_type, data) {
-        return Err(AppError::bad_request(unreadable));
-    }
-    Ok(())
-}
-
 /// Adds one picture to the owner's post, unpublished: nobody else sees it until the owner's
-/// 分享／儲存 lists it ([`keep_images`]). `data` is within [`MAX_IMAGE_BYTES`] already.
+/// 分享／儲存 lists it ([`keep_images`]). `data` is within [`photo::MAX_BYTES`] already.
 pub async fn add_image(
     state: &AppState,
     teacher_id: i64,
@@ -357,28 +316,14 @@ pub async fn add_image(
     data: Bytes,
 ) -> AppResult<ImageRef> {
     let storage = state.storage()?;
-    check_upload(filename, &data, MSG_IMAGE_UNREADABLE)?;
+    photo::check(filename, &data, photo::MSG_UNREADABLE)?;
     // Decoding and writing JPEG again is what drops EXIF, GPS and every other metadata block.
-    let (bytes, width, height) = tokio::task::spawn_blocking(move || {
-        crate::materials::thumbnail::normalize_jpeg(
-            &data,
-            MAX_SIDE,
-            JPEG_QUALITY,
-            MSG_IMAGE_UNREADABLE,
-        )
-    })
-    .await
-    .map_err(|e| AppError::Internal(anyhow::anyhow!("image task failed: {e}")))?
-    .map_err(AppError::bad_request)?;
-    let token = crate::auth::new_token();
-    let key = format!("community/p{post_id}/{}.jpg", &token[..24]);
-    storage
-        .put(&key, MIME, Bytes::from(bytes.clone()))
+    let (bytes, width, height) = tokio::task::spawn_blocking(move || photo::normalize(&data))
         .await
-        .map_err(|e| {
-            tracing::error!(post_id, error = %e, "storing a community picture failed");
-            crate::storage::write_failed()
-        })?;
+        .map_err(|e| AppError::Internal(anyhow::anyhow!("image task failed: {e}")))?
+        .map_err(AppError::bad_request)?;
+    let key =
+        storage::put_picture(storage.as_ref(), &format!("community/p{post_id}"), &bytes).await?;
     let inserted = insert_image(
         state,
         teacher_id,
@@ -391,11 +336,11 @@ pub async fn add_image(
     .await;
     match inserted {
         Ok((image, swept)) => {
-            forget_objects(state, &swept).await;
+            storage::forget(state, &swept).await;
             Ok(image)
         }
         Err(e) => {
-            forget_objects(state, &[key]).await;
+            storage::forget(state, &[key]).await;
             Err(e)
         }
     }
@@ -482,7 +427,7 @@ pub async fn delete_image(state: &AppState, teacher_id: i64, image_id: i64) -> A
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
-    forget_objects(state, &[key]).await;
+    storage::forget(state, &[key]).await;
     Ok(())
 }
 

@@ -1,7 +1,7 @@
 name: Coolify check
 
 # Pull requests only verify that the Coolify API, the token and the deployment GitHub App work.
-# Nothing is deployed and no Deployment record is created (see coolify-deployment.yml for that).
+# Nothing is deployed and no Deployment record is created (see the deploy job in ci.yml for that).
 # Skips silently when the secrets are not available (Dependabot, forks).
 
 on:

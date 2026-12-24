@@ -40,7 +40,7 @@ use crate::embedding::{vector_literal, Embedder};
 use crate::search;
 use crate::text::tokenize;
 
-#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+#[derive(Debug, Clone, Default, Serialize, sqlx::FromRow)]
 pub struct KbItem {
     pub item_code: String,
     pub version: i32,
@@ -583,21 +583,17 @@ pub async fn retrieve_curriculum_hybrid(
         .into_iter()
         .filter(|i| is_official_curriculum(i) && filter.accepts(i))
         .collect();
+    let mut reason = None;
     if embedder.enabled() && !query.trim().is_empty() {
         let found = rank_with_embeddings(db, embedder, query, items.clone(), top_k).await;
         if found.trace.method == Method::Hybrid {
             return Ok(found);
         }
         // Keyword fallback: keep the listing behaviour for a query without usable tokens.
-        let listed = search_curriculum(items, filter, query, top_k);
-        let trace = Trace::keyword(&listed, found.trace.fallback_reason);
-        return Ok(Retrieval {
-            items: listed,
-            trace,
-        });
+        reason = found.trace.fallback_reason;
     }
     let listed = search_curriculum(items, filter, query, top_k);
-    let trace = Trace::keyword(&listed, None);
+    let trace = Trace::keyword(&listed, reason);
     Ok(Retrieval {
         items: listed,
         trace,
@@ -631,16 +627,7 @@ mod tests {
             school_track: "both".into(),
             title: title.into(),
             content: content.into(),
-            source_doc: String::new(),
-            source_version: String::new(),
-            source_page: String::new(),
-            official_code: String::new(),
-            item_kind: String::new(),
-            strand_name: String::new(),
-            stage: String::new(),
-            subject: String::new(),
-            advanced: false,
-            recurring: false,
+            ..KbItem::default()
         }
     }
 

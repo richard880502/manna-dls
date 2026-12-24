@@ -11,6 +11,7 @@ use super::questions::{self as core_questions, CORE_QUESTIONS};
 use super::store::{self, CoreResponseOut};
 use crate::ai::fake::excerpt;
 use crate::ai::pipeline::{self, AiResult, ContextList, InteractionMeta};
+use crate::ai::schema::{obj, string};
 use crate::ai::LlmRequest;
 use crate::audit::scaffold_id;
 use crate::checks::{
@@ -33,15 +34,8 @@ pub struct CoreAssistOutput {
 pub const CORE_ASSIST_SCHEMA_NAME: &str = "core_assist";
 
 pub fn core_assist_schema() -> Value {
-    json!({
-        "type": "object",
-        "properties": {
-            "level": { "type": "integer", "enum": [1, 2, 3] },
-            "text": { "type": "string" }
-        },
-        "required": ["level", "text"],
-        "additionalProperties": false
-    })
+    let level = json!({ "type": "integer", "enum": [1, 2, 3] });
+    obj(vec![("level", level), ("text", string())])
 }
 
 /// Checks for a CoRe assist output at `requested_level`:

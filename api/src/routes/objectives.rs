@@ -16,9 +16,8 @@ use crate::objectives::draft::{self, DraftInput, DraftResult};
 use crate::objectives::{Stage, CONTENT_CODES, LANGUAGE_CODES};
 use crate::prep::own_request;
 use crate::progress::{self, Progress, Sink, Tracker};
-use crate::teaching_context::owned_class;
 use crate::text::clip_chars;
-use crate::worksheet::material;
+use crate::worksheet::material::AskedText;
 use crate::AppState;
 
 /// The tools a draft can be for (照我的學習單做 makes a `worksheet`).
@@ -97,18 +96,14 @@ pub async fn draft(
             return Err(AppError::bad_request(MSG_PROGRESS_ID));
         }
     }
-    if let Some(class_id) = req.class_id {
-        owned_class(db, class_id, teacher.id()).await?;
-    }
-    let material = material::requested(
-        db,
-        teacher.id(),
-        req.material_id,
-        req.material.as_ref(),
-        req.paragraph_ids.as_deref(),
-        MSG_NEEDS_MATERIAL,
-    )
-    .await?;
+    // Not flattened into the request: the error for a wrongly typed field would lose its path.
+    let source = AskedText {
+        material_id: req.material_id,
+        material: req.material,
+        paragraph_ids: req.paragraph_ids,
+        class_id: req.class_id,
+    };
+    let material = source.read(db, teacher.id(), MSG_NEEDS_MATERIAL).await?;
     let avoid: Vec<String> = req
         .avoid
         .iter()
@@ -148,7 +143,7 @@ pub async fn draft(
         _ => {}
     }
     let stage = req.stage;
-    let paragraphs = material.paragraphs.len();
+    let mut entry = source.logged(&material);
     let tracker = match &req.progress_id {
         Some(key) => {
             let sink = Sink::Memory(state.progress.clone(), teacher.id(), key.clone());
@@ -180,21 +175,15 @@ pub async fn draft(
     };
     tracker.finish(failure.as_deref()).await;
     let result = result?;
-    log_usage(
-        db,
-        teacher.id(),
-        "objectives_drafted",
-        json!({
-            "kind": kind, "stage": stage.as_str(), "material_id": req.material_id,
-            "paragraphs": paragraphs,
-            "selected": req.paragraph_ids.as_ref().is_some_and(|ids| !ids.is_empty()),
-            "class_id": req.class_id, "status": result.status,
-            "interaction_id": result.interaction_id, "shown": result.objectives.len(),
-            "hidden": result.hidden, "again": !avoid.is_empty() || !keep.is_empty(),
-            "kept": keep.iter().map(|(c, _)| c).collect::<Vec<_>>(),
-        }),
-    )
-    .await?;
+    entry["kind"] = json!(kind);
+    entry["stage"] = json!(stage.as_str());
+    entry["status"] = json!(result.status);
+    entry["interaction_id"] = json!(result.interaction_id);
+    entry["shown"] = json!(result.objectives.len());
+    entry["hidden"] = json!(result.hidden);
+    entry["again"] = json!(!avoid.is_empty() || !keep.is_empty());
+    entry["kept"] = json!(keep.iter().map(|(c, _)| c).collect::<Vec<_>>());
+    log_usage(db, teacher.id(), "objectives_drafted", entry).await?;
     Ok(Json(result))
 }
 

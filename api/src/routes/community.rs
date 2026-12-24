@@ -14,6 +14,7 @@ use crate::community::resources::{self, CreateRequest, UpdateRequest};
 use crate::community::{self, attachments, cards, moderation};
 use crate::community::{Page, Preview, Query, ShareRequest, ShareState};
 use crate::error::{ApiJson, ApiPath, ApiQuery, AppError, AppResult};
+use crate::materials::photo;
 use crate::routes::upload::{single_file, upload_slot};
 use crate::AppState;
 
@@ -335,7 +336,7 @@ async fn add_image(
     state.storage()?;
     let _slot = upload_slot(state).await?;
     // The type is checked before the body is read.
-    let Some((filename, data)) = single_file(&mut form, attachments::accept_upload).await? else {
+    let Some((filename, data)) = single_file(&mut form, photo::accept).await? else {
         return Err(AppError::bad_request("請選擇要附上的圖片。"));
     };
     let image = attachments::add_image(state, teacher_id, post_id, &filename, data).await?;

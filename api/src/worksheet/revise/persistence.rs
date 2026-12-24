@@ -3,8 +3,8 @@ use super::super::images::actions::{self, Added, PictureAction};
 use super::super::{store, Block, Content};
 use super::rules::{changes, Changes};
 use super::{
-    MSG_ANOTHER_RUNNING, MSG_CHANGED_MEANWHILE, MSG_EARLIER_CHANGED, STATUS_FAILED,
-    STATUS_PROPOSED, STATUS_REJECTED, STATUS_RUNNING,
+    MSG_ANOTHER_RUNNING, MSG_BLOCK_RUNNING, MSG_CHANGED_MEANWHILE, MSG_EARLIER_CHANGED,
+    STATUS_FAILED, STATUS_PROPOSED, STATUS_REJECTED, STATUS_RUNNING,
 };
 use crate::ai::decisions;
 use crate::error::{AppError, AppResult};
@@ -274,7 +274,6 @@ pub async fn previous_reply(
     .await
 }
 
-/// How many proposals the block has had.
 /// Whether a revision of the worksheet is running (only one runs at a time).
 pub async fn any_running(db: &PgPool, worksheet_id: i64) -> sqlx::Result<bool> {
     sqlx::query_scalar(
@@ -286,6 +285,23 @@ pub async fn any_running(db: &PgPool, worksheet_id: i64) -> sqlx::Result<bool> {
     .await
 }
 
+/// Whether a revision of this block is running.
+pub async fn block_running(
+    db: impl sqlx::PgExecutor<'_>,
+    worksheet_id: i64,
+    block_id: &str,
+) -> sqlx::Result<bool> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM worksheet_block_proposals
+                         WHERE worksheet_id = $1 AND block_id = $2 AND status = 'running')",
+    )
+    .bind(worksheet_id)
+    .bind(block_id)
+    .fetch_one(db)
+    .await
+}
+
+/// How many proposals the block has had.
 pub async fn rounds(db: &PgPool, worksheet_id: i64, block_id: &str) -> sqlx::Result<i64> {
     sqlx::query_scalar(
         "SELECT COUNT(*) FROM worksheet_block_proposals WHERE worksheet_id = $1 AND block_id = $2",
@@ -456,24 +472,10 @@ pub async fn accept(
         && row.proposed.is_some();
     match row.status.as_str() {
         STATUS_PROPOSED => {}
-        STATUS_RUNNING => {
-            return Err(AppError::Conflict(
-                "Manna 還在改這一區，好了之後再採用。".to_string(),
-            ))
-        }
+        STATUS_RUNNING => return Err(AppError::Conflict(MSG_BLOCK_RUNNING.to_string())),
         _ if earlier_attempt => {
-            let running: bool = sqlx::query_scalar(
-                "SELECT EXISTS (SELECT 1 FROM worksheet_block_proposals
-                                 WHERE worksheet_id = $1 AND block_id = $2 AND status = 'running')",
-            )
-            .bind(worksheet_id)
-            .bind(&row.block_id)
-            .fetch_one(&mut *tx)
-            .await?;
-            if running {
-                return Err(AppError::Conflict(
-                    "Manna 還在改這一區，好了之後再採用。".to_string(),
-                ));
+            if block_running(&mut *tx, worksheet_id, &row.block_id).await? {
+                return Err(AppError::Conflict(MSG_BLOCK_RUNNING.to_string()));
             }
         }
         _ => return Err(AppError::Conflict("這個修改已經處理過了。".to_string())),
@@ -509,9 +511,7 @@ pub async fn accept(
     let previous = std::mem::replace(&mut content.blocks[pos], revised);
     // The pictures to add become slots of the block, part of the same version.
     let added = actions::add_slots(&mut content, &proposal.picture_actions, &format!("p{id}"));
-    content
-        .normalise()
-        .map_err(|e| AppError::Internal(anyhow::anyhow!("revised block failed validation: {e}")))?;
+    store::normalise_own(&mut content, "revised block")?;
     // A proposal that only redraws or removes pictures changes no text and adds no slot: its
     // step is written once its pictures have run (`record_picture_step`), if they changed any.
     let changed = content.blocks[pos] != previous;

@@ -263,8 +263,8 @@ fn prepare(key: &str, sample: &Sample) -> Result<Prepared, String> {
                     ),
                     ("teacher_notes_for_ai", String::new()),
                     ("vocab_count", "3–5".to_string()),
-                    ("teacher_warmup", "（沒有）".to_string()),
-                    ("teacher_vocabulary", "（沒有）".to_string()),
+                    ("teacher_warmup", crate::text::NONE.to_string()),
+                    ("teacher_vocabulary", crate::text::NONE.to_string()),
                     (
                         "tasks_summary",
                         "（試產生：沒有前一步的任務摘要）".to_string(),

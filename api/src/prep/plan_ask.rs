@@ -22,7 +22,7 @@ use crate::ai::schema::{obj, s_max};
 use crate::audit::log_usage;
 use crate::error::{AppError, AppResult};
 use crate::generation::{call_in, nothing, prep_snapshot, Call, Checked};
-use crate::text::clean_text;
+use crate::text::{clean_text, NONE};
 use crate::validation::max_chars_400;
 use crate::worksheet::store as ws_store;
 use crate::AppState;
@@ -35,9 +35,6 @@ const REPLY_CHARS: usize = 600;
 
 /// What a teacher reads when the turn has no plan to ask about yet.
 const MSG_NOT_READY: &str = "課堂活動還沒有完成，還不能問 Manna。";
-
-/// A prompt variable the session has none of.
-const NONE: &str = "（沒有）";
 
 /// What the teacher writes: a question or a request about one part.
 #[derive(Debug, Deserialize)]

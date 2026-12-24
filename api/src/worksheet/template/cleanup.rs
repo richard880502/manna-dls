@@ -174,8 +174,8 @@ fn labelled_box(pattern: &str) -> Option<(String, SupportRole, String)> {
 /// A frame (or another support box) is never a question pattern (a teacher found her 「Sentence
 /// Frame for Sharing」 numbered as a question in every paragraph block): an item pattern that is
 /// a labelled box (「Directions: …」, [`labelled_box`]), a greeting-led fill-in frame
-/// ([`crate::worksheet::checks::greeting_frame`]) or a frame in the student's voice
-/// ([`crate::worksheet::checks::sentence_frame_only`]) leaves `item_patterns` and becomes the
+/// ([`crate::worksheet::frames::greeting_frame`]) or a frame in the student's voice
+/// ([`crate::worksheet::frames::sentence_frame_only`]) leaves `item_patterns` and becomes the
 /// pattern of the section's box of that role, which is added (under the label as written, or the
 /// role's default heading) when the section has none. A section that had no boxes and whose
 /// frames came without a label keeps, first, a box of its first scaffold kind (its one scaffold

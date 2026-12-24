@@ -12,16 +12,18 @@
 //! material with the same file may be shown the same preview: whoever may read one of them
 //! already has those bytes.
 
+use std::future::Future;
 use std::io::Cursor;
 
 use image::codecs::jpeg::JpegEncoder;
 use image::imageops::FilterType;
 use image::DynamicImage;
+use tokio::sync::Semaphore;
 
 use super::ocr::render;
 use super::store::MaterialRow;
 use crate::error::{AppError, AppResult};
-use crate::storage::StorageError;
+use crate::storage::{Storage, StorageError};
 use crate::AppState;
 
 /// Width of a preview.
@@ -81,23 +83,42 @@ pub async fn preview(state: &AppState, row: &MaterialRow) -> AppResult<Vec<u8>> 
         return Err(AppError::Unavailable(MSG_NO_STORAGE.into()));
     };
     let key = cache_key(sha);
-    match storage.read_all(&key).await {
+    let draw = render(storage, row, original);
+    kept_or_made(storage, &key, &state.thumb_slots, "preview", draw).await
+}
+
+/// The picture kept under `key`, or the one `make` draws now (and keeps) inside one of `slots`.
+/// `what` names the picture in the log.
+pub(crate) async fn kept_or_made(
+    storage: &dyn Storage,
+    key: &str,
+    slots: &Semaphore,
+    what: &str,
+    make: impl Future<Output = AppResult<Vec<u8>>>,
+) -> AppResult<Vec<u8>> {
+    match storage.read_all(key).await {
         Ok(bytes) => return Ok(bytes),
         Err(StorageError::NotFound) => {}
-        Err(e) => {
-            tracing::warn!(material_id = row.id, error = %e, "reading a kept preview failed");
-        }
+        Err(e) => tracing::warn!(key, error = %e, "reading a kept {what} failed"),
     }
 
-    let _slot = state
-        .thumb_slots
+    let _slot = slots
         .acquire()
         .await
-        .map_err(|e| anyhow::anyhow!("preview slots closed: {e}"))?;
+        .map_err(|e| anyhow::anyhow!("{what} slots closed: {e}"))?;
     // Another request may have rendered it while this one waited for a slot.
-    if let Ok(bytes) = storage.read_all(&key).await {
+    if let Ok(bytes) = storage.read_all(key).await {
         return Ok(bytes);
     }
+    let bytes = make.await?;
+    if let Err(e) = storage.put(key, MIME, bytes.clone().into()).await {
+        // Sent anyway; the next request renders it again.
+        tracing::warn!(key, error = %e, "keeping a {what} failed");
+    }
+    Ok(bytes)
+}
+
+async fn render(storage: &dyn Storage, row: &MaterialRow, original: &str) -> AppResult<Vec<u8>> {
     let data = storage.read_all(original).await.map_err(|e| match e {
         StorageError::NotFound => AppError::not_found(MSG_FILE_GONE),
         StorageError::Other(e) => {
@@ -105,15 +126,6 @@ pub async fn preview(state: &AppState, row: &MaterialRow) -> AppResult<Vec<u8>> 
             AppError::Unavailable(MSG_FILE_UNAVAILABLE.into())
         }
     })?;
-    let bytes = render(row, data).await?;
-    if let Err(e) = storage.put(&key, MIME, bytes.clone().into()).await {
-        // Sent anyway; the next request renders it again.
-        tracing::warn!(material_id = row.id, error = %e, "keeping a preview failed");
-    }
-    Ok(bytes)
-}
-
-async fn render(row: &MaterialRow, data: Vec<u8>) -> AppResult<Vec<u8>> {
     let image = if row.ext.as_deref() == Some("pdf") {
         if !render::have_pdftoppm().await {
             return Err(AppError::Unavailable(MSG_NO_PDFTOPPM.into()));

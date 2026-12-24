@@ -76,7 +76,7 @@ pub async fn delete(state: &AppState, actor_id: i64, row: MaterialRow) -> AppRes
     let mut tx = state.db.begin().await?;
     let deleted = delete_rows(&mut tx, actor_id, &row)
         .await?
-        .ok_or_else(|| AppError::not_found(MSG_NOT_FOUND))?;
+        .ok_or_else(|| AppError::not_found(MSG_MATERIAL_NOT_FOUND))?;
     tx.commit().await?;
     Ok(deleted)
 }

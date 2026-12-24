@@ -393,18 +393,6 @@ impl Layout<'_> {
         self.wrap(text, style.weight, style.size, width.max(20.0))
     }
 
-    /// Lines drawn at (x, y) as their tops; returns the height used.
-    fn text_block(&mut self, lines: &[String], x: f32, y: f32, style: Style) -> f32 {
-        let saved = self.y;
-        self.y = y;
-        for l in lines {
-            self.draw_line(l, x, style);
-            self.y += Self::line_height(style.size);
-        }
-        self.y = saved;
-        lines.len() as f32 * Self::line_height(style.size)
-    }
-
     /// The height of a box's cells at `width` (inner).
     fn cells_height(&self, cells: &[SheetOrgCell], width: f32, empty_h: f32) -> f32 {
         cells
@@ -446,32 +434,10 @@ impl Layout<'_> {
             } else {
                 y += empty_h;
                 if lines {
-                    self.ops().push(Op::Line {
-                        x1: x,
-                        y1: y - 3.0,
-                        x2: x + width,
-                        y2: y - 3.0,
-                        width: 0.5,
-                        color: RULE,
-                    });
+                    self.line((x, y - 3.0), (x + width, y - 3.0), 0.5, RULE);
                 }
             }
         }
-    }
-
-    fn rect(&mut self, x: f32, y: f32, w: f32, h: f32) {
-        self.ops().push(Op::Rect { x, y, w, h });
-    }
-
-    fn line(&mut self, x1: f32, y1: f32, x2: f32, y2: f32, width: f32) {
-        self.ops().push(Op::Line {
-            x1,
-            y1,
-            x2,
-            y2,
-            width,
-            color: INK,
-        });
     }
 
     /// A box with a bold label (`centre`: centred) and its cells; returns nothing, `h` is given.
@@ -510,13 +476,13 @@ impl Layout<'_> {
     }
 
     fn arrow(&mut self, x1: f32, y1: f32, x2: f32, y2: f32) {
-        self.line(x1, y1, x2, y2, 0.9);
+        self.line((x1, y1), (x2, y2), 0.9, INK);
         let (dx, dy) = (x2 - x1, y2 - y1);
         let len = (dx * dx + dy * dy).sqrt().max(0.01);
         let (ux, uy) = (dx / len, dy / len);
         let (hx, hy) = (x2 - ux * 5.0, y2 - uy * 5.0);
-        self.line(x2, y2, hx - uy * 3.0, hy + ux * 3.0, 0.9);
-        self.line(x2, y2, hx + uy * 3.0, hy - ux * 3.0, 0.9);
+        self.line((x2, y2), (hx - uy * 3.0, hy + ux * 3.0), 0.9, INK);
+        self.line((x2, y2), (hx + uy * 3.0, hy - ux * 3.0), 0.9, INK);
     }
 
     /// The organizer of an item, `indent` from the margin, in place of answer lines. Its title
@@ -584,7 +550,8 @@ impl Layout<'_> {
             let x = x0 + w * i as f32;
             self.rect(x, y, w, head_h);
             // A second rule under the heading.
-            self.line(x, y + head_h - 1.2, x + w, y + head_h - 1.2, 0.5);
+            let rule_y = y + head_h - 1.2;
+            self.line((x, rule_y), (x + w, rule_y), 0.5, INK);
             let lines = self.org_lines(&s.label, label_style(), inner);
             let mut ty = y + ORG_PAD;
             for l in &lines {
@@ -788,14 +755,15 @@ impl Layout<'_> {
             let s = &o.sections[top[k]];
             let x = col_x(col);
             self.org_box(x, y, col_w, top_h, &s.label, &s.cells, true);
-            self.line(mid, centre_y, x + col_w / 2.0, y + top_h, 0.8);
+            self.line((mid, centre_y), (x + col_w / 2.0, y + top_h), 0.8, INK);
         }
         let bottom_y = centre_y + centre_h + WEB_GAP;
         for (k, col) in web_slots(bottom.len()).into_iter().enumerate() {
             let s = &o.sections[bottom[k]];
             let x = col_x(col);
             self.org_box(x, bottom_y, col_w, bottom_h, &s.label, &s.cells, true);
-            self.line(mid, centre_y + centre_h, x + col_w / 2.0, bottom_y, 0.8);
+            let from = (mid, centre_y + centre_h);
+            self.line(from, (x + col_w / 2.0, bottom_y), 0.8, INK);
         }
         self.y = y + total;
     }

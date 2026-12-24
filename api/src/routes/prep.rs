@@ -17,7 +17,7 @@ use crate::blind;
 use crate::error::{ApiJson, ApiPath, ApiQuery, AppError, AppResult};
 use crate::materials::store::MSG_BAD_SELECTION;
 use crate::materials::store::{self as material_store, MaterialRow};
-use crate::materials::{ocr, PastedMaterial, MSG_NO_TEXT};
+use crate::materials::{ocr, photo, PastedMaterial, MSG_NO_TEXT};
 use crate::memory;
 use crate::prep::kit::{self, KitWorksheet};
 use crate::prep::plan_ask::{AskPart, PartAnswer};
@@ -812,15 +812,7 @@ pub async fn upload_image(
     state.storage()?;
     let _slot = upload_slot(&state).await?;
     // The type is checked before the body is read.
-    let file = single_file(
-        &mut form,
-        |name| match crate::materials::picture_type_for_name(name) {
-            Some(_) => Ok((prep_images::MAX_BYTES, prep_images::MSG_TOO_BIG.to_string())),
-            None => Err(AppError::bad_request(prep_images::MSG_TYPE)),
-        },
-    )
-    .await?;
-    let Some((filename, data)) = file else {
+    let Some((filename, data)) = single_file(&mut form, photo::accept).await? else {
         return Err(AppError::bad_request("請選擇要附上的圖片。"));
     };
     let original = data.len();

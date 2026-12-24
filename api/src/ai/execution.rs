@@ -2,6 +2,7 @@
 
 use std::time::{Duration, Instant};
 
+use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
 use sqlx::PgPool;
 
@@ -100,6 +101,22 @@ pub(crate) async fn finish_output(
     report: Value,
 ) -> sqlx::Result<()> {
     finish_output_cited(db, a, resp, status, report, Vec::new()).await
+}
+
+/// The answer as a `T`. An answer of another shape is recorded as blocked and gives `None`.
+pub(crate) async fn read_output<T: DeserializeOwned>(
+    db: &PgPool,
+    a: &Attempt,
+    resp: &LlmResponse,
+) -> sqlx::Result<Option<T>> {
+    match serde_json::from_value::<T>(resp.json.clone()) {
+        Ok(out) => Ok(Some(out)),
+        Err(e) => {
+            let results = [CheckResult::fail("schema", e.to_string())];
+            finish_output(db, a, resp, "blocked", checks::report(&results)).await?;
+            Ok(None)
+        }
+    }
 }
 
 /// [`finish_output`] for an output that cites knowledge items (`ai_interactions.citations`).

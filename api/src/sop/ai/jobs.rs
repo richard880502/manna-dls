@@ -464,14 +464,7 @@ pub async fn run_queued(
         ),
         _ => Scope::Whole,
     };
-    let today_objective: String = sqlx::query_scalar(
-        "SELECT objective FROM lesson_versions WHERE lesson_id = $1
-          ORDER BY version_no DESC LIMIT 1",
-    )
-    .bind(lesson.id)
-    .fetch_optional(db)
-    .await?
-    .unwrap_or_default();
+    let today_objective = crate::lesson_store::latest_objective(db, lesson.id).await?;
     // How often this was asked before: a retry must not be the request the gateway cached.
     let earlier: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM lesson_sop_jobs WHERE lesson_id = $1 AND kind = $2 AND id < $3",

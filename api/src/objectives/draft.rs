@@ -47,7 +47,7 @@ use crate::progress::{self, Step, Tracker};
 use crate::prompts;
 use crate::retrieval;
 use crate::teaching_context::track_label;
-use crate::text::{clip_chars, or_none};
+use crate::text::{clip_chars, counted, or_none};
 use crate::worksheet::Material;
 use crate::AppState;
 
@@ -646,9 +646,7 @@ async fn drafted(
     .await?;
     progress.done(progress::CURRICULUM).await;
     let codes: Vec<String> = items.iter().map(|i| i.item_code.clone()).collect();
-    if !items.is_empty() {
-        context.add("可對應的課綱條目", &format!("{} 條", items.len()));
-    }
+    context.add("可對應的課綱條目", &counted(items.len(), "條"));
     let context = context.into_vec();
     let recent = recent_categories(db, input.teacher_id).await?;
     let strategy_first = strategy_first(&recent);

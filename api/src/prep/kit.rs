@@ -254,20 +254,11 @@ pub fn plan_lines(plan: &ActivityPlan) -> Vec<Line> {
     out
 }
 
-/// The worksheet's versions, in order (一般版 when none is set).
-pub fn levels_of(content: &Content) -> Vec<Level> {
-    if content.levels.is_empty() {
-        vec![Level::Standard]
-    } else {
-        content.levels.clone()
-    }
-}
-
 /// The teacher version of the kit: every question that appears in at least one of the
 /// worksheet's versions, once, numbered through, with its answer, evidence and Bloom tag. It is
 /// projected as a version without hints (the hints are on the 基礎版).
 pub fn teacher_sheet(title: &str, content: &Content) -> Sheet {
-    let levels = levels_of(content);
+    let levels = content.printed_levels();
     let shown = [Level::Standard, Level::Advanced, Level::Basic]
         .into_iter()
         .find(|l| levels.contains(l))
@@ -311,7 +302,7 @@ pub fn docx(
 ) -> anyhow::Result<Vec<u8>> {
     let levels: Vec<Level> = worksheet
         .as_ref()
-        .map(|w| levels_of(w.content))
+        .map(|w| w.content.printed_levels())
         .unwrap_or_default();
     let order: Vec<Level> = worksheet
         .as_ref()

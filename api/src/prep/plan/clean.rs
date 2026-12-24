@@ -4,7 +4,7 @@ use super::*;
 use std::collections::HashSet;
 
 use crate::objectives::TeacherObjectives;
-use crate::text::{clean_text, clip_chars};
+use crate::text::{clean_text, clip_chars, NONE};
 use crate::text::{contains_cjk, is_cjk};
 use crate::worksheet::Bloom;
 
@@ -377,7 +377,7 @@ fn step_problems(steps: &[Step]) -> Vec<String> {
         problems.push(format!(
             "一節課至少要用兩種分組方式（grouping：全班、兩人一組、小組、個人），這次只有：{}。",
             if used.is_empty() {
-                "（沒有）".to_string()
+                NONE.to_string()
             } else {
                 used.join("、")
             }

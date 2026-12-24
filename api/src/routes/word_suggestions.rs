@@ -12,8 +12,7 @@ use crate::auth::AuthTeacher;
 use crate::error::{ApiJson, AppResult};
 use crate::materials::PastedMaterial;
 use crate::prep::own_request;
-use crate::teaching_context::owned_class;
-use crate::worksheet::material;
+use crate::worksheet::material::AskedText;
 use crate::worksheet::pattern_suggest::Asked;
 use crate::worksheet::word_suggest::{self, Suggestions};
 use crate::AppState;
@@ -40,18 +39,14 @@ pub async fn suggest(
 ) -> AppResult<Json<Suggestions>> {
     let db = &state.db;
     let request = own_request(req.request.as_deref())?;
-    if let Some(class_id) = req.class_id {
-        owned_class(db, class_id, teacher.id()).await?;
-    }
-    let material = material::requested(
-        db,
-        teacher.id(),
-        req.material_id,
-        req.material.as_ref(),
-        req.paragraph_ids.as_deref(),
-        MSG_NEEDS_MATERIAL,
-    )
-    .await?;
+    // Not flattened into the request: the error for a wrongly typed field would lose its path.
+    let source = AskedText {
+        material_id: req.material_id,
+        material: req.material,
+        paragraph_ids: req.paragraph_ids,
+        class_id: req.class_id,
+    };
+    let material = source.read(db, teacher.id(), MSG_NEEDS_MATERIAL).await?;
     let asked = Asked {
         teacher_id: teacher.id(),
         track: teacher.track(),
@@ -59,17 +54,10 @@ pub async fn suggest(
         class_id: req.class_id,
     };
     let (result, interaction_id) = word_suggest::suggest(&state, &asked, request).await?;
-    log_usage(
-        db,
-        teacher.id(),
-        "words_suggested",
-        json!({
-            "material_id": req.material_id, "paragraphs": material.paragraphs.len(),
-            "selected": req.paragraph_ids.as_ref().is_some_and(|ids| !ids.is_empty()),
-            "class_id": req.class_id, "status": result.status,
-            "interaction_id": interaction_id, "shown": result.words.len(),
-        }),
-    )
-    .await?;
+    let mut entry = source.logged(&material);
+    entry["status"] = json!(result.status);
+    entry["interaction_id"] = json!(interaction_id);
+    entry["shown"] = json!(result.words.len());
+    log_usage(db, teacher.id(), "words_suggested", entry).await?;
     Ok(Json(result))
 }

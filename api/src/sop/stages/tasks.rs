@@ -233,7 +233,7 @@ pub(super) fn existing_tasks_text(content: &SopContent, paragraphs: &[Paragraph]
                     .collect::<Vec<_>>()
             })
             .collect(),
-        "（沒有）",
+        NONE,
     )
 }
 
@@ -291,24 +291,11 @@ pub async fn run_tasks(
         ("teacher_tasks", existing_tasks_text(content, paragraphs)),
         ("only_block", only_note),
     ]);
+    let written: usize = content.task_blocks.iter().map(|b| b.tasks.len()).sum();
     let mut context = base_context(input);
     context
-        .add(
-            "第 3 步的目標",
-            &if codes.is_empty() {
-                String::new()
-            } else {
-                format!("{} 項", codes.len())
-            },
-        )
-        .add("你已經寫的問題或任務", &{
-            let n: usize = content.task_blocks.iter().map(|b| b.tasks.len()).sum();
-            if n == 0 {
-                String::new()
-            } else {
-                format!("{n} 項")
-            }
-        });
+        .add("第 3 步的目標", &counted(codes.len(), "項"))
+        .add("你已經寫的問題或任務", &counted(written, "項"));
     let context = context.into_vec();
     let fake_context = json!({
         "task": "worksheet_tasks",

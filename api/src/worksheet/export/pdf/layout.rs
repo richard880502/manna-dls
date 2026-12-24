@@ -134,12 +134,7 @@ impl<'a> Layout<'a> {
                 self.ensure(PDF_BOX_H + caption_h + 8.0);
                 let x = MARGIN + (CONTENT_W - max_w) / 2.0;
                 let top = self.y;
-                self.ops().push(Op::Rect {
-                    x,
-                    y: top,
-                    w: max_w,
-                    h: PDF_BOX_H,
-                });
+                self.rect(x, top, max_w, PDF_BOX_H);
                 let text = placeholder_text(img);
                 if !text.is_empty() {
                     let style = Style {
@@ -147,15 +142,9 @@ impl<'a> Layout<'a> {
                         color: MUTED,
                         ..Style::body()
                     };
-                    self.y = top + 8.0;
-                    for line in self
-                        .wrap(&text, style.weight, style.size, max_w - 16.0)
-                        .into_iter()
-                        .take(5)
-                    {
-                        self.draw_line(&line, x + 8.0, style);
-                        self.y += Self::line_height(style.size);
-                    }
+                    let mut lines = self.wrap(&text, style.weight, style.size, max_w - 16.0);
+                    lines.truncate(5);
+                    self.text_block(&lines, x + 8.0, top + 8.0, style);
                 }
                 self.y = top + PDF_BOX_H + 4.0;
             }
@@ -360,16 +349,35 @@ impl<'a> Layout<'a> {
         self.y += style.after;
     }
 
-    pub(crate) fn rule(&mut self, x1: f32, x2: f32, width: f32, color: Rgb) {
-        let y = self.y;
+    /// Lines drawn at (x, y) as their tops; returns the height used.
+    pub(crate) fn text_block(&mut self, lines: &[String], x: f32, y: f32, style: Style) -> f32 {
+        let saved = self.y;
+        self.y = y;
+        for l in lines {
+            self.draw_line(l, x, style);
+            self.y += Self::line_height(style.size);
+        }
+        self.y = saved;
+        lines.len() as f32 * Self::line_height(style.size)
+    }
+
+    pub(crate) fn rect(&mut self, x: f32, y: f32, w: f32, h: f32) {
+        self.ops().push(Op::Rect { x, y, w, h });
+    }
+
+    pub(crate) fn line(&mut self, from: (f32, f32), to: (f32, f32), width: f32, color: Rgb) {
         self.ops().push(Op::Line {
-            x1,
-            y1: y,
-            x2,
-            y2: y,
+            x1: from.0,
+            y1: from.1,
+            x2: to.0,
+            y2: to.1,
             width,
             color,
         });
+    }
+
+    pub(crate) fn rule(&mut self, x1: f32, x2: f32, width: f32, color: Rgb) {
+        self.line((x1, self.y), (x2, self.y), width, color);
     }
 
     pub(super) fn answer_lines(&mut self, n: u8, indent: f32) {
@@ -428,30 +436,13 @@ impl<'a> Layout<'a> {
             ..Style::body()
         };
         for (ci, lines) in heads.iter().enumerate() {
-            self.y = top + pad;
-            for line in lines {
-                self.draw_line(line, x + cell_w * ci as f32 + pad, style);
-                self.y += Self::line_height(size);
-            }
+            self.text_block(lines, x + cell_w * ci as f32 + pad, top + pad, style);
         }
-        self.y = top;
         let h = head_h;
-        self.ops().push(Op::Rect {
-            x,
-            y: top,
-            w: cell_w * cols as f32,
-            h,
-        });
+        self.rect(x, top, cell_w * cols as f32, h);
         for c in 1..cols {
             let cx = x + cell_w * c as f32;
-            self.ops().push(Op::Line {
-                x1: cx,
-                y1: top,
-                x2: cx,
-                y2: top + h,
-                width: 0.6,
-                color: RULE,
-            });
+            self.line((cx, top), (cx, top + h), 0.6, RULE);
         }
         // The empty rows right under the headings (the grid adds its own gap above).
         self.y = top + h - 4.0;
@@ -473,15 +464,7 @@ impl<'a> Layout<'a> {
             MARGIN
         };
         let (colour, _, _) = added_colour(kind);
-        let bottom = self.y;
-        self.ops().push(Op::Line {
-            x1: x,
-            y1: top,
-            x2: x,
-            y2: bottom,
-            width: 2.5,
-            color: colour,
-        });
+        self.line((x, top), (x, self.y), 2.5, colour);
     }
 
     /// The overlay version's summary card (issue #289): a box with 「一般版（B 版）＝進階版
@@ -540,12 +523,7 @@ impl<'a> Layout<'a> {
         self.y += 4.0;
         self.ensure(h);
         let top = self.y;
-        self.ops().push(Op::Rect {
-            x: MARGIN,
-            y: top,
-            w: CONTENT_W,
-            h,
-        });
+        self.rect(MARGIN, top, CONTENT_W, h);
         self.y = top + PAD;
         for (ws, st) in wrapped {
             for w in ws {
@@ -700,15 +678,8 @@ impl<'a> Layout<'a> {
                 self.rule(x, x + cw, 0.8, INK);
                 for row in &layouts[c][next[c]..next[c] + take[c]] {
                     for (ci, lines) in row.cells.iter().enumerate() {
-                        self.y = y + PAD_V;
-                        for line in lines {
-                            self.draw_line(
-                                line,
-                                cell_x[ci] + PAD,
-                                if ci == 0 { bold } else { regular },
-                            );
-                            self.y += lh;
-                        }
+                        let style = if ci == 0 { bold } else { regular };
+                        self.text_block(lines, cell_x[ci] + PAD, y + PAD_V, style);
                     }
                     y += row.h;
                     self.y = y;
@@ -742,28 +713,14 @@ impl<'a> Layout<'a> {
         let x = MARGIN + indent;
         let w = CONTENT_W - indent;
         let top = self.y;
-        self.ops().push(Op::Rect { x, y: top, w, h });
+        self.rect(x, top, w, h);
         for r in 1..rows {
             let y = top + row_h * r as f32;
-            self.ops().push(Op::Line {
-                x1: x,
-                y1: y,
-                x2: x + w,
-                y2: y,
-                width: 0.6,
-                color: RULE,
-            });
+            self.line((x, y), (x + w, y), 0.6, RULE);
         }
         for c in 1..cols {
             let cx = x + w * c as f32 / cols as f32;
-            self.ops().push(Op::Line {
-                x1: cx,
-                y1: top,
-                x2: cx,
-                y2: top + h,
-                width: 0.6,
-                color: RULE,
-            });
+            self.line((cx, top), (cx, top + h), 0.6, RULE);
         }
         let size = 10.0;
         let pad = 3.0;
@@ -775,16 +732,9 @@ impl<'a> Layout<'a> {
         };
         for (r, label) in labels.iter().enumerate().take(rows) {
             let max_lines = ((row_h - pad) / Self::line_height(size)).floor().max(1.0) as usize;
-            let mut y = top + row_h * r as f32 + pad;
-            for l in self
-                .wrap(label, Weight::Bold, size, cell_w - 2.0 * pad)
-                .into_iter()
-                .take(max_lines)
-            {
-                self.y = y;
-                self.draw_line(&l, x + pad, style);
-                y += Self::line_height(size);
-            }
+            let mut lines = self.wrap(label, Weight::Bold, size, cell_w - 2.0 * pad);
+            lines.truncate(max_lines);
+            self.text_block(&lines, x + pad, top + row_h * r as f32 + pad, style);
         }
         self.y = top + h + 8.0;
     }

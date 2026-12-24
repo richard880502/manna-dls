@@ -3,7 +3,11 @@
 
 use crate::common;
 
+use std::sync::Arc;
+
 use axum::http::StatusCode;
+use manna_api::ai::fake::Script;
+use manna_api::ai::AiClient;
 use manna_api::config::AiProviderKind;
 use serde_json::{json, Value};
 
@@ -757,6 +761,37 @@ async fn spliced_evidence_is_repaired_once_and_otherwise_dropped() {
         out["paragraphs"][1]["features"].as_array().unwrap().len(),
         1
     );
+}
+
+#[tokio::test]
+async fn an_answer_of_the_wrong_shape_is_blocked_and_asked_again() {
+    let mut app = test_app!();
+    app.with_state(|state| {
+        let script = Script {
+            reply: |_, _, _, _| Some(json!("not the expected object")),
+            chat: Script::NONE.chat,
+        };
+        state.ai = Arc::new(AiClient::from_config(&state.config).with_fakes(script));
+    });
+    let t = app.teacher("T-SOP-SHAPE", "general").await;
+    let id = lesson(&app, &t).await;
+    put_material(&app, &t, id, &passage("")).await;
+
+    for (done, kind) in ["analysis", "objectives"].into_iter().enumerate() {
+        let job = run_job(&app, &t, id, kind).await;
+        assert_eq!(job["result"]["status"], "blocked", "{job}");
+        assert_eq!(job["result"]["output"], Value::Null);
+        let rows = lesson_interactions(&app, id).await;
+        assert_eq!(rows.len(), 2 * done + 2, "{rows:?}");
+        let (first, second) = (&rows[2 * done], &rows[2 * done + 1]);
+        assert_eq!((first.attempt, first.status.as_str()), (1, "blocked"));
+        assert_eq!((second.attempt, second.status.as_str()), (2, "blocked"));
+        assert_eq!(second.retry_of, Some(first.id));
+        for row in [first, second] {
+            let report = row.check_results.as_ref().unwrap();
+            assert_eq!(failed_checks(report), ["schema"], "{report}");
+        }
+    }
 }
 
 #[tokio::test]

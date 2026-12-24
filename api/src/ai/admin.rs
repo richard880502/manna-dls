@@ -20,6 +20,7 @@ use sqlx::PgPool;
 
 use super::chat::{self, ChatMessage, ChatRequest, ToolChoice};
 use super::interactions::{self, elapsed_ms, Finish, InteractionMeta};
+use super::schema::{b, obj};
 use super::{ActiveAi, AiClient, AiSettings, AiSource, LlmRequest, ProviderError};
 use crate::config::{AiProviderKind, COMPAT_EFFORTS, VALID_EFFORTS};
 use crate::error::AppResult;
@@ -436,12 +437,7 @@ async fn plain_test_call(
         system: "This is a connection test. Reply only with the JSON object requested.".into(),
         user: "Return {\"ok\": true}.".into(),
         schema_name: "model_test",
-        schema: json!({
-            "type": "object",
-            "properties": { "ok": { "type": "boolean" } },
-            "required": ["ok"],
-            "additionalProperties": false
-        }),
+        schema: obj(vec![("ok", b())]),
         fake_context: json!({ "task": "model_test" }),
         attempt: 1,
         max_tokens: Some(64),

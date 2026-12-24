@@ -786,6 +786,15 @@ pub async fn merge_latest_pictures(
 /// Said when an editor saves over a version it has not seen (409).
 pub const MSG_EDITED_ELSEWHERE: &str = "這份學習單在你編輯的同時有了新的版本（例如在備課對話採用了 Manna 的逐區修改），所以你最近的修改沒有存進去。請重新載入，再改一次。";
 
+/// Validates content the server wrote itself: a failure is our fault (`what` names it in the
+/// log). Content sent by a teacher must use `normalise().map_err(AppError::bad_request)`
+/// instead, and history and restore answer a 409 on purpose.
+pub(crate) fn normalise_own(content: &mut Content, what: &str) -> AppResult<()> {
+    content
+        .normalise()
+        .map_err(|e| AppError::Internal(anyhow::anyhow!("{what} failed validation: {e}")))
+}
+
 /// Saves `content` (already validated) as a new version; the latest one unchanged when the
 /// content is the same. With `base_version_no` (the version an editor last saw): when a newer
 /// version exists and this content differs from it, nothing is saved and the answer is a 409
@@ -1239,6 +1248,21 @@ mod tests {
                 "{source:?}"
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod normalise_own_tests {
+    use super::{normalise_own, AppError, Block, Content};
+
+    #[test]
+    fn invalid_content_of_our_own_is_an_internal_error() {
+        let mut content = Content {
+            blocks: vec![Block::default(); 2],
+            ..Content::default()
+        };
+        let result = normalise_own(&mut content, "generated worksheet");
+        assert!(matches!(result, Err(AppError::Internal(_))));
     }
 }
 

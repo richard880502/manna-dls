@@ -25,7 +25,7 @@ use super::{
     GEN_OBJECTIVES, INSTRUCTIONAL_KINDS, KIND_EXAMPLE, KIND_FRAMES, KIND_GUIDING, KIND_STEPS,
     KIND_WORD_LIST, MAX_ID_CHARS, PROCEDURAL_KINDS, VERBAL_KINDS,
 };
-use crate::ai::schema::{b, enum_array, enum_of, obj, s_max, strings_max};
+use crate::ai::schema::{b, enum_array, enum_of, integer, obj, s_max, strings_max};
 use crate::text::clip_chars;
 use crate::validation::max_chars;
 

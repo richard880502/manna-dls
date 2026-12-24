@@ -57,7 +57,8 @@ pub struct CleanSection {
     pub items: Vec<CleanSectionItem>,
 }
 
-const SECTION_CHECKS: [&str; 9] = [
+/// The checks `section_core` reports against, shared with the template section.
+pub(super) const SECTION_CHECKS: [&str; 9] = [
     "labels_from_spec_sets",
     "items_wellformed",
     "organizer_wellformed",

@@ -364,12 +364,8 @@ pub fn evaluate_tasks(raw: &RawTasks, ctx: &TasksCtx<'_>) -> Eval<Vec<RawBlock>>
     if ctx.only.is_some() {
         blocks.truncate(1);
     } else {
-        let covered: HashSet<i64> = blocks
-            .iter()
-            .flat_map(|b| b.paragraph_nos.clone())
-            .collect();
-        let missing: Vec<String> = (1..=n)
-            .filter(|p| !covered.contains(p))
+        let missing: Vec<String> = uncovered_paragraphs(&blocks, ctx.paragraphs.len())
+            .into_iter()
             .map(|p| format!("[P{p}]"))
             .collect();
         if !missing.is_empty() && !blocks.is_empty() {
