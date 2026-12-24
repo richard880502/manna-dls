@@ -45,6 +45,9 @@ export interface ReviewDraft {
   source: MaterialDetail | null;
   draftNote: DraftUploadNote | null;
   article: MaterialChoice | null;
+  /** The paragraphs used of a library article (null: all of it), and the 大題 they are (#676). */
+  selection: string[] | null;
+  selectionLabel: string | null;
   /** The unit select's value, "" = none. */
   unit: string;
   /** Words typed in the window's composer before this tool: carried along, never sent. */
@@ -58,6 +61,8 @@ export const emptyReviewDraft = (): ReviewDraft => ({
   source: null,
   draftNote: null,
   article: null,
+  selection: null,
+  selectionLabel: null,
   unit: "",
   text: "",
 });
@@ -74,6 +79,8 @@ function asReviewDraft(value: unknown): ReviewDraft | null {
     source: v.source && typeof v.source === "object" ? v.source : null,
     draftNote: v.draftNote && typeof v.draftNote === "object" ? v.draftNote : null,
     article: v.article && typeof v.article === "object" ? v.article : null,
+    selection: Array.isArray(v.selection) ? v.selection : null,
+    selectionLabel: typeof v.selectionLabel === "string" ? v.selectionLabel : null,
     unit: typeof v.unit === "string" ? v.unit : "",
     text: typeof v.text === "string" ? v.text : "",
   };

@@ -2,7 +2,7 @@ import type { AiContextItem } from "./ai";
 import type { JobStatus } from "./common";
 import type { CommunityRemixSource } from "./community";
 import type { WorksheetDraftReview } from "./draftReviews";
-import type { WsTemplateRef } from "./materials";
+import type { WsTemplateRef, MaterialExam } from "./materials";
 import type { ExitKind, InfoFunction, ObjectiveKind } from "./sop";
 import type { RunProgress } from "./worksheetRequests";
 
@@ -562,6 +562,7 @@ export interface WorksheetSummary {
 
 export interface WorksheetState extends WorksheetSummary {
   material: WorksheetMaterial;
+  material_exam?: MaterialExam | null;
   settings: WorksheetSettings;
   /** 系統建議的（畫面上打星號） */
   suggested: WorksheetSettings;

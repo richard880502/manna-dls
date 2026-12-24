@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Material } from "../../api/types";
+import { selectedLine } from "../../lib/longMaterial";
 import { KIND_LABEL } from "../../lib/materials";
 import { ErrorText, LoadError, Loading, Notice, PrivacyHint } from "../common";
 import { Dialog, useDialogGuard } from "../Dialog";
@@ -74,6 +75,13 @@ export function StageMaterial({ sop, lessonId }: { sop: SopController; lessonId:
   }, [editing]);
 
   const paragraphCount = material?.paragraphs.length ?? 0;
+  const section = sop.materialExam?.section;
+  /** Only part of a library material is used (chosen before the lesson began). */
+  const part = section
+    ? `教材：${material?.title}｜${section}`
+    : typeof material?.selected === "number" && typeof material.total_paragraphs === "number"
+      ? selectedLine(material.selected, material.total_paragraphs)
+      : null;
   const pasted = material === null || (material.origin ?? "paste") === "paste";
   const choosing = material === null || switching;
 
@@ -260,6 +268,7 @@ export function StageMaterial({ sop, lessonId }: { sop: SopController; lessonId:
                 </button>
               </div>
             </div>
+            {part && <p className="quiet-note">{part}</p>}
             <MaterialContent materialId={material.id} material={material} />
             <p className="field-hint">
               「從這個課例移除」只是不在這節課使用，教材仍留在教材庫；要永久刪除請到「教材」。

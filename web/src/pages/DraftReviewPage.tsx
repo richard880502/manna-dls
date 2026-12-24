@@ -9,6 +9,8 @@ import {
 import { Dialog } from "../components/Dialog";
 import { CheckResults,blockLetter } from "../components/draftReview/CheckResults";
 import { OncePerPage } from "../components/OncePerPage";
+import { ExamReferences } from "../components/material/ExamReferences";
+import { MaterialViewer } from "../components/material/MaterialViewer";
 import { ErrorText, LoadError, Loading } from "../components/common";
 import { OriginalFile } from "../components/draftReview/OriginalFile";
 import {
@@ -165,6 +167,9 @@ function Review({ reviewId }: { reviewId: number }) {
   }, [edit]);
   const originalButton = useRef<HTMLButtonElement>(null);
   const [showOriginal, setShowOriginal] = useState(false);
+  /** The exam reference being read beside the draft (#676). */
+  const [referenceId, setReferenceId] = useState<number | null>(null);
+  const closeReference = useCallback(() => setReferenceId(null), []);
   const [convertMode, setConvertMode] = useState<ConvertMode | null>(null);
   const convertTrigger = useRef<HTMLElement | null>(null);
   const returnToConvertTrigger = useCallback(() => convertTrigger.current, []);
@@ -255,6 +260,8 @@ function Review({ reviewId }: { reviewId: number }) {
   const current = detail;
   const version = current.version_no;
   const latest = current.versions[0]?.version_no === version;
+  const references = current.material_exam?.references;
+  const reference = references?.find((r) => r.id === referenceId);
   const checks = current.checks.filter((check) => check.version_no === version);
   const displayedCheck = current.check;
   /** A check of an earlier version, with its positions mapped onto this one. */
@@ -454,7 +461,15 @@ function Review({ reviewId }: { reviewId: number }) {
         <Link className="text-link is-plain" to="/draft-reviews">回初稿檢核</Link>
         <h1>{current.title}</h1>
         <p>這是給你的建議，不是評分。</p>
-        <p className="meta">課文：{current.passage_title || "貼上的課文"}</p>
+        <p className="meta">
+          課文：{current.passage_title || "貼上的課文"}
+          {current.material_exam?.section && `｜${current.material_exam.section}`}
+        </p>
+        <ExamReferences
+          references={references}
+          open={reference?.id ?? null}
+          onToggle={(materialId) => setReferenceId(referenceId === materialId ? null : materialId)}
+        />
       </header>
       <div className="button-row draft-review-toolbar">
         <label htmlFor={`${id}-version`}>初稿版本</label>
@@ -622,6 +637,10 @@ function Review({ reviewId }: { reviewId: number }) {
         </section>
         </div>
       </div>
+      {reference && (
+        <MaterialViewer mode="panel" materialId={reference.id} open onClose={closeReference}
+          heading={reference.label} closeLabel="關閉" />
+      )}
       {showOriginal && current.source_material_id !== null && (
         <Dialog title="上傳的初稿原檔" size="large" returnFocus={() => originalButton.current} onClose={() => setShowOriginal(false)}>
           <OriginalFile materialId={current.source_material_id} />

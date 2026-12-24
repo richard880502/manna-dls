@@ -177,6 +177,8 @@ export type MaterialWay = "upload" | "library" | "paste";
 /** A chosen library material; `looks_like_worksheet` comes along when the server said so. */
 export type PickedMaterial = Pick<Material, "id" | "title"> & {
   looks_like_worksheet?: boolean;
+  /** A platform exam paper: a 大題 of it is chosen (#676). */
+  exam_paper?: true;
   /** How many paragraphs it has (the long-material notice); older picks may not know. */
   paragraph_count?: number;
 };
@@ -221,6 +223,8 @@ export interface MaterialCard {
   excerpt: string;
   text_status: string;
   looks_like_worksheet: boolean;
+  /** A platform material that is an exam paper (#676). */
+  exam_paper?: boolean;
   created_at: string;
   owner_label: "Manna 知識庫" | "我";
   /** Phase 2.10 */
@@ -238,7 +242,8 @@ export interface MaterialBrowse {
 }
 
 export interface MaterialBrowseQuery {
-  area: "reference" | "mine";
+  /** `papers`: the platform materials that are exam papers (平台教材). */
+  area: "reference" | "mine" | "papers";
   q?: string;
   category?: string;
   /** 可重複；全部都要符合 */
@@ -322,4 +327,39 @@ export interface UploadedMaterial extends MaterialDetail {
   reused?: boolean;
   /** 只有 `read_layout` 的上傳、而且沒有讀版面時才有 */
   draft_note?: DraftUploadNote;
+}
+
+// ---- 試題的大題與參考資料（#676）----
+
+/** One 大題 of an exam paper. */
+export interface ExamSection {
+  title: string;
+  /** 「閱讀測驗（第 35–46 題）」; only the title when no question number is known. */
+  label: string;
+  first: number | null;
+  last: number | null;
+  paragraph_ids: string[];
+  /** The first words of its text. */
+  preview: string;
+}
+
+/** A file that goes with a paper (評分原則, 答案…): a material of its own. */
+export interface ExamReference {
+  kind: "scoring" | "guide" | "features" | "answers" | "analysis";
+  label: string;
+  id: number;
+  title: string;
+}
+
+/** GET /api/materials/:id/exam */
+export interface ExamPaper {
+  sections: ExamSection[];
+  references: ExamReference[];
+}
+
+/** What a design screen is told of the paper it was made from (null: not a platform paper). */
+export interface MaterialExam {
+  /** The 大題 used, or null when that cannot be said. */
+  section: string | null;
+  references: ExamReference[];
 }

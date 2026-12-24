@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use crate::application::worksheets::sop_sync as sync;
 use crate::application::worksheets::synchronization::lesson_sop_diff;
 use crate::error::{AppError, AppResult};
+use crate::materials::exam_files::{self, MaterialExam};
 use crate::progress::Progress;
 use crate::worksheet::ai::{self as ws_ai, Job};
 use crate::worksheet::assemble::{keep_original_text, overlay, project, Sheet};
@@ -34,6 +35,8 @@ pub struct WorksheetState {
     #[serde(flatten)]
     pub summary: Summary,
     pub material: Material,
+    /// Set while the material is a platform exam paper.
+    pub material_exam: Option<MaterialExam>,
     pub settings: Settings,
     pub suggested: Settings,
     pub brief: Brief,
@@ -116,6 +119,12 @@ pub(crate) async fn state_from(state: &AppState, ws: Worksheet) -> AppResult<Wor
         running,
         progress,
         sop_sync,
+        material_exam: exam_files::of_material(
+            db,
+            ws.material.source.material_id,
+            ws.material.source.section.clone(),
+        )
+        .await?,
         material: ws.material,
         settings: ws.settings,
         suggested: ws.suggested,

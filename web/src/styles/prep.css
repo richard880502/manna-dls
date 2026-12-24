@@ -1487,6 +1487,7 @@
   :root:has(.shell.is-collapsed) .prep-session.is-split.with-viewer .material-viewer {
     right: 0;
     left: auto;
+    z-index: calc(var(--z-raised) + 1);
     width: min(28rem, 100% - var(--shell-left));
     border-right: 0;
     border-left: var(--rule-hair) solid var(--color-rule-strong);
@@ -1535,7 +1536,8 @@
     align-self: start;
     position: sticky;
     top: var(--banner-h);
-    z-index: var(--z-sticky);
+    /* Under the panels that slide in over the conversation. */
+    z-index: var(--z-raised);
     width: auto;
     height: calc(100dvh - var(--banner-h));
     margin-inline: -0.375rem;

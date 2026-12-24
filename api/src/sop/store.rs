@@ -24,6 +24,8 @@ pub struct Version {
     pub material_revision: Option<i32>,
     /// This version had a material that the teacher has since deleted.
     pub material_deleted: bool,
+    /// The paragraphs of the material the lesson uses; `None`: all of them.
+    pub material_paragraph_ids: Option<Vec<String>>,
     pub content: SopContent,
     pub created_at: DateTime<Utc>,
 }
@@ -35,6 +37,7 @@ struct VersionRow {
     material_id: Option<i64>,
     material_revision: Option<i32>,
     material_deleted: bool,
+    material_paragraph_ids: Option<Vec<String>>,
     content: serde_json::Value,
     created_at: DateTime<Utc>,
 }
@@ -47,6 +50,7 @@ impl From<VersionRow> for Version {
             material_id: r.material_id,
             material_revision: r.material_revision,
             material_deleted: r.material_deleted,
+            material_paragraph_ids: r.material_paragraph_ids,
             // Stored documents were validated on the way in; an older shape still reads, with
             // defaults for whatever it lacks.
             content: serde_json::from_value(r.content).unwrap_or_default(),
@@ -55,8 +59,8 @@ impl From<VersionRow> for Version {
     }
 }
 
-const VERSION_COLS: &str =
-    "id, version_no, material_id, material_revision, material_deleted, content, created_at";
+const VERSION_COLS: &str = "id, version_no, material_id, material_revision, material_deleted, \
+     material_paragraph_ids, content, created_at";
 
 pub async fn latest(
     db: impl sqlx::PgExecutor<'_>,
@@ -121,6 +125,22 @@ pub async fn material(
     Ok(row.map(MaterialText::from))
 }
 
+/// The material as the lesson of `version` uses it: only the chosen paragraphs, when it has a
+/// choice.
+pub async fn material_of(
+    db: impl sqlx::PgExecutor<'_>,
+    version: Option<&Version>,
+) -> sqlx::Result<Option<MaterialText>> {
+    let mut found = material(db, version.and_then(|v| v.material_id)).await?;
+    if let (Some(m), Some(ids)) = (
+        &mut found,
+        version.and_then(|v| v.material_paragraph_ids.as_deref()),
+    ) {
+        m.choose(ids);
+    }
+    Ok(found)
+}
+
 #[derive(Debug, Serialize, sqlx::FromRow)]
 pub struct VersionSummary {
     pub version_no: i32,
@@ -176,19 +196,22 @@ async fn insert_version(
     tx: &mut Transaction<'_, Postgres>,
     lesson_id: i64,
     material: Option<(i64, i32)>,
+    paragraph_ids: Option<&[String]>,
     content: &SopContent,
 ) -> AppResult<Version> {
     let json = serde_json::to_value(content).map_err(anyhow::Error::from)?;
     let row: VersionRow = sqlx::query_as(&format!(
-        "INSERT INTO lesson_sop_versions (lesson_id, version_no, material_id, material_revision, content)
+        "INSERT INTO lesson_sop_versions
+            (lesson_id, version_no, material_id, material_revision, content, material_paragraph_ids)
          VALUES ($1, (SELECT COALESCE(MAX(version_no), 0) + 1 FROM lesson_sop_versions
-                       WHERE lesson_id = $1), $2, $3, $4)
+                       WHERE lesson_id = $1), $2, $3, $4, $5)
          RETURNING {VERSION_COLS}"
     ))
     .bind(lesson_id)
     .bind(material.map(|(id, _)| id))
     .bind(material.map(|(_, revision)| revision))
     .bind(json)
+    .bind(paragraph_ids)
     .fetch_one(&mut **tx)
     .await?;
     Ok(row.into())
@@ -218,7 +241,10 @@ pub(crate) async fn save_content_in_tx(
     let material = current
         .as_ref()
         .and_then(|v| Some((v.material_id?, v.material_revision.unwrap_or(1))));
-    let saved = insert_version(tx, lesson_id, material, content).await?;
+    let chosen = current
+        .as_ref()
+        .and_then(|v| v.material_paragraph_ids.as_deref());
+    let saved = insert_version(tx, lesson_id, material, chosen, content).await?;
     Ok(saved)
 }
 
@@ -253,7 +279,9 @@ async fn detach(
     let mut content = current.content;
     move_refs(&mut content, Some(material_id), None);
     library::unlink(&mut **tx, material_id, LinkTarget::Lesson(lesson_id)).await?;
-    Ok(Some(insert_version(tx, lesson_id, None, &content).await?))
+    Ok(Some(
+        insert_version(tx, lesson_id, None, None, &content).await?,
+    ))
 }
 
 /// Step 1 by pasting. Blank text takes the material off the lesson (it stays in the library;
@@ -264,6 +292,9 @@ async fn detach(
 /// * otherwise a new pasted material is created. When the lesson has (or last had) a pasted
 ///   material, the new one continues its paragraph ids, so what the SOP says about unchanged
 ///   paragraphs stays attached.
+///
+/// A platform material is never edited, nor is one the lesson uses only part of (the teacher
+/// sees, and pastes over, that part alone): pasting makes a new material.
 ///
 /// Nothing is written when title, note and text are unchanged. `None`: there was no version and
 /// nothing was pasted.
@@ -309,10 +340,23 @@ pub(crate) async fn save_material_in_tx(
         None => None,
     };
 
+    // What the page shows is not the whole of the lesson's own material: saving it unchanged
+    // changes nothing.
+    let chosen = current
+        .as_ref()
+        .is_some_and(|v| v.material_paragraph_ids.is_some());
+    if chosen || (current_id.is_some() && current_material.is_none()) {
+        let shown = material_of(&mut **tx, current.as_ref()).await?;
+        if shown.is_some_and(|m| m.title == title && m.source_note == source_note && m.text == text)
+        {
+            return Ok(current);
+        }
+    }
+
     // ---- edit in place: pasted text, or a link whose text the teacher pastes (#583)
     if let Some(m) = current_material
         .as_ref()
-        .filter(|m| m.origin == "paste" || m.origin == "url")
+        .filter(|m| !chosen && (m.origin == "paste" || m.origin == "url"))
     {
         if m.title == title && m.source_note == source_note && m.text == text {
             return Ok(current);
@@ -326,8 +370,8 @@ pub(crate) async fn save_material_in_tx(
                 row = library::replace_text(tx, &row, text).await?;
             }
             library::link(&mut **tx, row.id, target).await?;
-            let saved =
-                insert_version(tx, lesson_id, Some((row.id, row.revision)), &content).await?;
+            let pointer = Some((row.id, row.revision));
+            let saved = insert_version(tx, lesson_id, pointer, None, &content).await?;
             return Ok(Some(saved));
         }
     }
@@ -372,17 +416,20 @@ pub(crate) async fn save_material_in_tx(
         library::unlink(&mut **tx, old, target).await?;
     }
     library::link(&mut **tx, row.id, target).await?;
-    let saved = insert_version(tx, lesson_id, Some((row.id, row.revision)), &content).await?;
+    let pointer = Some((row.id, row.revision));
+    let saved = insert_version(tx, lesson_id, pointer, None, &content).await?;
     Ok(Some(saved))
 }
 
-/// Step 1 by picking a material from the library (`Some`), or taking the material off the
-/// lesson (`None`). Someone else's material is a 404.
+/// Step 1 by picking a material from the library (`Some`; the teacher's own or a platform one),
+/// all of it or the paragraphs `paragraph_ids`, or taking the material off the lesson (`None`).
+/// Someone else's material is a 404.
 pub async fn set_material(
     db: &PgPool,
     teacher_id: i64,
     lesson_id: i64,
     material_id: Option<i64>,
+    paragraph_ids: &[String],
 ) -> AppResult<Option<Version>> {
     let mut tx = db.begin().await?;
     lock_lesson(&mut tx, lesson_id).await?;
@@ -392,11 +439,36 @@ pub async fn set_material(
         tx.commit().await?;
         return Ok(saved);
     };
-    let row = material_in_tx(&mut tx, material_id, teacher_id)
+    // Held against deletion until the version that points at it is in.
+    library::lock_readable_id(&mut *tx, material_id, teacher_id)
         .await?
         .ok_or_else(|| AppError::not_found(crate::materials::MSG_MATERIAL_NOT_FOUND))?;
+    let row: MaterialRow = sqlx::query_as(&format!(
+        "SELECT {} FROM materials WHERE id = $1",
+        library::COLS
+    ))
+    .bind(material_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    let selection = crate::worksheet::material::clean_selection(paragraph_ids)
+        .map_err(AppError::bad_request)?;
+    if let Some(ids) = &selection {
+        library::check_selection(&row, ids)?;
+    }
+    // In the material's order, so that the same choice is the same however it was sent.
+    let selection: Option<Vec<String>> = selection.map(|ids| {
+        row.paragraphs
+            .iter()
+            .filter(|p| ids.contains(&p.id))
+            .map(|p| p.id.clone())
+            .collect()
+    });
     let current_id = current.as_ref().and_then(|v| v.material_id);
-    if current_id == Some(row.id) {
+    if current_id == Some(row.id)
+        && current
+            .as_ref()
+            .is_some_and(|v| v.material_paragraph_ids == selection)
+    {
         return Ok(current);
     }
     let mut content = current.map(|v| v.content).unwrap_or_default();
@@ -406,7 +478,8 @@ pub async fn set_material(
         library::unlink(&mut *tx, old, target).await?;
     }
     library::link(&mut *tx, row.id, target).await?;
-    let saved = insert_version(&mut tx, lesson_id, Some((row.id, row.revision)), &content).await?;
+    let pointer = Some((row.id, row.revision));
+    let saved = insert_version(&mut tx, lesson_id, pointer, selection.as_deref(), &content).await?;
     tx.commit().await?;
     Ok(Some(saved))
 }

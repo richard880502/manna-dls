@@ -2,6 +2,7 @@ use super::{
     Chosen, Level, Settings, GEN_FRAMES, GEN_OBJECTIVES, GEN_WARMUP, GEN_WORD_LIST,
     QUESTION_COUNT_RANGE,
 };
+use crate::materials::exam::title_with_section;
 use crate::worksheet::Material;
 
 // ---------------------------------------------------------------- suggestions and system choices
@@ -117,9 +118,14 @@ pub fn resolve(settings: &Settings, material: &Material, has_objectives: bool) -
 
 // ---------------------------------------------------------------- titles and file names
 
+/// The material's title, with the 大題 used of an exam paper.
+fn named(material: &Material) -> String {
+    title_with_section(&material.title, material.source.section.as_deref())
+}
+
 /// "{material title}: {name}", or the name alone when the material has no title.
 fn titled(material: &Material, name: &str) -> String {
-    let t = material.title.trim();
+    let t = named(material);
     if t.is_empty() {
         name.to_string()
     } else {
@@ -148,7 +154,7 @@ pub fn vocabulary_title(material: &Material) -> String {
 
 /// Its file name, like [`auto_filename`].
 pub fn vocabulary_filename(material: &Material) -> String {
-    filename_of(material.title.trim(), "單字學習單")
+    filename_of(&named(material), "單字學習單")
 }
 
 /// The title of a 句型學習單 (#642): never the pattern, which the students may have to find.
@@ -158,7 +164,7 @@ pub fn pattern_title(material: &Material) -> String {
 
 /// Its file name, like [`auto_filename`].
 pub fn pattern_filename(material: &Material) -> String {
-    filename_of(material.title.trim(), "句型學習單")
+    filename_of(&named(material), "句型學習單")
 }
 
 /// Characters a file name may not contain on common systems are replaced.
@@ -181,12 +187,10 @@ pub fn safe_filename(name: &str) -> String {
 }
 
 pub fn auto_filename(material: &Material, lesson_title: Option<&str>) -> String {
-    let base = [
-        material.title.trim(),
-        lesson_title.unwrap_or_default().trim(),
-    ]
-    .into_iter()
-    .find(|s| !s.is_empty())
-    .unwrap_or("");
+    let material = named(material);
+    let base = [material.as_str(), lesson_title.unwrap_or_default().trim()]
+        .into_iter()
+        .find(|s| !s.is_empty())
+        .unwrap_or("");
     filename_of(base, "學習單")
 }

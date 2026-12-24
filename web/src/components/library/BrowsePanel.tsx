@@ -26,6 +26,7 @@ import {
   REFERENCE_CATEGORIES,
   RESET_LABEL,
   SAMPLE_CATEGORIES,
+  categoryLabel,
   TEMPLATE_FILTERS,
   categoryChips,
   type MaterialArea,
@@ -46,8 +47,10 @@ function CategoryChips({
   allCount,
   active,
   onChange,
+  examPapers,
 }: {
   chips: FacetCount[];
+  examPapers?: boolean;
   allCount: number | null;
   active: string;
   onChange: (key: string) => void;
@@ -67,7 +70,7 @@ function CategoryChips({
           aria-pressed={active === c.key}
           onClick={() => onChange(active === c.key ? "" : c.key)}
         >
-          {c.key} <span className="lib-chip-count">{c.count}</span>
+          {categoryLabel(c.key, examPapers)} <span className="lib-chip-count">{c.count}</span>
         </button>
       ))}
     </div>
@@ -133,6 +136,8 @@ interface FrameProps<T> {
   compactPlaceholder: string;
   search: SearchText;
   categories: FacetCount[];
+  /** The list is exam papers: its categories are said as such. */
+  examPapers?: boolean;
   allCount: number | null;
   category: string;
   onCategory: (key: string) => void;
@@ -162,6 +167,7 @@ function BrowseFrame<T>({
   compactPlaceholder,
   search,
   categories,
+  examPapers,
   allCount,
   category,
   onCategory,
@@ -189,7 +195,13 @@ function BrowseFrame<T>({
         placeholder={narrow ? compactPlaceholder : searchPlaceholder}
         search={search}
       />
-      <CategoryChips chips={categories} allCount={allCount} active={category} onChange={onCategory} />
+      <CategoryChips
+        chips={categories}
+        examPapers={examPapers}
+        allCount={allCount}
+        active={category}
+        onChange={onCategory}
+      />
       <FilterChips filters={filters} onToggle={onFilter} />
       <TagChips tags={tags} active={activeTags} onToggle={onTag} />
 
@@ -257,7 +269,7 @@ const toggleIn = (list: string[], key: string) => (list.includes(key) ? list.fil
 type MaterialFacets = { all?: number; categories: FacetCount[]; tags: FacetCount[]; file_types: FacetCount[] };
 
 /**
- * 平台教材 (area=reference) or 我的教材 (area=mine) as a marketplace: search, category chips with
+ * 平台教材 (area=papers), 我的教材 (area=mine) or the 知識庫 (area=reference) as a marketplace: search, category chips with
  * counts, 只看 chips, tags, and a grid of cards. The caller gives each card its actions, or draws
  * the cards itself (the 知識庫 gallery: `renderCard`, `layout="wall"`).
  */
@@ -348,14 +360,15 @@ export function MaterialBrowser({
   const sortId = useId();
   return (
     <BrowseFrame
-      searchLabel={labels?.search ?? (area === "reference" ? "搜尋平台教材" : "搜尋我的教材")}
+      searchLabel={labels?.search ?? (area === "mine" ? "搜尋我的教材" : "搜尋平台教材")}
       compactPlaceholder="搜尋標題、內容或標籤"
       searchPlaceholder={
         labels?.placeholder ??
-        (area === "reference" ? "搜尋標題、內容或標籤，例如：114 學測、閱讀測驗" : "搜尋我的教材的標題、內容或標籤")
+        (area === "mine" ? "搜尋我的教材的標題、內容或標籤" : "搜尋標題、內容或標籤，例如：114 學測、閱讀測驗")
       }
       search={search}
       categories={categoryChips(REFERENCE_CATEGORIES, facets?.categories ?? [], category)}
+      examPapers={area === "papers"}
       allCount={facets?.all ?? null}
       category={category}
       onCategory={setCategory}
@@ -369,7 +382,7 @@ export function MaterialBrowser({
       onReset={reset}
       noMatch={NO_MATERIALS}
       empty={empty}
-      listLabel={labels?.list ?? (area === "reference" ? "平台教材" : "我的教材")}
+      listLabel={labels?.list ?? (area === "mine" ? "我的教材" : "平台教材")}
       layout={layout}
       extra={
         <label className="lib-sort" htmlFor={`${sortId}-sort`}>

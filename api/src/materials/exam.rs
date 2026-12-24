@@ -34,6 +34,9 @@ use crate::lesson_text::wrap::{
 };
 use crate::text::is_cjk;
 
+mod sections;
+pub use sections::{section_label, sections, title_with_section, Section};
+
 /// The lines of one page in reading order (from OCR: one paragraph per line).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct PageLines {

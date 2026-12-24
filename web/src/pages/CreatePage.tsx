@@ -117,6 +117,8 @@ function Generator({ tool }: { tool: Tool }) {
   const [picked, setPicked] = useState<MaterialChoice | null>(() =>
     carried?.choice && carried.choice.way !== "paste" && carried.choice.picked ? carried.choice : null,
   );
+  /** The 大題 picked of an exam paper; it counts only while that paper is the article. */
+  const [range, setRange] = useState<{ materialId: number; ids: string[]; label: string } | null>(null);
   const [dialog, setDialog] = useState<"upload" | "library" | null>(null);
   /** undefined: follow the current class (if it is one of the teacher's). */
   const [classPick, setClassPick] = useState<number | null | undefined>(undefined);
@@ -161,8 +163,11 @@ function Generator({ tool }: { tool: Tool }) {
   /** 照我的學習單做 waits for a sample, then for the lesson text. */
   const needed = !mimic ? null : sample === null ? NEED_SAMPLE : material === null ? NEED_LESSON_TEXT : null;
   const pickedMaterial = picked?.picked ?? null;
+  const usedRange = range !== null && range.materialId === pickedMaterial?.id ? range : null;
   const worksheetLike =
-    pickedMaterial?.looks_like_worksheet === true && !keptAsText.has(pickedMaterial.id) ? pickedMaterial : null;
+    pickedMaterial?.looks_like_worksheet === true && !pickedMaterial.exam_paper && !keptAsText.has(pickedMaterial.id)
+      ? pickedMaterial
+      : null;
 
   /** Takes a handled parameter out of the address (the rest stays). */
   const setParamsRef = useRef(setParams);
@@ -319,6 +324,7 @@ function Generator({ tool }: { tool: Tool }) {
     const body: ObjectiveDraftRequest = {
       kind: kindOf(tool),
       ...material,
+      ...(usedRange ? { paragraph_ids: usedRange.ids } : {}),
       ...(classId !== null ? { class_id: classId } : {}),
       ...(language ? { stage: "language" as const, content: objectiveLines(contentObjective).slice(0, 2) } : {}),
     };
@@ -353,6 +359,7 @@ function Generator({ tool }: { tool: Tool }) {
     const picked = FORMAT_CHOICES.filter((f) => formats.includes(f));
     if (fields.formats && picked.length > 0) options.answer_formats = picked;
     Object.assign(options, objectiveOptions(content, language));
+    if (usedRange) options.paragraph_ids = usedRange.ids;
 
     await flow.submit(async () => {
       const session = await api.createPrepSession(
@@ -430,7 +437,7 @@ function Generator({ tool }: { tool: Tool }) {
       <div className={`compose-card is-text${missing ? " is-missing" : ""}`}>
         {picked ? (
           <div className="prompt-chips">
-            <MaterialChip title={choiceTitle(picked)} disabled={busy} onRemove={() => setPicked(null)} />
+            <MaterialChip title={choiceTitle(picked)} meta={usedRange?.label} disabled={busy} onRemove={() => setPicked(null)} />
           </div>
         ) : (
           <textarea
@@ -718,8 +725,9 @@ function Generator({ tool }: { tool: Tool }) {
           kind="material"
           returnFocus={backToPick}
           onClose={() => setDialog(null)}
-          onPickMaterial={(card) => {
+          onPickMaterial={(card, next) => {
             setPicked({ way: "library", picked: pickedOf(card), title: "", text: "" });
+            setRange(next ? { materialId: card.id, ...next } : null);
             setNeedMaterial(false);
             setMaterialError(null);
             setDialog(null);

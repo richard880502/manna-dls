@@ -10,7 +10,7 @@ import { ClassChip, NO_CLASS_LABEL, TemplateChip } from "./ContextChips";
 import { HEAD_OPEN_KEY } from "../../lib/storage";
 import { useStoredFlag } from "../../lib/useStoredFlag";
 import { DELETE_CONFIRM, PREP_SESSIONS_CHANGED, sessionTitle } from "../../lib/prep";
-import type { RefObject } from "react";
+import type { ReactNode, RefObject } from "react";
 import type { SchoolClass } from "../../api/types";
 import { materialTitle } from "../../lib/materials";
 
@@ -24,6 +24,7 @@ export function PrepSessionHead({
   onCollapse,
   context: { classes, templates },
   actions: { apply, setViewing, setFix },
+  references,
 }: {
   ids: string;
   session: PrepSession;
@@ -34,6 +35,8 @@ export function PrepSessionHead({
   collapseRef: RefObject<HTMLButtonElement | null>;
   onCollapse: () => void;
   context: { classes: SchoolClass[] | null; templates: WsTemplateSummary[] | null };
+  /** 參考資料 of the exam paper: outside 對話設定, so folding it keeps them. */
+  references?: ReactNode;
   actions: {
     apply: (session: PrepSession) => void;
     setViewing: (id: number) => void;
@@ -76,8 +79,10 @@ export function PrepSessionHead({
     ...(classes ?? []),
     ...(session.class && !(classes ?? []).some((c) => c.id === session.class?.id) ? [session.class] : []),
   ];
+  /** The 大題 of the exam paper used, when that can be said. */
+  const section = session.material_exam?.section;
   const contextSummary = [
-    session.material ? `教材：${materialTitle(session.material)}` : session.topic ? `主題：${session.topic}` : null,
+    session.material ? `教材：${materialTitle(session.material)}${section ? `｜${section}` : ""}` : session.topic ? `主題：${session.topic}` : null,
     classOptions.length > 0 ? `班級：${classOptions.find((c) => c.id === session.class?.id)?.name ?? NO_CLASS_LABEL}` : null,
     session.template ? `版型：${session.template.title}` : null,
   ]
@@ -186,8 +191,13 @@ export function PrepSessionHead({
             <button type="button" className="text-link" onClick={() => setViewing(session.material!.id)}>
               {materialTitle(session.material)}
             </button>
-            {typeof session.material_selected === "number" && typeof session.material_paragraphs === "number" && (
-              <span className="prep-selected">，{selectedLine(session.material_selected, session.material_paragraphs)}</span>
+            {section ? (
+              <span className="prep-selected">｜{section}</span>
+            ) : (
+              typeof session.material_selected === "number" &&
+              typeof session.material_paragraphs === "number" && (
+                <span className="prep-selected">，{selectedLine(session.material_selected, session.material_paragraphs)}</span>
+              )
             )}
             <button type="button" className="text-link is-plain" disabled={locked} onClick={() => setFix("edit")}>
               {EDIT_TEXT}
@@ -230,6 +240,7 @@ export function PrepSessionHead({
           />
         </span>
       </div>
+      {references}
       <ErrorText message={headError} />
     </div>
   );

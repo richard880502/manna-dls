@@ -8,6 +8,7 @@ import type { PrepTurn } from "../api/types";
 import { ErrorText, LoadError, Loading } from "../components/common";
 import { RunProgressPanel, useRunPanel } from "../components/RunProgress";
 import { MaterialViewer } from "../components/material/MaterialViewer";
+import { ExamReferences } from "../components/material/ExamReferences";
 import {
   LongMaterialNotice,
   MaterialTextDialog,
@@ -115,6 +116,8 @@ function PrepSessionView({ id, openedSheet }: { id: number; openedSheet: SheetTo
     setViewingMaterial(materialId);
     if (materialId !== null) setTextOpen(false);
   }, []);
+  // Stable: the panel takes the focus whenever this changes.
+  const closeViewer = useCallback(() => setViewingMaterial(null), []);
   const [labels, setLabels] = useState<Record<number, Record<string, string>>>({});
   const [target, setTarget] = useState<PrepTarget | null>(null);
   const narrow = useMediaQuery(NARROW_QUERY);
@@ -299,6 +302,20 @@ function PrepSessionView({ id, openedSheet }: { id: number; openedSheet: SheetTo
   }
   closeTextRef.current = closeText;
 
+  // The worksheet's own answer first: its text may have been replaced since the conversation began.
+  const references = (sheetInfo?.materialExam ?? session.material_exam)?.references;
+  const viewedReference = references?.find((r) => r.id === viewing);
+  // In the conversation's header; with the conversation out of sight (folded, or behind the
+  // worksheet's tab), above the worksheet.
+  const chatHidden = (split && narrow && tab !== "chat") || folded;
+  const referenceRow = (
+    <ExamReferences
+      references={references}
+      open={viewing}
+      onToggle={(materialId) => setViewing(viewing === materialId ? null : materialId)}
+    />
+  );
+
   openSheetRef.current = (worksheetId) => {
     const made = [...(session?.turns ?? [])].reverse().find((t) => isWorksheetKind(t.kind) && t.worksheet?.id === worksheetId);
     const turnId = made?.id ?? (session?.source_worksheet?.id === worksheetId ? SOURCE_TURN_ID : null);
@@ -390,6 +407,7 @@ function PrepSessionView({ id, openedSheet }: { id: number; openedSheet: SheetTo
             },
           }}
           text={{ open: textShown, slot: textSlot, panelId: `${ids}-text`, onToggle: toggleText }}
+          references={chatHidden ? referenceRow : null}
           onInfo={setSheetInfo}
         />
       )}
@@ -472,6 +490,7 @@ function PrepSessionView({ id, openedSheet }: { id: number; openedSheet: SheetTo
           }}
           context={{ classes, templates }}
           actions={{ apply, setViewing, setFix }}
+          references={chatHidden ? null : referenceRow}
         />
 
         {session.source_worksheet && session.turns.length === 0 && (
@@ -587,7 +606,15 @@ function PrepSessionView({ id, openedSheet }: { id: number; openedSheet: SheetTo
       </section>
 
       {viewing !== null && (
-        <MaterialViewer mode="panel" materialId={viewing} open onClose={() => setViewing(null)} />
+        <MaterialViewer
+          mode="panel"
+          materialId={viewing}
+          open
+          onClose={closeViewer}
+          only={viewing === session.material?.id ? session.options?.paragraph_ids : null}
+          heading={viewedReference?.label}
+          closeLabel={viewedReference ? "關閉" : undefined}
+        />
       )}
       {fix === "edit" && session.material && (
         <MaterialTextDialog

@@ -9,6 +9,7 @@ mod announcements;
 mod api;
 mod classes;
 mod embeddings;
+mod exam_files;
 mod global_search;
 mod google_login;
 mod home;

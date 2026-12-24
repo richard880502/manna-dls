@@ -20,6 +20,17 @@ import { useDialogOpener } from "../material/useDialogOpener";
 import { materialFields, type MaterialChoice } from "../material/MaterialChooser";
 import { MaterialFixButtons, MaterialTextDialog, ParagraphPickerDialog } from "../material/LongMaterial";
 import { LibraryPicker, pickedOf } from "../library/LibraryPicker";
+import { ExamSectionDialog } from "../library/ExamSections";
+import { materialTitle } from "../../lib/materials";
+import {
+  SECTION_HINT,
+  SECTION_PICK,
+  SECTION_Q,
+  USE_WHOLE_PAPER,
+  articleKept,
+  articleValue,
+  type ExamRange,
+} from "../../lib/examSections";
 import { type DraftOutcome } from "../objectives/ObjectiveDrafts";
 import {
   SAMPLE_ATTACH,
@@ -127,6 +138,7 @@ type StartDialog =
   | { slot: "article"; way: AttachWay }
   | { slot: "sample"; way: SampleWay }
   | { slot: "edit-text"; id: number }
+  | { slot: "exam-section"; id: number; title: string }
   | { slot: "pick-paragraphs"; id: number };
 
 /**
@@ -166,6 +178,9 @@ export function GuidedStart({
     setKeptAsText,
     selection,
     setSelection,
+    selectionLabel,
+    setSelectionLabel,
+    paper,
     longOk,
     setLongOk,
     unitPick,
@@ -324,14 +339,23 @@ export function GuidedStart({
   function changeChoice(next: MaterialChoice | null) {
     setChoice(next);
     setSelection(null);
+    setSelectionLabel(null);
     setLongOk(null);
     setSuggestions(null);
     setPatternSuggestions(null);
   }
 
-  /** An article was chosen in one of the two dialogs. */
-  function articleChosen(next: MaterialChoice) {
+  /** Which part of an exam paper is used: the answer to 「要用哪一個大題？」. */
+  function chooseRange(id: number, range: ExamRange) {
+    setSelection(range?.ids ?? null);
+    setSelectionLabel(range?.label ?? null);
+    setLongOk(id);
+  }
+
+  /** An article was chosen in one of the two dialogs; `range`: with the 大題 already answered. */
+  function articleChosen(next: MaterialChoice, range?: ExamRange) {
     changeChoice(next);
+    if (range !== undefined && next.picked) chooseRange(next.picked.id, range);
     setError(null);
     setLater(false);
     setDialog(null);
@@ -389,11 +413,11 @@ export function GuidedStart({
     // The same material, other words in it: the rule is asked about again (what was written stays).
     askRule.drop();
     setPatternRule((r) => (r ? { ...r, key: "" } : r));
-    setSelection((now) => {
-      if (!now) return now;
-      const still = now.filter((id) => detail.paragraphs.some((p) => p.id === id));
-      return still.length > 0 ? still : null;
-    });
+    if (selection) {
+      const still = selection.filter((id) => detail.paragraphs.some((p) => p.id === id));
+      setSelection(still.length > 0 ? still : null);
+      if (still.length !== selection.length) setSelectionLabel(null);
+    }
     setEditing(null);
     setError(null);
   }
@@ -415,6 +439,7 @@ export function GuidedStart({
       sample: { kind: "material", material: { id: picked.id, title: picked.title } },
       choice: null,
       selection: null,
+      selectionLabel: null,
       longOk: null,
     });
   }
@@ -674,6 +699,11 @@ export function GuidedStart({
   function sampleCard() {
     return (
       <StartCard step={stepLineOf("sample")} title={SAMPLE_Q} headingRef={headingRef}>
+        {sample === null && choice && (
+          <p className="quiet-note">
+            {articleKept(articleValue(choiceTitle(choice), selection, selectionLabel, picked?.paragraph_count))}
+          </p>
+        )}
         <p className="quiet-note">{SAMPLE_LINE}</p>
         <StartOptions label={SAMPLE_Q}>
           {SAMPLE_ATTACH.map(([way, label]) => (
@@ -705,7 +735,35 @@ export function GuidedStart({
     );
   }
 
+  function sectionCard() {
+    if (!picked) return null;
+    return (
+      <StartCard step={stepLineOf("long")} title={SECTION_Q} headingRef={headingRef}>
+        <StartOptions label={SECTION_Q}>
+          <StartOption
+            title={SECTION_PICK}
+            hint={SECTION_HINT}
+            disabled={busy}
+            onClick={() => openDialog({ slot: "exam-section", id: picked.id, title: materialTitle(picked) })}
+          />
+          <StartOption title={PICK_PARAGRAPHS} hint={HINT_PICK_PARAGRAPHS} disabled={busy} onClick={() => void openPick()} />
+          <StartOption
+            title={USE_WHOLE_PAPER}
+            hint={HINT_USE_ALL}
+            disabled={busy}
+            onClick={() => {
+              chooseRange(picked.id, null);
+              setEditing(null);
+            }}
+          />
+        </StartOptions>
+        {quietRow}
+      </StartCard>
+    );
+  }
+
   function longCard() {
+    if (paper) return sectionCard();
     if (paragraphCount === null) return null;
     return (
       <StartCard step={stepLineOf("long")} title={longQuestion(paragraphCount)} headingRef={headingRef}>
@@ -719,6 +777,7 @@ export function GuidedStart({
             disabled={busy}
             onClick={() => {
               setSelection(null);
+              setSelectionLabel(null);
               setLongOk(longId);
               setEditing(null);
             }}
@@ -970,7 +1029,7 @@ export function GuidedStart({
   function lessonCard() {
     return (
       <StartCard step={stepLineOf("lesson")} title={LESSON_Q} headingRef={headingRef}>
-        <StepwiseForm choice={choice} onCancel={() => onLeave(draftNow())} cancelLabel={START_OVER} />
+        <StepwiseForm choice={choice} paragraphIds={selection} section={selectionLabel} onCancel={() => onLeave(draftNow())} cancelLabel={START_OVER} />
         {quietRow}
       </StartCard>
     );
@@ -1084,7 +1143,9 @@ export function GuidedStart({
           kind="material"
           returnFocus={returnFocus}
           onClose={() => setDialog(null)}
-          onPickMaterial={(card) => articleChosen({ way: "library", picked: pickedOf(card), title: "", text: "" })}
+          onPickMaterial={(card, range) =>
+            articleChosen({ way: "library", picked: pickedOf(card), title: "", text: "" }, range)
+          }
         />
       )}
       {dialog?.slot === "article" && dialog.way !== "library" && (
@@ -1114,8 +1175,23 @@ export function GuidedStart({
           onClose={() => setDialog(null)}
           onSave={(chosen) => {
             setSelection(chosen);
+            // Saved as it was, the 大題 is still what is used.
+            if (JSON.stringify(chosen) !== JSON.stringify(selection)) setSelectionLabel(null);
             // Keeping exactly the default paragraphs is an answer too, the same as 全部都用.
             if (chosen === null) setLongOk(dialog.id);
+            setEditing(null);
+          }}
+        />
+      )}
+      {dialog?.slot === "exam-section" && (
+        <ExamSectionDialog
+          materialId={dialog.id}
+          title={dialog.title}
+          returnFocus={returnFocus}
+          onClose={() => setDialog(null)}
+          onChoose={(range) => {
+            chooseRange(dialog.id, range);
+            setDialog(null);
             setEditing(null);
           }}
         />

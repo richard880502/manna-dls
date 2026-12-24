@@ -43,7 +43,8 @@ interface WorksheetMaterial {
   title: string;
   paragraphs: Array<{ id: string; text: string }>;       // id 例如 "p3"；由程式分段
   source: { kind: "pasted" | "lesson_sop"; lesson_id: number | null; material_version_no: number | null; note: string;
-            material_id: number | null };   // 教材庫（Phase 2.2）裡的那一份
+            material_id: number | null;    // 教材庫（Phase 2.2）裡的那一份
+            section?: string };            // 選的段落是考卷的大題時，例如「閱讀測驗（第 35–46 題）」
 }
 // 貼上的文字先存進教師的教材庫（`materials`，並以 `material_links` 連到這份學習單），學習單保存當時的快照；
 // 從課例進入時用課例目前的教材庫教材。教材欄顯示教材庫的 MaterialViewer（含註記）。
@@ -190,6 +191,7 @@ interface WorksheetSummary {
 }
 interface WorksheetState extends WorksheetSummary {
   material: WorksheetMaterial;
+  material_exam: MaterialExam | null;  // 教材是平台考卷時（knowledge.md「試卷：大題與相關檔案」）
   settings: WorksheetSettings;         // 教師目前勾的
   suggested: WorksheetSettings;        // 系統依教材與課例建議的（畫面上打星號）；建立時 settings 以它起始
   brief: WorksheetBrief;

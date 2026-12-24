@@ -30,6 +30,10 @@ export const SAMPLE_CATEGORIES = [
   "其他",
 ] as const;
 
+/** A category as shown. On an exam paper 考試說明 is the 參考試卷 (the only ones left there, #676). */
+export const categoryLabel = (category: string, examPaper?: boolean): string =>
+  examPaper && category === "考試說明" ? "參考試卷" : category;
+
 export const ALL_LABEL = "全部";
 export const FILTER_LABEL = "只看：";
 export const NO_MATERIALS = "沒有符合的教材";
@@ -55,7 +59,7 @@ export const UPLOAD_SAMPLE = "上傳我的學習單";
 export type MaterialArea = MaterialBrowseQuery["area"];
 export type TemplateArea = TemplateBrowseQuery["area"] | "saved";
 
-export const MATERIAL_AREA_LABEL: Record<MaterialArea, string> = { reference: "平台教材", mine: "我的教材" };
+export const MATERIAL_AREA_LABEL: Record<MaterialArea, string> = { reference: "平台教材", papers: "平台教材", mine: "我的教材" };
 export const TEMPLATE_AREA_LABEL: Record<TemplateArea, string> = {
   platform: "平台範本",
   mine: "我的範本",

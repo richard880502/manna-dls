@@ -6,7 +6,7 @@
 //! Facets are counted over the rows that match the area and the search only (not the other
 //! filters), so each chip shows how many rows choosing it would give.
 //!
-//! A material search (`reference`, `mine` and the admin list) is also
+//! A material search (`reference`, `papers`, `mine` and the admin list) is also
 //! semantic when embeddings are on (docs/SEARCH.md「語意搜尋」): materials whose text is near
 //! the query join the keyword matches, and the relevance order fuses both rankings.
 
@@ -20,6 +20,7 @@ use super::catalog::{
     self, excerpt, FILE_TYPES, FILE_TYPE_SQL, OWNER_ME, OWNER_PLATFORM_MATERIAL,
     OWNER_PLATFORM_TEMPLATE, REFERENCE_CATEGORIES, SAMPLE_CATEGORIES, SCOPE_PLATFORM,
 };
+use super::exam_files;
 use crate::embedding::Embedder;
 use crate::error::{AppError, AppResult};
 use crate::lesson_text::word_count;
@@ -188,6 +189,8 @@ pub struct MaterialCard {
     pub excerpt: String,
     pub text_status: String,
     pub looks_like_worksheet: bool,
+    /// A platform material that is an exam paper (試卷).
+    pub exam_paper: bool,
     pub created_at: DateTime<Utc>,
     /// 「Manna 知識庫」 or 「我」.
     pub owner_label: &'static str,
@@ -222,6 +225,7 @@ struct MaterialCardRow {
     word_count: Option<i32>,
     text_status: String,
     looks_like_worksheet: Option<bool>,
+    exam_paper: bool,
     created_at: DateTime<Utc>,
     size_bytes: i64,
     uploaded_by: String,
@@ -280,6 +284,7 @@ impl MaterialCardRow {
             page_count: self.page_count,
             paragraph_count: self.paragraph_count,
             text_status: self.text_status,
+            exam_paper: self.exam_paper,
             created_at: self.created_at,
         }
     }
@@ -300,7 +305,10 @@ const MATERIAL_COLUMNS: &str = "SELECT m.id, m.title, m.scope, m.category, m.tag
             ELSE left(m.text, 4000) END AS text,
        m.word_count, m.text_status, m.looks_like_worksheet, m.created_at, m.size_bytes, u.research_id AS uploaded_by,
        m.text_source, m.ocr_status, m.ocr_done_pages, m.ocr_total_pages, m.ocr_error,
-       COALESCE(m.source_note, '') AS source_note";
+       COALESCE(m.source_note, '') AS source_note,
+       (m.scope = 'platform' AND m.purpose = 'material'
+        AND EXISTS (SELECT 1 FROM exam_files f WHERE f.material_id = m.id AND f.paper))
+         AS exam_paper";
 
 const MATERIAL_FROM: &str = " FROM materials m JOIN teachers u ON u.id = m.teacher_id";
 
@@ -461,6 +469,7 @@ const TEMPLATE_COLUMNS: &str = "SELECT t.id, t.title, t.scope, t.status, t.error
 
 /// One material's card (for the admin's create and edit answers).
 pub async fn material_card(db: &PgPool, id: i64, admin: bool) -> AppResult<MaterialCard> {
+    exam_files::sync(db).await?;
     let row: Option<MaterialCardRow> = sqlx::query_as(&format!(
         "{MATERIAL_COLUMNS}, NULL::text AS snippet{MATERIAL_FROM} WHERE m.id = $1"
     ))
@@ -704,6 +713,8 @@ async fn facets(
 pub enum MaterialArea {
     /// 教材參考: platform materials.
     Reference,
+    /// 平台教材 as teachers pick it: the platform materials that are exam papers.
+    Papers,
     /// 我的教材: the teacher's own materials.
     Mine(i64),
     /// The admin list: every platform material (same rows as `Reference`).
@@ -736,15 +747,20 @@ const MATERIAL_FIELDS: [Field<'static>; 5] = [
 ];
 
 impl MaterialQuery {
-    /// `GET /api/browse/materials`: `area=reference|mine` (default `reference`), `q`, `category`,
+    /// `GET /api/browse/materials`: `area=reference|papers|mine` (default `reference`), `q`, `category`,
     /// `tag` (repeatable; all must match), `file_type`, `fits_lesson=true`,
     /// `sort=relevance|new|title` (relevance while `q` has terms, else new), `cursor`,
     /// `limit` (24; at most 60).
     pub fn teacher(params: &Params, teacher_id: i64) -> AppResult<Self> {
         let area = match params.get("area") {
             None | Some("reference") => MaterialArea::Reference,
+            Some("papers") => MaterialArea::Papers,
             Some("mine") => MaterialArea::Mine(teacher_id),
-            Some(_) => return Err(AppError::bad_request("area 需為 reference 或 mine。")),
+            Some(_) => {
+                return Err(AppError::bad_request(
+                    "area 需為 reference、papers 或 mine。",
+                ))
+            }
         };
         Self::parse(params, area)
     }
@@ -791,6 +807,12 @@ impl MaterialQuery {
         match self.area {
             MaterialArea::Reference | MaterialArea::Admin => {
                 qb.push("m.scope = 'platform'");
+            }
+            MaterialArea::Papers => {
+                qb.push(
+                    "m.scope = 'platform' AND EXISTS (SELECT 1 FROM exam_files f
+                      WHERE f.material_id = m.id AND f.paper)",
+                );
             }
             MaterialArea::Mine(teacher_id) => {
                 qb.push("m.scope = 'personal' AND m.teacher_id = ");
@@ -856,7 +878,7 @@ impl MaterialQuery {
         }
         let owner = match self.area {
             MaterialArea::Mine(id) => Some(id),
-            MaterialArea::Reference | MaterialArea::Admin => None,
+            MaterialArea::Reference | MaterialArea::Papers | MaterialArea::Admin => None,
         };
         let hits = material_embeddings::similar(db, embedder, &self.q_text, owner).await?;
         // How many materials the keywords find, and which of the candidates are among them.
@@ -898,6 +920,10 @@ pub async fn materials(
     query: &MaterialQuery,
 ) -> AppResult<Page<MaterialCard, MaterialFacets>> {
     let admin = query.area == MaterialArea::Admin;
+    // The teacher's own materials are never exam papers.
+    if !matches!(query.area, MaterialArea::Mine(_)) {
+        exam_files::sync(db).await?;
+    }
     let semantic = query.semantic(db, embedder).await;
     let similar: Vec<i64> = semantic
         .as_ref()

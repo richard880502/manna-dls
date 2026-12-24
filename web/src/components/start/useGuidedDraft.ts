@@ -8,6 +8,7 @@ import { sampleName, type Sample } from "../template/SampleChooser";
 import type { FixedPresetId } from "../../lib/bloom";
 import { READING_MODES, type HomeTool, type ReadingMode, type SheetKind } from "../../lib/create";
 import { parseWords, wordsValue } from "../../lib/vocab";
+import { SECTION_ROW, rangeValue } from "../../lib/examSections";
 import { livePicks, pickedCount, type ExamSearch, type ExamSubject, type PickedExample } from "../../lib/realExamples";
 import {
   APPROACH_LABEL,
@@ -89,6 +90,8 @@ export function useGuidedDraft({
   const [keptAsText, setKeptAsText] = useState<ReadonlySet<number>>(() => new Set(initial?.keptAsText ?? []));
   /** 只選要用的段落: the ids used of the attached library material (null: all of it). */
   const [selection, setSelection] = useState<string[] | null>(initial?.selection ?? null);
+  /** 大題: the exam section `selection` came from (null: none, or picked by paragraph). */
+  const [selectionLabel, setSelectionLabel] = useState<string | null>(initial?.selectionLabel ?? null);
   /** The long-material step was answered with 全部都用 for this material (its id; pasted: -1). */
   const [longOk, setLongOk] = useState<number | null>(initial?.longOk ?? null);
   /** 「這是哪個單元的？」, as picked. */
@@ -139,6 +142,7 @@ export function useGuidedDraft({
       clicked: { tool },
       keptAsText: [...keptAsText],
       selection,
+      selectionLabel,
       longOk,
       unitId: unitPick,
       mode,
@@ -163,7 +167,7 @@ export function useGuidedDraft({
       realPicks,
       examSearch,
     }),
-    [text, choice, sample, tool, keptAsText, selection, longOk, unitPick, mode, count, modeDone, later, classPick, bloom, formats, pictures, sheetKind, words, wordsDone, wordExtras, suggestions, pattern, examples, approach, patternDone, patternSuggestions, patternRule, realPicks, examSearch],
+    [text, choice, sample, tool, keptAsText, selection, selectionLabel, longOk, unitPick, mode, count, modeDone, later, classPick, bloom, formats, pictures, sheetKind, words, wordsDone, wordExtras, suggestions, pattern, examples, approach, patternDone, patternSuggestions, patternRule, realPicks, examSearch],
   );
   // Kept per history entry: Back finds the page as it was, even after it was left for a session.
   useEffect(() => {
@@ -185,8 +189,12 @@ export function useGuidedDraft({
   const picked = choice?.picked ?? null;
   const paragraphCount = choice?.way === "paste" ? pasteCount : (picked?.paragraph_count ?? null);
   const longId = choice?.way === "paste" ? PASTED_KEY : (picked?.id ?? null);
-  const longApplies = !stepwise && isLongMaterial(paragraphCount) && longId !== null;
-  const sheetApplies = designing && picked?.looks_like_worksheet === true;
+  /** An exam paper asks which 大題 whatever its length, and is never taken for a worksheet (#676). */
+  const paper = picked?.exam_paper === true;
+  // 逐步設計 asks it too; another long article only says how much is used when that was already chosen.
+  const longApplies =
+    paper || (longId !== null && (stepwise ? selection !== null : isLongMaterial(paragraphCount)));
+  const sheetApplies = designing && picked?.looks_like_worksheet === true && !paper;
   const vocabulary = designing && sheetKind === "vocabulary";
   const parsedWords = parseWords(words);
   const sentencePattern = designing && sheetKind === "pattern";
@@ -209,8 +217,11 @@ export function useGuidedDraft({
 
   // The steps that apply now, in the order they are asked.
   const steps: StepKey[] = [];
-  if (stepwise) steps.push("article", "lesson");
-  else if (mimic) {
+  if (stepwise) {
+    steps.push("article");
+    if (longApplies) steps.push("long");
+    steps.push("lesson");
+  } else if (mimic) {
     steps.push("sample", "article");
     if (longApplies) steps.push("long");
     steps.push("confirm");
@@ -268,6 +279,9 @@ export function useGuidedDraft({
       case "sheet":
         return { key: step, label: ROW_SHEET, value: SHEET_KEPT };
       case "long":
+        if (paper) {
+          return { key: step, label: SECTION_ROW, value: rangeValue(selection, selectionLabel, paragraphCount) };
+        }
         return {
           key: step,
           label: ROW_LONG,
@@ -306,6 +320,9 @@ export function useGuidedDraft({
     setKeptAsText,
     selection,
     setSelection,
+    selectionLabel,
+    setSelectionLabel,
+    paper,
     longOk,
     setLongOk,
     unitPick,

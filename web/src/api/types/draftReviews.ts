@@ -1,3 +1,4 @@
+import type { MaterialExam } from "./materials";
 import type { JobStatus } from "./common";
 import type { SiopCheckItem, SiopRating } from "./siop";
 
@@ -100,6 +101,7 @@ export interface DraftReview {
   unit_id: number | null;
   source_material_id: number | null;
   passage_title: string;
+  material_exam?: MaterialExam | null;
   version_no: number;
   versions: DraftVersion[];
   blocks: DraftBlock[];

@@ -160,6 +160,14 @@ export interface MaterialContentProps {
   material?: MaterialDetail | SopMaterial | null;
   /** Without annotations the text is still shown and selectable (e.g. a read-only preview). */
   annotate?: boolean;
+  /** Only these paragraphs (a 大題, or 只選要用的段落), numbered from 1 as Manna reads them; the whole
+   * material when none is given or left. */
+  only?: readonly string[] | null;
+}
+
+function chosenPart<M extends { paragraphs: Array<{ id: string; no: number }> }>(material: M, only?: readonly string[] | null): M {
+  const chosen = only?.length ? material.paragraphs.filter((p) => only.includes(p.id)) : [];
+  return chosen.length ? { ...material, paragraphs: chosen.map((p, i) => ({ ...p, no: i + 1 })) } : material;
 }
 
 /**
@@ -168,7 +176,7 @@ export interface MaterialContentProps {
  * 加註記. Images, audio and video are previewed with the browser's own players; they have no
  * text to annotate (規格 §4.4(10)).
  */
-export function MaterialContent({ materialId, material: given, annotate = true }: MaterialContentProps) {
+export function MaterialContent({ materialId, material: given, annotate = true, only }: MaterialContentProps) {
   const [loaded, setLoaded] = useState<MaterialDetail | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
@@ -184,7 +192,7 @@ export function MaterialContent({ materialId, material: given, annotate = true }
   // for as long as the page still shows the material it was read over.
   const [fresh, setFresh] = useState<{ over: typeof base; material: MaterialDetail } | null>(null);
   const source = fresh && fresh.over === base && fresh.material.id === materialId ? fresh.material : base;
-  const material = useMemo(() => (source ? toViewMaterial(source) : null), [source]);
+  const material = useMemo(() => (source ? chosenPart(toViewMaterial(source), only) : null), [source, only]);
   const revision = material?.revision ?? 0;
   const canAnnotate = annotate && material?.text_status === "ready";
 

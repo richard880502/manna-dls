@@ -608,6 +608,7 @@ pub fn api_router() -> Router<AppState> {
                 .put(library::update)
                 .delete(library::remove),
         )
+        .route("/materials/{id}/exam", get(library::exam))
         .route("/materials/{id}/file", get(library::file))
         .route("/materials/{id}/file-link", post(library::file_link))
         .route("/materials/{id}/thumbnail", get(library::thumbnail))

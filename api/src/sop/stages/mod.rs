@@ -194,12 +194,26 @@ fn common_vars(
 }
 
 async fn notes_for_ai(state: &AppState, input: &JobInput) -> AppResult<String> {
-    let notes = crate::materials::annotations::shared_with_ai(
+    let mut notes = crate::materials::annotations::shared_with_ai(
         &state.db,
         input.teacher_id,
         input.material.id,
     )
     .await?;
+    // Only those on the paragraphs the lesson uses, under the numbers the prompt gives them.
+    if input.material.selected.is_some() {
+        notes.retain_mut(|n| {
+            let paragraph = input
+                .material
+                .paragraphs
+                .iter()
+                .find(|p| p.id == n.paragraph_id);
+            paragraph.is_some_and(|p| {
+                n.paragraph_no = p.no;
+                true
+            })
+        });
+    }
     Ok(crate::materials::annotations::ai_context_block(&notes))
 }
 

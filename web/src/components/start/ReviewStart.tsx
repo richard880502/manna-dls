@@ -55,6 +55,7 @@ import {
   type ReviewDraft,
 } from "../../lib/reviewStart";
 import { scrollToEl } from "../../lib/scroll";
+import { articleKept, articleValue } from "../../lib/examSections";
 import { useWorksheetActivity } from "../../lib/useWorksheetActivity";
 import { Dialog, DialogCancel, useDialogGuard } from "../Dialog";
 import { ErrorText, Loading } from "../common";
@@ -155,7 +156,13 @@ export function ReviewStart({
   const [draft, setDraft] = useState<ReviewDraft>(() => {
     const saved = loadReviewDraft(location.key);
     if (saved) return saved;
-    return { ...emptyReviewDraft(), article: restore?.choice ?? null, text: restore?.text ?? "" };
+    return {
+      ...emptyReviewDraft(),
+      article: restore?.choice ?? null,
+      selection: restore?.selection ?? null,
+      selectionLabel: restore?.selectionLabel ?? null,
+      text: restore?.text ?? "",
+    };
   });
   /** The answered row whose card is open again (「改」). */
   const [editing, setEditing] = useState<StepKey | null>(null);
@@ -193,6 +200,9 @@ export function ReviewStart({
     (draft.method === "paste" && draft.draft.trim() !== "") ||
     (draft.method === "upload" && source !== null && !refused);
   const passage = draft.article ? materialFields(draft.article) : null;
+  /** Only a library article has paragraphs to use a part of. */
+  const passageRange =
+    passage && "material_id" in passage && draft.selection ? { paragraph_ids: draft.selection } : {};
   const draftInput =
     draft.method === "paste" && draft.draft.trim() !== ""
       ? { draft: { title: draft.title, text: draft.draft } }
@@ -226,9 +236,13 @@ export function ReviewStart({
       return { key: "draft", label: ROW_DRAFT, value };
     }
     if (step === "article") {
-      return draft.article
-        ? { key: "article", label: ROW_ARTICLE_MIMIC, value: choiceTitle(draft.article) }
-        : null;
+      if (!draft.article) return null;
+      const { article, selection, selectionLabel } = draft;
+      return {
+        key: "article",
+        label: ROW_ARTICLE_MIMIC,
+        value: articleValue(choiceTitle(article), selection, selectionLabel, article.picked?.paragraph_count),
+      };
     }
     return null;
   }
@@ -312,7 +326,7 @@ export function ReviewStart({
   async function submit() {
     if (busy || uploading || ocrReading || !passage || !draftInput) return;
     await run(async () => {
-      const { id: reviewId } = await api.draftReviews.create({ ...passage, ...draftInput, unit_id: unitId });
+      const { id: reviewId } = await api.draftReviews.create({ ...passage, ...passageRange, ...draftInput, unit_id: unitId });
       // The review exists now: Back must not offer the same check again, and the home draft written
       // below makes Back open 「今天想準備什麼？」 without taking the focus.
       startedRef.current = true;
@@ -339,8 +353,10 @@ export function ReviewStart({
     ) : null;
 
   function draftCard() {
+    const articleRow = rowOf("article");
     return (
       <StartCard step={stepLineOf("draft")} title={REVIEW_DRAFT_Q} headingRef={headingRef}>
+        {!draftAnswered && articleRow && <p className="quiet-note">{articleKept(articleRow.value)}</p>}
         <p className="quiet-note">{REVIEW_INTRO}</p>
         <StartOptions label={REVIEW_DRAFT_Q}>
           <StartOption
@@ -463,7 +479,14 @@ export function ReviewStart({
         onEdit={(key) => {
           if (key === "tool") {
             clearReviewDraft(location.key);
-            onLeave({ ...emptyHomeDraft(), text: draft.text, choice: draft.article });
+            onLeave({
+              ...emptyHomeDraft(),
+              text: draft.text,
+              choice: draft.article,
+              selection: draft.selection,
+              selectionLabel: draft.selectionLabel,
+              longOk: draft.selection ? (draft.article?.picked?.id ?? null) : null,
+            });
             return;
           }
           setEditing(key);
@@ -491,8 +514,13 @@ export function ReviewStart({
           kind="material"
           returnFocus={returnFocus}
           onClose={() => setDialog(null)}
-          onPickMaterial={(card) => {
-            setDraft((now) => ({ ...now, article: { way: "library", picked: pickedOf(card), title: "", text: "" } }));
+          onPickMaterial={(card, range) => {
+            setDraft((now) => ({
+              ...now,
+              article: { way: "library", picked: pickedOf(card), title: "", text: "" },
+              selection: range?.ids ?? null,
+              selectionLabel: range?.label ?? null,
+            }));
             setError(null);
             setDialog(null);
             setEditing(null);
@@ -506,7 +534,7 @@ export function ReviewStart({
           returnFocus={returnFocus}
           onClose={() => setDialog(null)}
           onChoice={(next) => {
-            setDraft((now) => ({ ...now, article: next }));
+            setDraft((now) => ({ ...now, article: next, selection: null, selectionLabel: null }));
             setError(null);
             setDialog(null);
             setEditing(null);
