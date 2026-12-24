@@ -570,12 +570,8 @@ mod objective_copy_tests {
     fn a_template_block_drops_a_copied_objective_even_with_a_lead() {
         let objectives = objectives();
         let ctx = SectionCtx {
-            passage: POEM,
-            item_count: 3,
-            needs_external: false,
-            tables_asked: false,
-            english_tables: false,
             objectives: &objectives,
+            ..SectionCtx::plain(POEM, 3)
         };
         let sup = SupportsCtx {
             supports: &[],
@@ -651,14 +647,7 @@ mod objective_copy_tests {
 
     #[test]
     fn a_frame_note_asks_for_a_question_about_the_text_not_a_lead() {
-        let ctx = SectionCtx {
-            passage: POEM,
-            item_count: 3,
-            needs_external: false,
-            tables_asked: false,
-            english_tables: false,
-            objectives: &[],
-        };
+        let ctx = SectionCtx::plain(POEM, 3);
         let sup = SupportsCtx {
             supports: &[],
             legacy: (ScaffoldType::Verbal, KIND_FRAMES),

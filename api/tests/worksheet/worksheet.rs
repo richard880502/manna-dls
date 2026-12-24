@@ -534,14 +534,9 @@ async fn failures_are_honest_and_never_block_editing() {
     content["blocks"][0]["items"] = json!([{ "id": "mine-1", "prompt": "What do you know about umbrellas?",
         "levels": ["standard"], "origin": "teacher", "answer_format": "簡答題" }]);
     content["blocks"][0]["message"] = Value::Null;
-    let (s, v) = app
-        .put(
-            &format!("/api/worksheets/{id}"),
-            Some(&t),
-            json!({ "content": content }),
-        )
+    let v = app
+        .save_worksheet(&t, id, json!({ "content": content }))
         .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
     assert_eq!(
         v["content"]["blocks"][0]["items"][0]["prompt"],
         "What do you know about umbrellas?"
@@ -798,7 +793,7 @@ async fn a_sentence_frame_is_printed_apart_not_numbered_as_a_question() {
                 .iter()
                 .all(|i| !i["prompt"].as_str().unwrap().contains("I identified")));
         }
-        let xml = export_docx(&app, &t, id).await;
+        let xml = app.export_docx(&t, id, "standard", "student").await;
         assert!(xml.contains("Sentence frames"));
         assert_eq!(
             xml.matches("Hi! In the 3rd paragraph").count(),
@@ -882,18 +877,6 @@ async fn directions_written_as_sentence_frames_join_the_steps() {
     assert!(!printed.to_string().contains("Use this frame"));
 }
 
-/// The student DOCX of the standard version, as its document XML.
-async fn export_docx(app: &common::TestApp, t: &str, id: i64) -> String {
-    let r = app
-        .get_raw(
-            &format!("/api/worksheets/{id}/export?format=docx&level=standard&audience=student"),
-            t,
-        )
-        .await;
-    assert_eq!(r.status, StatusCode::OK);
-    docx_xml(r.body)
-}
-
 /// The undo row of a regenerated block is written with its version: when the version cannot be
 /// written, no undo step is left behind for a change that never happened.
 #[tokio::test]
@@ -917,15 +900,7 @@ async fn a_regeneration_that_cannot_be_saved_leaves_no_undo_step() {
         sqlx::query(sql).execute(&app.db).await.unwrap();
     }
 
-    let (s, v) = app
-        .post(
-            &format!("/api/worksheets/{id}/blocks/{block_id}/regenerate"),
-            Some(&t),
-            json!({}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    let state = app.wait_worksheet(&t, id).await;
+    let state = app.regenerate_block(&t, id, block_id).await;
     assert_eq!(blocks(&state)[2], before, "nothing was saved");
     assert_eq!(state["versions_count"], versions_before);
     assert_eq!(state["undoable"], json!([]), "{state}");
@@ -953,15 +928,7 @@ async fn one_block_regenerates_and_undo_brings_back_the_previous_version() {
     let block_id = before["id"].as_str().unwrap();
     let versions_before = state["versions_count"].as_i64().unwrap();
 
-    let (s, v) = app
-        .post(
-            &format!("/api/worksheets/{id}/blocks/{block_id}/regenerate"),
-            Some(&t),
-            json!({}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    let state = app.wait_worksheet(&t, id).await;
+    let state = app.regenerate_block(&t, id, block_id).await;
     let after = blocks(&state)[2].clone();
     assert_eq!(after["id"], before["id"]);
     assert_eq!(after["paragraph_ids"], before["paragraph_ids"]);
@@ -982,14 +949,7 @@ async fn one_block_regenerates_and_undo_brings_back_the_previous_version() {
         versions_before + 1
     );
 
-    let (s, state) = app
-        .post(
-            &format!("/api/worksheets/{id}/blocks/{block_id}/undo"),
-            Some(&t),
-            json!({}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{state}");
+    let state = app.undo_block(&t, id, block_id).await;
     assert_eq!(blocks(&state)[2], before);
     assert_eq!(state["undoable"], json!([]));
     let (versions_status, versions) = app
@@ -1027,14 +987,8 @@ async fn one_block_regenerates_and_undo_brings_back_the_previous_version() {
 async fn lesson_with_sop(app: &common::TestApp, t: &str) -> i64 {
     let unit = app.create_unit(t, "L3 The Umbrella Stand").await;
     let lesson = app.create_lesson(t, unit, "第 2 節 精讀與提問").await;
-    let (s, v) = app
-        .put(
-            &format!("/api/lessons/{lesson}/sop/material"),
-            Some(t),
-            json!({ "title": "The Umbrella Stand", "text": passage("") }),
-        )
+    app.set_lesson_text(t, lesson, "The Umbrella Stand", &passage(""))
         .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
     let content = json!({
         "objectives": [
             { "id": "o1", "type": "content", "text": "學生能說明林太太設置傘架的原因", "student_facing_en": "I can explain why Mrs. Lin started the stand.", "origin": "teacher" },
@@ -1048,14 +1002,7 @@ async fn lesson_with_sop(app: &common::TestApp, t: &str) -> i64 {
         "warmup": { "background": [{ "id": "w1", "text": "Have you ever borrowed an umbrella?" }], "vocabulary": [{ "id": "v1", "word": "unexpected" }] },
         "exit_ticket": { "items": [{ "id": "e1", "kind": "reflection", "text": "What surprised you?" }] }
     });
-    let (s, v) = app
-        .put(
-            &format!("/api/lessons/{lesson}/sop"),
-            Some(t),
-            json!({ "content": content }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
+    app.save_sop(t, lesson, content).await;
     lesson
 }
 
@@ -1122,15 +1069,15 @@ async fn from_a_lesson_everything_is_prefilled_and_the_sop_is_only_changed_on_co
     content["objectives"][0]["student_facing_en"] =
         json!("I can explain, with evidence, why Mrs. Lin started the stand.");
     content["objectives"].as_array_mut().unwrap().remove(1);
-    let (s, v) = app
-        .put(
-            &format!("/api/worksheets/{id}"),
-            Some(&t),
-            json!({ "content": content, "brief": { "tasks": [], "warmup": [], "vocabulary": [], "exit_ticket": [] },
+    let v = app
+        .save_worksheet(
+            &t,
+            id,
+            json!({ "content": content,
+                    "brief": { "tasks": [], "warmup": [], "vocabulary": [], "exit_ticket": [] },
                     "settings": empty_settings() }),
         )
         .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
     assert_eq!(v["brief"]["tasks"], json!([]));
     assert_eq!(
         sop_versions(&app, &t, lesson).await,
@@ -1427,14 +1374,8 @@ async fn vocabulary_check_is_stored_with_its_version_and_goes_stale() {
     // Answers are not part of what students read, so not analysed.
     let mut content = state["content"].clone();
     content["blocks"][1]["title"] = json!("Paragraph 1: Find the facts");
-    let (s, _) = app
-        .put(
-            &format!("/api/worksheets/{id}"),
-            Some(&t),
-            json!({ "content": content }),
-        )
+    app.save_worksheet(&t, id, json!({ "content": content }))
         .await;
-    assert_eq!(s, StatusCode::OK);
     let (_, checks) = app
         .get(&format!("/api/worksheets/{id}/checks"), Some(&t))
         .await;
@@ -1448,12 +1389,8 @@ async fn vocabulary_check_is_stored_with_its_version_and_goes_stale() {
     let warm = content["blocks"][0]["vocabulary"].as_array_mut().unwrap();
     warm.clear();
     warm.push(json!({ "word": "unexpected", "level": 1, "definition": "surprising" }));
-    let (_, v) = app
-        .put(
-            &format!("/api/worksheets/{id}"),
-            Some(&t),
-            json!({ "content": content }),
-        )
+    let v = app
+        .save_worksheet(&t, id, json!({ "content": content }))
         .await;
     assert_eq!(v["content"]["blocks"][0]["vocabulary"][0]["level"], 4);
 }
@@ -1581,14 +1518,7 @@ async fn an_edited_answer_format_is_saved_projected_and_exported() {
         )
         .await;
     assert_eq!(s, StatusCode::CONFLICT, "{v}");
-    let (s, v) = app
-        .put(
-            &format!("/api/worksheets/{id}"),
-            Some(&t),
-            json!({ "content": content, "base_version_no": base }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
+    app.save_content(&t, id, &content, &json!(base)).await;
     let (_, reloaded) = app.get(&format!("/api/worksheets/{id}"), Some(&t)).await;
     let saved = &reloaded["content"]["blocks"][b]["items"];
     assert_eq!(saved[0]["bloom"], "create");
@@ -1617,14 +1547,7 @@ async fn an_edited_answer_format_is_saved_projected_and_exported() {
     assert_eq!(items[1]["options"], json!([]));
     assert!(items[1].get("table").is_none());
 
-    let r = app
-        .get_raw(
-            &format!("/api/worksheets/{id}/export?format=docx&level=standard&audience=student"),
-            &t,
-        )
-        .await;
-    assert_eq!(r.status, StatusCode::OK);
-    let xml = docx_xml(r.body);
+    let xml = app.export_docx(&t, id, "standard", "student").await;
     assert!(xml.contains(">Problem<") && xml.contains(">Solution<"));
     assert!(!xml.contains("Kept choice A"));
 
@@ -1884,12 +1807,8 @@ async fn failed_steps_are_not_printed_and_scaffold_targets_are_forgiving() {
         assert!(!s.to_string().contains("沒有產生成功"));
     }
     let r = app
-        .get_raw(
-            &format!("/api/worksheets/{id}/export?format=docx&level=standard&audience=student"),
-            &t,
-        )
+        .export_worksheet(&t, id, "docx", "standard", "student")
         .await;
-    assert_eq!(r.status, StatusCode::OK);
     assert_eq!(&r.body[..2], b"PK");
 }
 
@@ -1918,14 +1837,9 @@ async fn the_word_table_can_move_to_the_end_of_every_printed_form() {
 
     let mut content = state["content"].clone();
     content["vocabulary_at_end"] = json!(true);
-    let (s, saved) = app
-        .put(
-            &format!("/api/worksheets/{id}"),
-            Some(&t),
-            json!({ "content": content, "base_version_no": state["version_no"] }),
-        )
+    let saved = app
+        .save_content(&t, id, &content, &state["version_no"])
         .await;
-    assert_eq!(s, StatusCode::OK, "{saved}");
     assert_eq!(saved["content"]["vocabulary_at_end"], true);
     assert!(saved["version_no"].as_i64() > state["version_no"].as_i64());
     // The words stay in the block's content (editing, regenerate); only the print moves.
@@ -1944,7 +1858,7 @@ async fn the_word_table_can_move_to_the_end_of_every_printed_form() {
     assert_eq!(at_end["end_words"].as_array().unwrap().len(), warm_words);
 
     // DOCX: the Key Vocabulary table comes after every block's text.
-    let xml = export_docx(&app, &t, id).await;
+    let xml = app.export_docx(&t, id, "standard", "student").await;
     let last_block = xml.rfind("Heading2").expect("blocks are printed");
     let key_words = xml.find("Key Vocabulary").expect("the table is printed");
     assert!(key_words > last_block, "the table is after the last block");
@@ -1992,14 +1906,9 @@ async fn a_deleted_word_table_comes_back_with_levels_from_the_word_list() {
     assert!(count > 0);
     content["blocks"][0]["vocabulary"] = json!([]);
     content["blocks"][0]["vocabulary_removed"] = rows.clone();
-    let (s, saved) = app
-        .put(
-            &format!("/api/worksheets/{id}"),
-            Some(&t),
-            json!({ "content": content, "base_version_no": state["version_no"] }),
-        )
+    let saved = app
+        .save_content(&t, id, &content, &state["version_no"])
         .await;
-    assert_eq!(s, StatusCode::OK, "{saved}");
     assert!(saved["content"]["blocks"][0]["vocabulary"]
         .as_array()
         .unwrap()
@@ -2182,14 +2091,9 @@ async fn with_block(
     for (k, v) in extra.as_object().cloned().unwrap_or_default() {
         content[k] = v;
     }
-    let (s, saved) = app
-        .put(
-            &format!("/api/worksheets/{id}"),
-            Some(t),
-            json!({ "content": content, "base_version_no": state["version_no"] }),
-        )
+    let saved = app
+        .save_content(t, id, &content, &state["version_no"])
         .await;
-    assert_eq!(s, StatusCode::OK, "{saved}");
     (id, saved)
 }
 
@@ -2295,7 +2199,7 @@ async fn old_content_with_a_chinese_task_word_hint_and_no_pos_still_renders() {
     );
     assert_eq!(row_of(&sheet, "compare")["pos"], "v.");
     assert!(row_of(&sheet, "umbrella").get("pos").is_none());
-    let xml = export_docx(&app, &t, id).await;
+    let xml = app.export_docx(&t, id, "standard", "student").await;
     assert!(
         xml.contains(">Key Vocabulary<") && xml.contains(">Academic<") && xml.contains(">Content<")
     );
@@ -2320,20 +2224,15 @@ async fn the_language_switch_is_saved_and_versioned_and_chinese_is_filled_once()
 
     // Nothing asked for: no key, English.
     assert!(saved["content"].get("vocabulary_language").is_none());
-    let english = export_docx(&app, &t, id).await;
+    let english = app.export_docx(&t, id, "standard", "student").await;
     assert!(english.contains("a thing that keeps rain off you") && !english.contains("雨傘"));
 
     // The switch is a content field, saved as a new version like 字詞表放在學習單最後.
     let mut content = saved["content"].clone();
     content["vocabulary_language"] = json!("zh");
-    let (s, zh) = app
-        .put(
-            &format!("/api/worksheets/{id}"),
-            Some(&t),
-            json!({ "content": content, "base_version_no": saved["version_no"] }),
-        )
+    let zh = app
+        .save_content(&t, id, &content, &saved["version_no"])
         .await;
-    assert_eq!(s, StatusCode::OK, "{zh}");
     assert_eq!(zh["content"]["vocabulary_language"], "zh");
     assert!(zh["version_no"].as_i64() > saved["version_no"].as_i64());
     // Before the call: the word without Chinese keeps its English meaning.
@@ -2373,7 +2272,7 @@ async fn the_language_switch_is_saved_and_versioned_and_chinese_is_filled_once()
         logged,
         ("shown".to_string(), "worksheet_vocab_gloss".to_string())
     );
-    let xml = export_docx(&app, &t, id).await;
+    let xml = app.export_docx(&t, id, "standard", "student").await;
     assert!(xml.contains("雨傘") && xml.contains("比較（找出相同與不同）"));
     assert!(!xml.contains("a thing that keeps rain off you"));
 
@@ -2390,14 +2289,9 @@ async fn the_language_switch_is_saved_and_versioned_and_chinese_is_filled_once()
         .as_object_mut()
         .unwrap()
         .remove("vocabulary_language");
-    let (s, back) = app
-        .put(
-            &format!("/api/worksheets/{id}"),
-            Some(&t),
-            json!({ "content": content, "base_version_no": again["version_no"] }),
-        )
+    let back = app
+        .save_content(&t, id, &content, &again["version_no"])
         .await;
-    assert_eq!(s, StatusCode::OK, "{back}");
     let sheet2 = app.sheet(&t, id, "standard", "student").await;
     assert_eq!(
         row_of(&sheet2, "umbrella")["definition"],
@@ -2408,7 +2302,7 @@ async fn the_language_switch_is_saved_and_versioned_and_chinese_is_filled_once()
             .as_str()
             .unwrap()
     ));
-    let xml = export_docx(&app, &t, id).await;
+    let xml = app.export_docx(&t, id, "standard", "student").await;
     assert!(xml.contains("a thing that keeps rain off you") && !xml.contains("雨傘"));
 }
 
@@ -2491,7 +2385,7 @@ async fn a_word_bank_prints_every_word_with_its_pos_and_the_ticked_meanings() {
         bank_support(&s1).as_deref(),
         Some("plain (adj.), fork (n.)")
     );
-    let xml = export_docx(&app, &t, id).await;
+    let xml = app.export_docx(&t, id, "standard", "student").await;
     assert!(xml.contains("plain (adj.), fork (n.)"));
     assert!(!xml.contains("easy to see"));
 
@@ -2499,34 +2393,22 @@ async fn a_word_bank_prints_every_word_with_its_pos_and_the_ticked_meanings() {
     let (_, state) = app.get(&format!("/api/worksheets/{id}"), Some(&t)).await;
     let mut content = state["content"].clone();
     content["blocks"][0]["scaffolds"][0]["bank"]["words"][0]["show_meaning"] = json!(true);
-    let (s, v) = app
-        .put(
-            &format!("/api/worksheets/{id}"),
-            Some(&t),
-            json!({ "content": content, "base_version_no": state["version_no"] }),
-        )
+    let v = app
+        .save_content(&t, id, &content, &state["version_no"])
         .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
     let s2 = app.sheet(&t, id, "standard", "student").await;
     assert_eq!(
         bank_support(&s2).as_deref(),
         Some("plain (adj.): easy to see\nfork (n.)")
     );
-    let xml = export_docx(&app, &t, id).await;
+    let xml = app.export_docx(&t, id, "standard", "student").await;
     assert!(xml.contains("plain (adj.): easy to see") && xml.contains(">fork (n.)<"));
     assert!(!xml.contains("a place where a road divides"));
 
     // The bank's language is its own choice, Chinese here.
     let mut content = v["content"].clone();
     content["blocks"][0]["scaffolds"][0]["bank"]["lang"] = json!("zh");
-    let (s, v) = app
-        .put(
-            &format!("/api/worksheets/{id}"),
-            Some(&t),
-            json!({ "content": content, "base_version_no": v["version_no"] }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
+    let v = app.save_content(&t, id, &content, &v["version_no"]).await;
     let s3 = app.sheet(&t, id, "standard", "student").await;
     assert_eq!(
         bank_support(&s3).as_deref(),
@@ -2627,7 +2509,7 @@ async fn a_word_list_that_repeats_key_vocabulary_is_not_printed_but_one_with_an_
         let s = app.sheet(&t, id, "standard", audience).await;
         assert!(bank_support(&s).is_none(), "{audience}: {s}");
     }
-    let xml = export_docx(&app, &t, id).await;
+    let xml = app.export_docx(&t, id, "standard", "student").await;
     assert!(xml.contains(">Key Vocabulary<") && !xml.contains("Word bank"));
     let r = app
         .get_raw(
@@ -2642,33 +2524,22 @@ async fn a_word_list_that_repeats_key_vocabulary_is_not_printed_but_one_with_an_
     // Wherever the table is placed (at the end of the sheet too).
     let mut content = saved["content"].clone();
     content["vocabulary_at_end"] = json!(true);
-    let (s, v) = app
-        .put(
-            &format!("/api/worksheets/{id}"),
-            Some(&t),
-            json!({ "content": content, "base_version_no": saved["version_no"] }),
-        )
+    let v = app
+        .save_content(&t, id, &content, &saved["version_no"])
         .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
     assert!(bank_support(&app.sheet(&t, id, "standard", "student").await).is_none());
     // A word the table does not have: the list prints, with every word's part of speech slot.
     let mut content = v["content"].clone();
     content["blocks"][0]["scaffolds"][0]["content"] = json!("umbrella, trust, forest");
     content["blocks"][0]["scaffolds"][0]["bank"] = Value::Null;
-    let (s, v) = app
-        .put(
-            &format!("/api/worksheets/{id}"),
-            Some(&t),
-            json!({ "content": content, "base_version_no": v["version_no"] }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
+    app.save_content(&t, id, &content, &v["version_no"]).await;
     let printed = app.sheet(&t, id, "standard", "student").await;
     assert_eq!(
         bank_support(&printed).as_deref(),
         Some("umbrella, trust, forest")
     );
-    assert!(export_docx(&app, &t, id)
+    assert!(app
+        .export_docx(&t, id, "standard", "student")
         .await
         .contains("umbrella, trust, forest"));
 }

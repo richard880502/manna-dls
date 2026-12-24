@@ -33,7 +33,7 @@ import {
 } from "../lib/organizer";
 import { autosaveConfig } from "../lib/useAutosave";
 import { answerLines, newItem, withAnswerFormat } from "../lib/worksheet";
-import { worksheetContent, worksheetState, wsBlock, wsItem } from "../test/fixtures/worksheet";
+import { worksheetContent, wsBlock, wsItem, editorState } from "../test/fixtures/worksheet";
 import { mockWorksheetApi as mockApi } from "../test/fixtures/prep";
 import { baseRoutes, renderApp, signIn, type MockCall } from "../test/mockApi";
 
@@ -262,24 +262,10 @@ const question = (id: string, format: string, organizer?: WsOrganizer): WsItem =
 });
 
 function wsState(items: WsItem[]): WorksheetState {
-  return worksheetState({
-    id: 5,
-    title: "The Umbrella Stand",
-    filename: "The Umbrella Stand_學習單",
-    generated: true,
-    levels: ["standard"],
-    version_no: 2,
+  return editorState(content(items), {
     created_at: "2026-11-16T08:00:00Z",
     updated_at: "2026-11-16T08:00:00Z",
-    material: {
-      title: "The Umbrella Stand",
-      paragraphs: [{ id: "p1", text: "Mrs. Lin put an umbrella stand outside her shop." }],
-      source: { kind: "pasted", lesson_id: null, material_version_no: null, note: "" },
-    },
-    versions_count: 1,
     saved_at: "2026-11-16T08:00:00Z",
-    content: content(items),
-    request: "",
   });
 }
 

@@ -2,6 +2,7 @@
 //! question, ticked bookmarks, the one-line headline, the home page's growth and the research view.
 
 use crate::common;
+use common::core::filled;
 
 use axum::http::StatusCode;
 use manna_api::unit_core::revision::{growth_for_teacher, revised_units};
@@ -21,34 +22,9 @@ type ViewRow = (
     Option<bool>,
 );
 
-fn filled(answer: &str) -> Value {
-    json!({ "answer": answer, "status": "filled", "content_source": "self" })
-}
-
 /// A unit whose pre-unit CoRe has one focus with these answers and is completed.
 async fn pre_unit(app: &TestApp, t: &str, title: &str, answers: &[(&str, &str)]) -> i64 {
-    let unit = app.create_unit(t, title).await;
-    let responses: serde_json::Map<String, Value> = answers
-        .iter()
-        .map(|(q, a)| (q.to_string(), filled(a)))
-        .collect();
-    let (s, v) = app
-        .put(
-            &format!("/api/units/{unit}/core/draft"),
-            Some(t),
-            json!({ "focuses": [{ "position": 1, "big_idea": "因果句", "responses": responses }] }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
-    let (s, v) = app
-        .post(
-            &format!("/api/units/{unit}/core/complete"),
-            Some(t),
-            json!({}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
-    unit
+    app.completed_core_unit(t, title, "因果句", answers).await
 }
 
 fn rev(unit: i64) -> String {

@@ -26,15 +26,13 @@ const P: [&str; 4] = [
 /// A session whose first turn made a worksheet: (session id, worksheet id).
 async fn session(app: &common::TestApp, t: &str) -> (i64, i64) {
     let text = format!("{}\n\n{}\n\n{}\n\n{}", P[0], P[1], P[2], P[3]);
-    let (s, v) = app
-        .post(
-            "/api/prep-sessions",
-            Some(t),
+    let v = app
+        .create_prep_session(
+            t,
             json!({ "kind": "worksheet",
                     "material": { "title": "The Umbrella Stand", "text": text } }),
         )
         .await;
-    assert_eq!(s, StatusCode::CREATED, "{v}");
     let id = v["id"].as_i64().unwrap();
     let done = app.wait_session(t, id).await;
     assert_eq!(done["turns"][0]["status"], "done");
@@ -175,14 +173,12 @@ async fn a_question_gets_an_answer_and_no_new_version() {
 async fn typed_words_alone_on_the_home_page_start_a_chat_that_answers() {
     let app = test_app!();
     let t = app.teacher("T-CHAT-HOME", "general").await;
-    let (s, v) = app
-        .post(
-            "/api/prep-sessions",
-            Some(&t),
+    let v = app
+        .create_prep_session(
+            &t,
             json!({ "kind": "chat", "request": "怎麼教倒裝句比較不無聊？", "entry": "home" }),
         )
         .await;
-    assert_eq!(s, StatusCode::CREATED, "{v}");
     assert_eq!(v["material"], Value::Null);
     let id = v["id"].as_i64().unwrap();
     let done = app.wait_session(&t, id).await;
@@ -607,14 +603,8 @@ async fn a_worksheet_changed_during_the_turn_fails_the_turn_and_applies_nothing(
     let w = app.worksheet(&t, ws).await;
     let mut content = w["content"].clone();
     content["blocks"][0]["title"] = json!("Edited by hand");
-    let (s, v) = app
-        .put(
-            &format!("/api/worksheets/{ws}"),
-            Some(&t),
-            json!({ "content": content }),
-        )
+    app.save_worksheet(&t, ws, json!({ "content": content }))
         .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
     let done = app.wait_session(&t, id).await;
     let turn = last_turn(&done);
     assert_eq!(turn["status"], "failed", "{turn}");
@@ -636,9 +626,7 @@ async fn only_openai_and_nchc_run_a_chat() {
     // Anthropic still does not.
     let mut demo = app.state.ai.active_settings().0;
     demo.kind = AiProviderKind::Anthropic;
-    app.state
-        .ai
-        .set_active(demo, manna_api::ai::AiSource::Admin);
+    app.use_model(demo);
     let turn = chat(&app, &t, id, "問個問題").await;
     assert_eq!(turn["status"], "failed");
     assert!(turn["error"]
@@ -708,14 +696,8 @@ async fn a_turn_is_undone_as_a_whole_until_a_block_is_edited_again() {
         .position(|b| !b["items"].as_array().unwrap().is_empty())
         .unwrap();
     content["blocks"][idx]["title"] = json!("Edited by hand");
-    let (s, _) = app
-        .put(
-            &format!("/api/worksheets/{ws}"),
-            Some(&t),
-            json!({ "content": content }),
-        )
+    app.save_worksheet(&t, ws, json!({ "content": content }))
         .await;
-    assert_eq!(s, StatusCode::OK);
     let (_, session_now) = app.get(&format!("/api/prep-sessions/{id}"), Some(&t)).await;
     let shown = session_now["turns"]
         .as_array()
@@ -832,15 +814,13 @@ async fn the_target_worksheet_must_be_the_sessions_own() {
         )
         .await;
     assert_eq!(s, StatusCode::NOT_FOUND, "{v}");
-    let (s, v) = app
-        .post(
-            &format!("/api/prep-sessions/{id}/turns"),
-            Some(&t),
+    let done = app
+        .add_turn(
+            &t,
+            id,
             json!({ "kind": "chat", "request": "改 FAKE_CHAT_EDIT", "worksheet_id": ws }),
         )
         .await;
-    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    let done = app.wait_session(&t, id).await;
     assert_eq!(
         done["turns"].as_array().unwrap().last().unwrap()["result"]["tool_calls"],
         1

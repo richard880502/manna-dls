@@ -7,6 +7,7 @@ use crate::common;
 use std::time::Duration;
 
 use axum::http::StatusCode;
+use common::db::usage;
 use common::fixtures::last_turn;
 use serde_json::{json, Value};
 
@@ -25,14 +26,8 @@ async fn stepwise_worksheet(app: &common::TestApp, t: &str) -> (i64, i64, i64) {
         .await;
     assert_eq!(s, StatusCode::OK, "{v}");
     let lesson = v["id"].as_i64().unwrap();
-    let (s, v) = app
-        .put(
-            &format!("/api/lessons/{lesson}/sop/material"),
-            Some(t),
-            json!({ "title": "The Umbrella Stand", "text": PASSAGE }),
-        )
+    app.set_lesson_text(t, lesson, "The Umbrella Stand", PASSAGE)
         .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
     let id = app
         .create_worksheet(t, json!({ "lesson_id": lesson }))
         .await;
@@ -53,23 +48,10 @@ async fn open(app: &common::TestApp, t: &str, ws: i64) -> (StatusCode, Value) {
 
 /// A chat turn, waited for: the turn.
 async fn chat(app: &common::TestApp, t: &str, id: i64, body: Value) -> Value {
-    let (s, v) = app
-        .post(&format!("/api/prep-sessions/{id}/turns"), Some(t), body)
-        .await;
-    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    let done = app.wait_session(t, id).await;
+    let done = app.add_turn(t, id, body).await;
     let turn = last_turn(&done);
     assert_eq!(turn["status"], "done", "{turn}");
     turn
-}
-
-async fn created_logs(app: &common::TestApp) -> Vec<Value> {
-    sqlx::query_scalar(
-        "SELECT payload FROM usage_logs WHERE event = 'prep_session_created' ORDER BY id",
-    )
-    .fetch_all(&app.db)
-    .await
-    .unwrap()
 }
 
 /// The chat calls: what each one recorded, and what the research copy kept of its messages.
@@ -95,7 +77,7 @@ async fn a_stepwise_worksheet_gets_one_conversation_and_the_chat_changes_it() {
     // Someone else's worksheet: no conversation, nothing made.
     let (s, _) = open(&app, &other, ws).await;
     assert_eq!(s, StatusCode::NOT_FOUND);
-    assert!(created_logs(&app).await.is_empty());
+    assert!(usage(&app, "prep_session_created").await.is_empty());
 
     // The first press makes it, every later one opens the same.
     let (s, first) = open(&app, &t, ws).await;
@@ -189,7 +171,7 @@ async fn a_stepwise_worksheet_gets_one_conversation_and_the_chat_changes_it() {
             .await
             .unwrap();
     assert_eq!(
-        created_logs(&app).await,
+        usage(&app, "prep_session_created").await,
         vec![json!({
             "session_id": id, "worksheet_id": ws, "source": "stepwise", "source_id": lesson,
             "lesson_id": lesson, "unit_id": unit, "sop_version_id": sop_version,
@@ -240,7 +222,7 @@ async fn two_presses_at_once_make_one_conversation() {
             .await
             .unwrap();
     assert_eq!(count, 1);
-    assert_eq!(created_logs(&app).await.len(), 1);
+    assert_eq!(usage(&app, "prep_session_created").await.len(), 1);
 
     // Deleting the conversation takes the worksheet with it, as for any conversation (its card
     // in 我的備課 stood for both).
@@ -258,15 +240,13 @@ async fn two_presses_at_once_make_one_conversation() {
 async fn a_worksheet_made_in_a_conversation_answers_with_that_one() {
     let app = test_app!();
     let t = app.teacher("T-WSCHAT-4", "general").await;
-    let (s, v) = app
-        .post(
-            "/api/prep-sessions",
-            Some(&t),
+    let v = app
+        .create_prep_session(
+            &t,
             json!({ "kind": "worksheet",
                     "material": { "title": "The Umbrella Stand", "text": PASSAGE } }),
         )
         .await;
-    assert_eq!(s, StatusCode::CREATED, "{v}");
     let id = v["id"].as_i64().unwrap();
     let done = app.wait_session(&t, id).await;
     let ws = done["turns"][0]["worksheet"]["id"].as_i64().unwrap();
@@ -417,7 +397,7 @@ async fn a_converted_draft_gets_a_conversation_that_reads_its_check() {
     );
 
     // The source is logged; the conversion record is left as it was.
-    let logs = created_logs(&app).await;
+    let logs = usage(&app, "prep_session_created").await;
     assert_eq!(logs.len(), 1);
     assert_eq!(logs[0]["source"], "draft_review");
     assert_eq!(logs[0]["source_id"], review);

@@ -54,15 +54,14 @@ async fn a_failing_write_does_not_say_there_is_no_storage() {
         c.storage = StorageConfig::fs(dir.clone());
     });
     let t = app.teacher("T-PREP-IMG", "general").await;
-    let (s, v) = app
-        .post(
-            "/api/prep-sessions",
-            Some(&t),
-            json!({ "kind": "worksheet",
-                    "material": { "title": "The Umbrella Stand", "text": "Mrs. Lin put out a stand." } }),
+    let v = app
+        .create_prep_session(
+            &t,
+            json!({ "kind": "worksheet", "material": {
+                "title": "The Umbrella Stand", "text": "Mrs. Lin put out a stand."
+            } }),
         )
         .await;
-    assert_eq!(s, StatusCode::CREATED, "{v}");
     let path = format!("/api/prep-sessions/{}/images", v["id"].as_i64().unwrap());
 
     let (s, ok) = app

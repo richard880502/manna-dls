@@ -567,14 +567,9 @@ async fn without_pictures_or_storage_the_actions_say_so() {
         "image_slots": [{ "id": "b1-p1", "kind": "scene", "purpose_zh": "情境", "prompt_en": "A cat.",
                           "alt_en": "A cat.", "caption": "" }],
     }]);
-    let (s, v) = app
-        .put(
-            &format!("/api/worksheets/{id}"),
-            Some(&t),
-            json!({ "content": content }),
-        )
+    let v = app
+        .save_worksheet(&t, id, json!({ "content": content }))
         .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
     assert_eq!(
         v["content"]["blocks"][0]["image_slots"][0]["id"], "b1-p1",
         "kept by a save"
@@ -632,15 +627,7 @@ async fn a_regenerated_block_gets_new_slots_and_undo_brings_the_old_picture_back
     let old_id = old_slot["id"].as_str().unwrap().to_string();
     app.wait_images(&t, id).await;
 
-    let (s, v) = app
-        .post(
-            &format!("/api/worksheets/{id}/blocks/{block_id}/regenerate"),
-            Some(&t),
-            json!({}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    let state = app.wait_worksheet(&t, id).await;
+    let state = app.regenerate_block(&t, id, &block_id).await;
     let slots = slots_of(&state);
     let new_id = slots[0].1["id"].as_str().unwrap().to_string();
     assert_ne!(new_id, old_id);
@@ -650,14 +637,7 @@ async fn a_regenerated_block_gets_new_slots_and_undo_brings_the_old_picture_back
     // The old picture is still the old slot's.
     assert_eq!(slot(&images, &old_id)["status"], "done");
 
-    let (s, v) = app
-        .post(
-            &format!("/api/worksheets/{id}/blocks/{block_id}/undo"),
-            Some(&t),
-            json!({}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
+    let v = app.undo_block(&t, id, &block_id).await;
     assert_eq!(slots_of(&v)[0].1["id"], old_id.as_str());
     let s = sheet(&app, &t, id, "student").await;
     let printed = printed_images(&s);
@@ -877,18 +857,6 @@ async fn first_snapshot(app: &common::TestApp, module: &str) -> String {
         .to_string()
 }
 
-async fn regenerate_block(app: &common::TestApp, t: &str, id: i64, block: &str) -> Value {
-    let (s, v) = app
-        .post(
-            &format!("/api/worksheets/{id}/blocks/{block}/regenerate"),
-            Some(t),
-            json!({}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    app.wait_worksheet(t, id).await
-}
-
 #[tokio::test]
 async fn an_asked_warmup_picture_is_asked_of_the_model_and_drawn() {
     let dir = TempDir::new();
@@ -923,7 +891,7 @@ async fn an_asked_warmup_picture_is_asked_of_the_model_and_drawn() {
 
     // Made again, it asks again: a new slot with a new picture.
     let block = block_of_kind(&state, "warmup")["id"].as_str().unwrap();
-    let again = regenerate_block(&app, &t, id, block).await;
+    let again = app.regenerate_block(&t, id, block).await;
     let slots = image_slots(block_of_kind(&again, "warmup"));
     assert_eq!(slots.len(), 1, "{slots:?}");
     let new_id = slots[0]["id"].as_str().unwrap();
@@ -970,7 +938,7 @@ async fn an_asked_picture_the_model_leaves_out_is_added() {
     );
     // Made again with the model still writing none, the old slot and its picture stay.
     let block = block_of_kind(&state, "exit_ticket")["id"].as_str().unwrap();
-    let again = regenerate_block(&app, &t, id, block).await;
+    let again = app.regenerate_block(&t, id, block).await;
     assert_eq!(image_slots(block_of_kind(&again, "exit_ticket")), exit);
     assert!(pictures_step(&app, &t, id).await.is_none());
 }
@@ -1078,6 +1046,6 @@ async fn comprehension_questions_get_the_asked_picture() {
     assert!(pictures_step(&app, &t, id).await.is_some());
 
     // Made again, the block keeps its picture.
-    let again = regenerate_block(&app, &t, id, &slots[0].0).await;
+    let again = app.regenerate_block(&t, id, &slots[0].0).await;
     assert_eq!(slots_of(&again), slots);
 }

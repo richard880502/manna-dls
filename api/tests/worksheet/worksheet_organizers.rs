@@ -8,7 +8,6 @@ use crate::common;
 use axum::http::StatusCode;
 use serde_json::{json, Value};
 
-use common::fixtures::docx_xml;
 use common::fixtures::{UMBRELLA_1 as P1, UMBRELLA_2 as P2, UMBRELLA_3 as P3};
 
 async fn made(app: &common::TestApp, t: &str, marker: &str, settings: Value) -> i64 {
@@ -18,31 +17,6 @@ async fn made(app: &common::TestApp, t: &str, marker: &str, settings: Value) -> 
         "settings": settings,
     });
     app.create_worksheet(t, body).await
-}
-
-async fn export(
-    app: &common::TestApp,
-    t: &str,
-    id: i64,
-    format: &str,
-    level: &str,
-    audience: &str,
-) -> Vec<u8> {
-    let r = app
-        .get_raw(
-            &format!(
-                "/api/worksheets/{id}/export?format={format}&level={level}&audience={audience}"
-            ),
-            t,
-        )
-        .await;
-    assert_eq!(r.status, StatusCode::OK);
-    r.body
-}
-
-async fn docx(app: &common::TestApp, t: &str, id: i64, level: &str, audience: &str) -> String {
-    let body = export(app, t, id, "docx", level, audience).await;
-    docx_xml(body)
 }
 
 /// Every item of the worksheet.
@@ -163,7 +137,7 @@ async fn comprehension_organizers_print_empty_for_students_and_with_answers_for_
     let teacher_cells = cells(&sheet_items(&teacher)[0]["organizer"]);
     assert!(teacher_cells[1]["answer"].is_string(), "{teacher_cells:?}");
 
-    let xml = docx(&app, &t, id, "standard", "student").await;
+    let xml = app.export_docx(&t, id, "standard", "student").await;
     for label in [
         "Before",
         "After",
@@ -176,11 +150,14 @@ async fn comprehension_organizers_print_empty_for_students_and_with_answers_for_
     }
     let answer = teacher_cells[1]["answer"].as_str().unwrap();
     assert!(!xml.contains(&format!(">{answer}<")));
-    assert!(docx(&app, &t, id, "standard", "teacher")
+    assert!(app
+        .export_docx(&t, id, "standard", "teacher")
         .await
         .contains(&format!(">{answer}<")));
-    assert!(export(&app, &t, id, "pdf", "standard", "student")
+    assert!(app
+        .export_worksheet(&t, id, "pdf", "standard", "student")
         .await
+        .body
         .starts_with(b"%PDF-"));
 }
 
@@ -266,14 +243,8 @@ async fn the_full_worksheet_writes_organizers_and_the_teacher_edits_them() {
         .as_array_mut()
         .unwrap()
         .push(old);
-    let (s, v) = app
-        .put(
-            &format!("/api/worksheets/{id}"),
-            Some(&t),
-            json!({ "content": content.clone() }),
-        )
+    app.save_worksheet(&t, id, json!({ "content": content }))
         .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
     let student = app.sheet(&t, id, "standard", "student").await;
     let venn = sheet_items(&student)
         .into_iter()
@@ -285,7 +256,7 @@ async fn the_full_worksheet_writes_organizers_and_the_teacher_edits_them() {
         .find(|i| i["id"] == "old-1")
         .unwrap();
     assert!(old.get("organizer").is_none(), "an old question has none");
-    let xml = docx(&app, &t, id, "standard", "student").await;
+    let xml = app.export_docx(&t, id, "standard", "student").await;
     assert!(xml.contains("Mrs. Lin and her neighbors") && xml.contains(">trusts people<"));
     assert!(!xml.contains("laughed at first"));
     assert!(

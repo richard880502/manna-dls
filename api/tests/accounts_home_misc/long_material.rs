@@ -39,14 +39,7 @@ async fn a_hard_wrapped_paste_becomes_a_few_paragraphs() {
         .await;
     assert_eq!(s, StatusCode::OK, "{v}");
     assert_eq!(v["paragraph_count"], 12);
-    let (s, m) = app
-        .post(
-            "/api/materials",
-            Some(&t),
-            json!({ "kind": "text", "title": "Harbor", "text": text }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{m}");
+    let m = app.paste(&t, "Harbor", &text).await;
     assert_eq!(m["paragraphs"].as_array().unwrap().len(), 12);
     assert!(m["paragraphs"][0]["text"]
         .as_str()
@@ -67,13 +60,7 @@ async fn a_hard_wrapped_paste_becomes_a_few_paragraphs() {
 async fn a_material_text_edit_keeps_the_ids_of_unchanged_paragraphs_and_is_logged() {
     let app = test_app!();
     let t = app.teacher("T-LONG-2", "general").await;
-    let (_, m) = app
-        .post(
-            "/api/materials",
-            Some(&t),
-            json!({ "kind": "text", "title": "Harbor", "text": "One.\n\nTwo.\n\nThree." }),
-        )
-        .await;
+    let m = app.paste(&t, "Harbor", "One.\n\nTwo.\n\nThree.").await;
     let id = m["id"].as_i64().unwrap();
     let ids: Vec<String> = m["paragraphs"]
         .as_array()
@@ -121,13 +108,7 @@ async fn a_worksheet_can_use_only_some_paragraphs_of_a_long_material() {
     let long: Vec<String> = (1..=50)
         .map(|i| format!("Paragraph number {i} says something about harbors."))
         .collect();
-    let (_, m) = app
-        .post(
-            "/api/materials",
-            Some(&t),
-            json!({ "kind": "text", "title": "Long", "text": long.join("\n\n") }),
-        )
-        .await;
+    let m = app.paste(&t, "Long", &long.join("\n\n")).await;
     let ids: Vec<String> = m["paragraphs"]
         .as_array()
         .unwrap()
@@ -220,13 +201,7 @@ async fn a_worksheet_from_pasted_text_has_no_library_selection() {
 async fn changing_paragraphs_waits_for_the_materials_ocr() {
     let app = test_app!();
     let t = app.teacher("T-LONG-5", "general").await;
-    let (_, m) = app
-        .post(
-            "/api/materials",
-            Some(&t),
-            json!({ "kind": "text", "title": "Busy", "text": "First part.\n\nSecond part." }),
-        )
-        .await;
+    let m = app.paste(&t, "Busy", "First part.\n\nSecond part.").await;
     let (s, ws) = app
         .post(
             "/api/worksheets",

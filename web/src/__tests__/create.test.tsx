@@ -4,7 +4,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
-import type { PrepSession, WsTemplateSummary } from "../api/types";
+import type { PrepSession } from "../api/types";
 import { BLOOM_ORDER, FIXED_PRESETS, countsFor, countsTotal, type FixedPresetId, type FullCounts } from "../lib/bloom";
 import { EXEMPLAR_TEXT } from "../lib/create";
 import { CONTENT_OBJECTIVE_PLACEHOLDER } from "../lib/objectives";
@@ -20,6 +20,7 @@ import {
   signIn,
   material as materialFixture,
 } from "../test/mockApi";
+import { templateSummary } from "../test/fixtures/worksheet";
 
 const SESSIONS = "/api/prep-sessions";
 
@@ -33,18 +34,7 @@ const counts = (...n: number[]): FullCounts => {
 
 const material = materialFixture();
 
-const template: WsTemplateSummary = {
-  scope: "personal",
-  category: "",
-  tags: [],
-  id: 9,
-  title: "L2 學習單版型",
-  status: "ready",
-  section_count: 3,
-  source_material: { id: 4, title: "L2 學習單" },
-  version_no: 1,
-  updated_at: "2026-11-14T08:00:00Z",
-};
+const template = templateSummary({ id: 9, title: "L2 學習單版型" });
 
 const created: PrepSession = prepSession([], {
   id: 7,

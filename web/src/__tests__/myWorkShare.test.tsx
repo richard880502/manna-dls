@@ -5,60 +5,18 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import type { CommunityMine, CommunityShareState, PrepSessionSummary, WorksheetSummary } from "../api/types";
 import { baseRoutes, mockApi, renderApp, respond, signIn } from "../test/mockApi";
+import { prepSummary } from "../test/fixtures/prep";
+import { worksheetSummary } from "../test/fixtures/worksheet";
+import { communityMine, communityPage } from "../test/fixtures/community";
 
-const session = (overrides: Partial<PrepSessionSummary> = {}): PrepSessionSummary => ({
-  id: 7,
-  title: "The Umbrella Stand",
-  material: { id: 5, title: "The Umbrella Stand" },
-  topic: null,
-  class: null,
-  template: null,
-  turn_count: 1,
-  last_kind: "worksheet",
-  preview_worksheet: null,
-  preview_text: null,
-  source_worksheet_id: null,
-  updated_at: "2026-11-15T09:00:00Z",
-  created_at: "2026-11-15T08:00:00Z",
-  kinds: [overrides.last_kind ?? "worksheet"],
-  ...overrides,
-});
+const session = (overrides: Partial<PrepSessionSummary> = {}) =>
+  prepSummary({ id: 7, title: "The Umbrella Stand", ...overrides });
 
-const sheet = (overrides: Partial<WorksheetSummary> = {}): WorksheetSummary => ({
-  id: 21,
-  title: "獨立的學習單",
-  filename: "x",
-  lesson: null,
-  class_id: null,
-  generated: true,
-  shared: false,
-  levels: ["standard"],
-  version_no: 1,
-  created_at: "2026-11-10T08:00:00Z",
-  updated_at: "2026-11-10T09:00:00Z",
-  prep_session_id: null,
-  ...overrides,
-});
+const sheet = (overrides: Partial<WorksheetSummary> = {}) =>
+  worksheetSummary({ id: 21, title: "獨立的學習單", shared: false, updated_at: "2026-11-10T09:00:00Z", ...overrides });
 
-const mine = (overrides: Partial<CommunityMine> = {}): CommunityMine => ({
-  id: 21,
-  title: "獨立的學習單",
-  updated_at: "2026-11-10T09:00:00Z",
-  shared: false,
-  shared_at: null,
-  name: null,
-  allow_remix: true,
-  saves: 0,
-  remixes: 0,
-  output: "worksheet",
-  levels: ["standard"],
-  cover: null,
-  hidden: false,
-  note: "",
-  links: [],
-  images: [],
-  ...overrides,
-});
+const mine = (overrides: Partial<CommunityMine> = {}): CommunityMine =>
+  communityMine({ id: 21, title: "獨立的學習單", updated_at: "2026-11-10T09:00:00Z", ...overrides });
 
 const state = (overrides: Partial<CommunityShareState> = {}): CommunityShareState => ({
   id: 21,
@@ -206,7 +164,7 @@ describe("我的備課: 分享", () => {
     signIn();
     const api = mockApi({
       ...baseRoutes({ community_enabled: true }),
-      "GET /api/community/mine": { items: [mine({ shared: true, name: "name" })], total: 1, limit: 24, offset: 0 },
+      "GET /api/community/mine": communityPage([mine({ shared: true, name: "name" })]),
       "PUT /api/worksheets/21/share": state({ shared: false, shared_at: null, name: null }),
     });
     const user = userEvent.setup();

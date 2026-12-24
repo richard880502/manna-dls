@@ -16,12 +16,13 @@ import { videoEmbed } from "../components/community/post";
 import { defaultShareName } from "../components/community/ShareNameField";
 import { wsSheet } from "../test/fixtures/worksheet";
 import { baseRoutes, mockApi, piTeacher, renderApp, respond, signIn, teacher } from "../test/mockApi";
-import { communityCard, communityMine, myResource } from "../test/fixtures/community";
+import { communityCard, communityMine, myResource, communityPage as page, communityResource } from "../test/fixtures/community";
+import { aiModelSettings } from "../test/fixtures/admin";
 
 /** No reports: what the PI list carries for a post nobody reported. */
 const NONE = { reports_open: 0, report_reasons: { broken_link: 0, inappropriate: 0, copyright: 0 }, last_reported_at: null };
 
-const sheet = wsSheet("student", { title: "The Umbrella Stand", level: "standard", version_code: null, blocks: [] });
+const sheet = wsSheet("student");
 
 const card = (overrides: Partial<CommunityCard> = {}): CommunityCard =>
   communityCard({ cover: sheet, ...overrides });
@@ -29,21 +30,14 @@ const card = (overrides: Partial<CommunityCard> = {}): CommunityCard =>
 const mine = (overrides: Partial<CommunityMine> = {}): CommunityMine =>
   communityMine({ cover: sheet, ...overrides });
 
-const resource = (overrides: Partial<ResourceCard> = {}): ResourceCard => ({
-  id: 51,
-  title: "光合作用影片",
-  owner_name: "一位老師",
-  shared_at: "2026-12-01T08:00:00Z",
-  saves: 4,
-  is_mine: false,
-  saved: false,
-  excerpt: "上課前放三分鐘，學生很專心。",
-  links: [{ url: "https://www.youtube.com/watch?v=abcdefghijk", label: "三分鐘動畫", kind: "video" }],
-  images: [],
-  ...overrides,
-});
-
-const page = <T,>(items: T[]) => ({ items, total: items.length, limit: 24, offset: 0 });
+const resource = (overrides: Partial<ResourceCard> = {}): ResourceCard =>
+  communityResource({
+    id: 51,
+    title: "光合作用影片",
+    excerpt: "上課前放三分鐘，學生很專心。",
+    links: [{ url: "https://www.youtube.com/watch?v=abcdefghijk", label: "三分鐘動畫", kind: "video" }],
+    ...overrides,
+  });
 
 const on = (extra: Record<string, unknown> = {}, resources = true) => ({
   ...baseRoutes({ community_enabled: true, community_resources_enabled: resources }),
@@ -685,16 +679,7 @@ describe("社群貼文: the PI", () => {
       enabled: true,
       resources_enabled: (call.body as { resources_enabled: boolean }).resources_enabled,
     }),
-    "GET /api/admin/ai-model": {
-      active: { provider: "fake", model: "fake", effort: "low", timeout_secs: 60 },
-      source: "env",
-      changed_by: null,
-      changed_at: null,
-      env_default: { provider: "fake", model: "fake", effort: "low", timeout_secs: 60 },
-      providers: [],
-      efforts: ["low"],
-      timeout_range: { min: 30, max: 900 },
-    },
+    "GET /api/admin/ai-model": aiModelSettings(),
     "GET /api/admin/settings": { route_choice_enabled: true },
     "GET /api/admin/memory-settings": { enabled: false, graph_enabled: false },
     "GET /api/admin/memory-index": { pending: 0, failed: 0 },

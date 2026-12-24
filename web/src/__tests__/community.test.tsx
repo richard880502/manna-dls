@@ -10,43 +10,21 @@ import type {
   CommunityPreview,
   CommunityShareState,
   WorksheetState,
-  WsSheet,
 } from "../api/types";
 import { chooseRemix, openBarPopover } from "../test/menus";
-import { worksheetContent, worksheetState, wsSheet } from "../test/fixtures/worksheet";
+import { worksheetContent, worksheetState } from "../test/fixtures/worksheet";
 import { mockWorksheetApi as mockApi } from "../test/fixtures/prep";
 import { piTeacher, baseRoutes, renderApp, respond, signIn, type MockCall, teacher } from "../test/mockApi";
-import { communityCard, communityMine } from "../test/fixtures/community";
+import { communityCard, communityMine, communityPage as page, oneBlockSheet as sheet } from "../test/fixtures/community";
+import { aiModelSettings } from "../test/fixtures/admin";
 
 const nav = () => within(screen.getByRole("navigation", { name: "主要導覽" }));
 
 /** A whole line of text, even when the name in it is a link of its own (#313). */
 const line = (text: string) => (_: string, el: Element | null) => el?.tagName === "P" && el.textContent === text;
 
-const sheet = (title = "The Umbrella Stand"): WsSheet => wsSheet("student", {
-  title,
-  level: "standard",
-  version_code: null,
-  blocks: [
-    {
-      id: "b1",
-      kind: "activity",
-      label: "A",
-      title: "Paragraph 1: Find",
-      instructions: "Read paragraph 1.",
-      steps: [],
-      steps_lead: "",
-      vocabulary: [],
-      supports: [],
-      items: [{ id: "i-1", no: 1, answer_format: "簡答題", prompt: "Who put the stand outside?", options: [], lines: 2 }],
-    },
-  ],
-});
-
 const card = (overrides: Partial<CommunityCard> = {}): CommunityCard =>
   communityCard({ cover: sheet(), ...overrides });
-
-const page = (items: CommunityCard[]) => ({ items, total: items.length, limit: 24, offset: 0 });
 
 const mine = (overrides: Partial<CommunityMine> = {}): CommunityMine =>
   communityMine({ cover: sheet("我的學習單"), ...overrides });
@@ -60,7 +38,7 @@ const on = (extra: Record<string, unknown> = {}) => ({
   ...baseRoutes({ community_enabled: true }),
   "GET /api/community/worksheets": page([card()]),
   "GET /api/community/saves": page([]),
-  "GET /api/community/mine": { items: [mine()], total: 1, limit: 24, offset: 0 },
+  "GET /api/community/mine": page([mine()]),
   ...extra,
 });
 
@@ -453,12 +431,7 @@ describe("社群: 我的分享", () => {
     signIn();
     const api = mockApi(
       on({
-        "GET /api/community/mine": {
-          items: [mine({ shared: true, name: "name", saves: 3, remixes: 2 })],
-          total: 1,
-          limit: 24,
-          offset: 0,
-        },
+        "GET /api/community/mine": page([mine({ shared: true, name: "name", saves: 3, remixes: 2 })]),
         "PUT /api/worksheets/31/share": shareState({ shared: false, shared_at: null, name: null }),
       }),
     );
@@ -477,15 +450,10 @@ describe("社群: 我的分享", () => {
     signIn();
     mockApi(
       on({
-        "GET /api/community/mine": {
-          items: [
-            mine({ shared: true, sticker_kinds: [{ sticker: "thank_you", count: 2 }, { sticker: "so_useful", count: 1 }] }),
-            mine({ id: 32, title: "第二份", shared: true }),
-          ],
-          total: 2,
-          limit: 24,
-          offset: 0,
-        },
+        "GET /api/community/mine": page([
+          mine({ shared: true, sticker_kinds: [{ sticker: "thank_you", count: 2 }, { sticker: "so_useful", count: 1 }] }),
+          mine({ id: 32, title: "第二份", shared: true }),
+        ]),
       }),
     );
     renderApp("/community?tab=mine&worksheet=31");
@@ -506,12 +474,7 @@ describe("社群: 我的分享", () => {
     mockApi(
       on({
         "GET /api/me": { ...teacher, public_name: "林老師" },
-        "GET /api/community/mine": {
-          items: [mine({ shared: true, name: "anonymous", allow_remix: true })],
-          total: 1,
-          limit: 24,
-          offset: 0,
-        },
+        "GET /api/community/mine": page([mine({ shared: true, name: "anonymous", allow_remix: true })]),
       }),
     );
     const user = userEvent.setup();
@@ -525,12 +488,7 @@ describe("社群: 我的分享", () => {
     signIn();
     const api = mockApi(
       on({
-        "GET /api/community/mine": {
-          items: [mine({ shared: true, name: "name", allow_remix: true })],
-          total: 1,
-          limit: 24,
-          offset: 0,
-        },
+        "GET /api/community/mine": page([mine({ shared: true, name: "name", allow_remix: true })]),
         "PUT /api/worksheets/31/share": shareState({ name: "anonymous" }),
       }),
     );
@@ -564,16 +522,7 @@ describe("社群: the admin switch", () => {
         resources_enabled: true,
       }),
       "GET /api/admin/community/posts": { items: [], total: 0, limit: 60, offset: 0 },
-      "GET /api/admin/ai-model": {
-        active: { provider: "fake", model: "fake", effort: "low", timeout_secs: 60 },
-        source: "env",
-        changed_by: null,
-        changed_at: null,
-        env_default: { provider: "fake", model: "fake", effort: "low", timeout_secs: 60 },
-        providers: [],
-        efforts: ["low"],
-        timeout_range: { min: 30, max: 900 },
-      },
+      "GET /api/admin/ai-model": aiModelSettings(),
       "GET /api/admin/settings": { route_choice_enabled: true },
       "GET /api/admin/accounts": [],
       "GET /api/admin/prompts": { groups: [], registry: [], try_keys: [], prompts: [] },

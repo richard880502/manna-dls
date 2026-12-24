@@ -175,14 +175,7 @@ fn syllable_answers_come_from_the_dictionary() {
             ),
         ],
     };
-    let ctx = SectionCtx {
-        passage: &passage,
-        item_count: 5,
-        needs_external: false,
-        tables_asked: false,
-        english_tables: false,
-        objectives: &[],
-    };
+    let ctx = SectionCtx::plain(&passage, 5);
     let e = evaluate_section(&raw, &ctx);
     let out = e.output.unwrap();
     assert_eq!(
@@ -236,17 +229,7 @@ fn template_sections_are_checked_and_grounded() {
             out_item("簡答題", "And then?", &[], "More."),
         ],
     };
-    let e = evaluate_section(
-        &raw,
-        &SectionCtx {
-            passage: &passage,
-            item_count: 1,
-            needs_external: false,
-            tables_asked: false,
-            english_tables: false,
-            objectives: &[],
-        },
-    );
+    let e = evaluate_section(&raw, &SectionCtx::plain(&passage, 1));
     assert!(e.needs_repair());
     let out = e.output.unwrap();
     // Chinese instructions are fine here (the template's language decides).
@@ -278,12 +261,8 @@ fn template_sections_are_checked_and_grounded() {
     let e = evaluate_section(
         &external,
         &SectionCtx {
-            passage: &passage,
-            item_count: 3,
             needs_external: true,
-            tables_asked: false,
-            english_tables: false,
-            objectives: &[],
+            ..SectionCtx::plain(&passage, 3)
         },
     );
     let out = e.output.unwrap();
@@ -297,12 +276,8 @@ fn template_sections_are_checked_and_grounded() {
     let e = evaluate_section(
         &empty,
         &SectionCtx {
-            passage: &passage,
-            item_count: 3,
             needs_external: true,
-            tables_asked: false,
-            english_tables: false,
-            objectives: &[],
+            ..SectionCtx::plain(&passage, 3)
         },
     );
     assert!(e.output.is_none() && e.needs_repair());
@@ -799,14 +774,7 @@ fn a_fill_in_needs_a_blank_in_every_generator() {
             "laughed",
         )],
     };
-    let ctx = SectionCtx {
-        passage: &passage,
-        item_count: 5,
-        needs_external: false,
-        tables_asked: false,
-        english_tables: false,
-        objectives: &[],
-    };
+    let ctx = SectionCtx::plain(&passage, 5);
     let e = evaluate_section(&raw, &ctx);
     assert_eq!(failed(&e.results), ["items_wellformed"]);
     let out = e.output.unwrap();
@@ -1933,14 +1901,7 @@ fn a_true_false_item_is_a_statement_to_judge() {
             ),
         ],
     };
-    let ctx = SectionCtx {
-        passage: "",
-        item_count: 3,
-        needs_external: false,
-        tables_asked: false,
-        english_tables: false,
-        objectives: &[],
-    };
+    let ctx = SectionCtx::plain("", 3);
     let e = evaluate_section(&raw, &ctx);
     assert_eq!(failed(&e.results), ["items_wellformed"]);
     assert!(e.problems[0].contains("直述句"), "{:?}", e.problems);
@@ -2054,14 +2015,7 @@ fn a_template_block_prints_each_box_of_the_sample_apart() {
         supports: &boxes,
         legacy: (ScaffoldType::Verbal, KIND_GUIDING_FOR_TESTS),
     };
-    let ctx = SectionCtx {
-        passage: "Bees carry pollen from flower to flower.",
-        item_count: 3,
-        needs_external: false,
-        tables_asked: false,
-        english_tables: false,
-        objectives: &[],
-    };
+    let ctx = SectionCtx::plain("Bees carry pollen from flower to flower.", 3);
     // Written well: each box under its heading, in the sample's order (matched by heading).
     let raw = crate::worksheet::schemas::RawSectionOut {
         title: "Paragraph 1".into(),
@@ -2173,14 +2127,7 @@ fn a_template_read_before_supports_gets_the_same_boxes() {
         supports: &[],
         legacy: (ScaffoldType::Verbal, KIND_FRAMES),
     };
-    let ctx = SectionCtx {
-        passage: "Bees carry pollen from flower to flower.",
-        item_count: 4,
-        needs_external: false,
-        tables_asked: false,
-        english_tables: false,
-        objectives: &[],
-    };
+    let ctx = SectionCtx::plain("Bees carry pollen from flower to flower.", 4);
     let raw = crate::worksheet::schemas::RawSectionOut {
         title: "Paragraph 1".into(),
         instructions: "Read paragraph 1.".into(),

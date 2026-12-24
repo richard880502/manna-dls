@@ -32,6 +32,21 @@ pub struct SectionCtx<'a> {
     pub objectives: &'a [String],
 }
 
+#[cfg(test)]
+impl<'a> SectionCtx<'a> {
+    /// A section that asks for nothing outside the passage, no table and has no objectives.
+    pub(crate) fn plain(passage: &'a str, item_count: usize) -> Self {
+        Self {
+            passage,
+            item_count,
+            needs_external: false,
+            tables_asked: false,
+            english_tables: false,
+            objectives: &[],
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct CleanSectionItem {
     pub answer_format: String,

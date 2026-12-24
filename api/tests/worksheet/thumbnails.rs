@@ -17,10 +17,11 @@ use axum::http::StatusCode;
 use manna_api::materials::ocr::OcrConfig;
 use serde_json::Value;
 
+use common::fixtures::{pdf_file, upload};
 use common::storage::TempDir;
 use common::{Part, RawResponse};
 
-fn has_poppler() -> bool {
+pub(super) fn has_poppler() -> bool {
     let has = |bin: &str| std::process::Command::new(bin).arg("-v").output().is_ok();
     if has("pdftoppm") {
         return true;
@@ -67,27 +68,7 @@ fn pdf_sized(line: &str, width: u32, height: u32) -> Vec<u8> {
         ),
         format!("<< /Length {} >>\nstream\n{stream}endstream", stream.len()),
     ];
-    let mut out = b"%PDF-1.4\n".to_vec();
-    let mut offsets = Vec::new();
-    for (i, object) in objects.iter().enumerate() {
-        offsets.push(out.len());
-        out.extend_from_slice(format!("{} 0 obj\n{object}\nendobj\n", i + 1).as_bytes());
-    }
-    let xref = out.len();
-    out.extend_from_slice(
-        format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1).as_bytes(),
-    );
-    for offset in offsets {
-        out.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
-    }
-    out.extend_from_slice(
-        format!(
-            "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
-            objects.len() + 1
-        )
-        .as_bytes(),
-    );
-    out
+    pdf_file(&objects)
 }
 
 /// `POST /api/admin/library`: a platform material with a file.
@@ -100,19 +81,6 @@ async fn platform_upload(app: &common::TestApp, t: &str, filename: &str, data: &
                 Part::Text("category", "學測英文"),
                 Part::File("file", filename, data),
             ],
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
-    v
-}
-
-/// `POST /api/materials/upload`: the teacher's own.
-async fn own_upload(app: &common::TestApp, t: &str, filename: &str, data: &[u8]) -> Value {
-    let (s, v) = app
-        .post_multipart(
-            "/api/materials/upload",
-            Some(t),
-            &[Part::File("file", filename, data)],
         )
         .await;
     assert_eq!(s, StatusCode::OK, "{v}");
@@ -225,7 +193,7 @@ async fn only_readable_uploaded_pdfs_and_images_have_one() {
     let b = app.teacher("T-THUMB-B", "general").await;
 
     // Another teacher's own image is a 404, as its file is.
-    let own = own_upload(&app, &a, "mine.png", &png(64, 64)).await;
+    let own = upload(&app, &a, "mine.png", &png(64, 64)).await;
     let id = id_of(&own);
     assert_eq!(
         thumbnail(&app, id, Some(&a), None).await.status,
@@ -240,21 +208,14 @@ async fn only_readable_uploaded_pdfs_and_images_have_one() {
     );
 
     // A text file and pasted text have no preview (the gallery shows their first lines).
-    let txt = own_upload(&app, &a, "notes.txt", b"Plain words in a file.").await;
+    let txt = upload(&app, &a, "notes.txt", b"Plain words in a file.").await;
     let none = thumbnail(&app, id_of(&txt), Some(&a), None).await;
     assert_eq!(none.status, StatusCode::NOT_FOUND);
     assert!(json_of(&none)["error"]["message"]
         .as_str()
         .unwrap()
         .contains("沒有預覽圖"));
-    let (s, pasted) = app
-        .post(
-            "/api/materials",
-            Some(&a),
-            serde_json::json!({ "kind": "text", "title": "Pasted", "text": "Some pasted words." }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{pasted}");
+    let pasted = app.paste(&a, "Pasted", "Some pasted words.").await;
     let none = thumbnail(&app, id_of(&pasted), Some(&a), None).await;
     assert_eq!(none.status, StatusCode::NOT_FOUND);
 }
@@ -269,7 +230,7 @@ async fn the_kept_preview_goes_with_the_last_material_holding_the_file() {
 
     // The same file in the platform library and in a teacher's own: one kept preview.
     let platform = id_of(&platform_upload(&app, &pi, "photo.png", &photo).await);
-    let own = id_of(&own_upload(&app, &teacher, "photo.png", &photo).await);
+    let own = id_of(&upload(&app, &teacher, "photo.png", &photo).await);
     let sha = sha_of(&app, own).await;
     assert_eq!(sha, sha_of(&app, platform).await);
     let mine = thumbnail(&app, own, Some(&teacher), None).await;
@@ -346,8 +307,8 @@ async fn a_pdf_page_is_a_sandboxed_picture_only_its_owner_reads() {
     let app = test_app!(dir.configure(None, Some(OcrConfig::disabled())));
     let owner = app.teacher("T-PAGE-1", "general").await;
     let other = app.teacher("T-PAGE-2", "general").await;
-    let pdf_id = id_of(&own_upload(&app, &owner, "draft.pdf", &pdf("Reading Test")).await);
-    let image_id = id_of(&own_upload(&app, &owner, "photo.png", &png(40, 40)).await);
+    let pdf_id = id_of(&upload(&app, &owner, "draft.pdf", &pdf("Reading Test")).await);
+    let image_id = id_of(&upload(&app, &owner, "photo.png", &png(40, 40)).await);
 
     // Nobody else, nobody signed out, and nothing that is not a PDF.
     assert_eq!(
@@ -406,7 +367,7 @@ async fn a_kept_page_is_sent_as_it_is_and_goes_with_the_file() {
     let dir = TempDir::new();
     let app = test_app!(dir.configure(None, Some(OcrConfig::disabled())));
     let owner = app.teacher("T-PAGE-K", "general").await;
-    let id = id_of(&own_upload(&app, &owner, "kept.pdf", &pdf("Kept Page")).await);
+    let id = id_of(&upload(&app, &owner, "kept.pdf", &pdf("Kept Page")).await);
     // A page kept earlier is sent without rendering it again (so without pdftoppm too).
     let path = kept_page(&dir, &sha_of(&app, id).await, 1);
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -433,7 +394,7 @@ async fn a_page_of_an_odd_shape_is_never_drawn_larger_than_the_limit() {
     let app = test_app!(dir.configure(None, Some(OcrConfig::disabled())));
     let owner = app.teacher("T-PAGE-T", "general").await;
     // 10 pt wide and 1000 pt tall: 1000 px wide it would be 100 000 px tall.
-    let id = id_of(&own_upload(&app, &owner, "strip.pdf", &pdf_sized("I", 10, 1000)).await);
+    let id = id_of(&upload(&app, &owner, "strip.pdf", &pdf_sized("I", 10, 1000)).await);
     let response = page(&app, id, 1, Some(&owner), None).await;
     if !has_poppler() {
         assert_eq!(response.status, StatusCode::SERVICE_UNAVAILABLE);

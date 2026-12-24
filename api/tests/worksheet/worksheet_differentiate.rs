@@ -6,7 +6,7 @@ use crate::common;
 use axum::http::StatusCode;
 use serde_json::{json, Value};
 
-use common::fixtures::docx_xml;
+use common::db::count;
 use common::fixtures::passage;
 
 async fn made(app: &common::TestApp, t: &str) -> i64 {
@@ -33,12 +33,6 @@ async fn differentiate(app: &common::TestApp, t: &str, id: i64) -> (StatusCode, 
     .await
 }
 
-async fn differentiated(app: &common::TestApp, t: &str, id: i64) -> Value {
-    let (s, v) = differentiate(app, t, id).await;
-    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    app.wait_worksheet(t, id).await
-}
-
 /// The 一般版 of the teacher without what only a several-version worksheet prints.
 async fn general(app: &common::TestApp, t: &str, id: i64) -> Value {
     let mut v = app.sheet(t, id, "standard", "teacher").await;
@@ -55,22 +49,6 @@ fn printed(sheet: &Value) -> Vec<Value> {
         .iter()
         .flat_map(|b| b["items"].as_array().unwrap().clone())
         .collect()
-}
-
-async fn save(app: &common::TestApp, t: &str, id: i64, content: &Value) -> Value {
-    let (s, v) = app
-        .put(
-            &format!("/api/worksheets/{id}"),
-            Some(t),
-            json!({ "content": content }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
-    v
-}
-
-async fn count(app: &common::TestApp, sql: &str) -> i64 {
-    sqlx::query_scalar(sql).fetch_one(&app.db).await.unwrap()
 }
 
 #[tokio::test]
@@ -90,7 +68,7 @@ async fn a_finished_worksheet_gets_the_two_versions_and_keeps_its_own() {
     let original = general(&app, &t, id).await;
     let settings = before["settings"].clone();
 
-    let state = differentiated(&app, &t, id).await;
+    let state = app.differentiate(&t, id).await;
     assert_eq!(
         state["content"]["levels"],
         json!(["basic", "standard", "advanced"])
@@ -141,14 +119,7 @@ async fn a_finished_worksheet_gets_the_two_versions_and_keeps_its_own() {
     println!("QUESTION {}", state["content"]["blocks"][0]["items"][0]);
     println!("ITEM {}", printed(&basic)[0]);
 
-    let r = app
-        .get_raw(
-            &format!("/api/worksheets/{id}/export?format=docx&level=basic&audience=student"),
-            &t,
-        )
-        .await;
-    assert_eq!(r.status, StatusCode::OK);
-    let xml = docx_xml(r.body);
+    let xml = app.export_docx(&t, id, "basic", "student").await;
     assert!(xml.contains("Start: ") && xml.contains("Share: "), "{xml}");
 
     assert_eq!(
@@ -172,8 +143,10 @@ async fn a_finished_worksheet_gets_the_two_versions_and_keeps_its_own() {
     // Again after an edit of the 一般版: the edit is there, the older versions stay.
     let mut content = state["content"].clone();
     content["blocks"][0]["items"][1]["prompt"] = json!("What did Mrs. Lin put outside her shop?");
-    let edited = save(&app, &t, id, &content).await;
-    let again = differentiated(&app, &t, id).await;
+    let edited = app
+        .save_worksheet(&t, id, json!({ "content": content }))
+        .await;
+    let again = app.differentiate(&t, id).await;
     assert_eq!(
         again["content"]["differentiated_from"],
         edited["version_no"]
@@ -219,8 +192,10 @@ async fn what_fails_falls_back_and_a_run_with_no_answer_saves_nothing() {
         .unwrap()
         .to_string();
     content["blocks"][0]["items"][0]["prompt"] = json!(format!("{prompt} FAKE_ERROR"));
-    let edited = save(&app, &t, id, &content).await;
-    let failed = differentiated(&app, &t, id).await;
+    let edited = app
+        .save_worksheet(&t, id, json!({ "content": content }))
+        .await;
+    let failed = app.differentiate(&t, id).await;
     assert_eq!(failed["version_no"], edited["version_no"]);
     assert!(failed["content"].get("differentiated_from").is_none());
     let job = &failed["jobs"].as_array().unwrap()[0];
@@ -232,8 +207,9 @@ async fn what_fails_falls_back_and_a_run_with_no_answer_saves_nothing() {
 
     // Bad parts fall back one by one; the question keeps both versions.
     content["blocks"][0]["items"][0]["prompt"] = json!(format!("{prompt} FAKE_DIFF_BAD"));
-    save(&app, &t, id, &content).await;
-    let state = differentiated(&app, &t, id).await;
+    app.save_worksheet(&t, id, json!({ "content": content }))
+        .await;
+    let state = app.differentiate(&t, id).await;
     let tiers = &state["content"]["blocks"][0]["items"][0]["tiers"];
     assert!(tiers[0].get("prompt").is_none(), "{tiers}");
     assert_eq!(tiers[0]["level"], "basic");
@@ -272,7 +248,8 @@ async fn it_waits_for_the_run_before_and_needs_a_question() {
     for b in content["blocks"].as_array_mut().unwrap() {
         b["items"] = json!([]);
     }
-    save(&app, &t, id, &content).await;
+    app.save_worksheet(&t, id, json!({ "content": content }))
+        .await;
     let (s, v) = differentiate(&app, &t, id).await;
     assert_eq!(s, StatusCode::CONFLICT, "{v}");
     assert_eq!(

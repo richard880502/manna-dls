@@ -831,15 +831,9 @@ async fn core_assist_uses_class_profile_and_goal_emphasis() {
     )
     .await;
     let unit = app.create_unit(&t, "Unit goal").await;
-    let (_, core) = app
-        .put(
-            &format!("/api/units/{unit}/core/draft"),
-            Some(&t),
-            json!({ "focuses": [{ "position": 1, "big_idea": "倒裝句的語氣", "responses": {
-                "Q1": { "answer": "學生能用倒裝句", "status": "filled", "content_source": "self" } } }] }),
-        )
+    let focus = app
+        .save_focus(&t, unit, "倒裝句的語氣", &[("Q1", "學生能用倒裝句")])
         .await;
-    let focus = core["focuses"][0]["id"].as_i64().unwrap();
     let assist = |level: u8| json!({ "unit_id": unit, "focus_id": focus, "question_id": "Q1", "level": level });
 
     let (_, r) = app.post("/api/core/assist", Some(&t), assist(2)).await;
@@ -928,15 +922,14 @@ async fn core_help_layers_send_nothing_of_the_unit() {
     let app = test_app!();
     let t = app.teacher("T-C2", "general").await;
     let unit = app.create_unit(&t, "Malala Unit").await;
-    let (_, core) = app
-        .put(
-            &format!("/api/units/{unit}/core/draft"),
-            Some(&t),
-            json!({ "focuses": [{ "position": 1, "big_idea": "Malala 為教育發聲", "responses": {
-                "Q1": { "answer": "學生能說出 Malala 的主張", "status": "filled", "content_source": "self" } } }] }),
+    let focus = app
+        .save_focus(
+            &t,
+            unit,
+            "Malala 為教育發聲",
+            &[("Q1", "學生能說出 Malala 的主張")],
         )
         .await;
-    let focus = core["focuses"][0]["id"].as_i64().unwrap();
     let assist = |level: u8| json!({ "unit_id": unit, "focus_id": focus, "question_id": "Q1", "level": level });
 
     // Layers 1 and 2 (#286): the question only, nothing of this unit.

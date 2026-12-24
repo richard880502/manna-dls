@@ -17,28 +17,6 @@ async fn made(app: &common::TestApp, t: &str, unit: i64, body: Value) -> i64 {
     v["id"].as_i64().unwrap()
 }
 
-async fn material(app: &common::TestApp, t: &str, lesson: i64) {
-    let (s, v) = app
-        .put(
-            &format!("/api/lessons/{lesson}/sop/material"),
-            Some(t),
-            json!({ "title": "The Umbrella Stand", "text": TEXT }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
-}
-
-async fn save(app: &common::TestApp, t: &str, lesson: i64, content: Value) {
-    let (s, v) = app
-        .put(
-            &format!("/api/lessons/{lesson}/sop"),
-            Some(t),
-            json!({ "content": content }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
-}
-
 async fn listed(app: &common::TestApp, t: &str) -> Vec<Value> {
     let (s, v) = app.get("/api/stepwise-lessons", Some(t)).await;
     assert_eq!(s, StatusCode::OK, "{v}");
@@ -69,7 +47,8 @@ async fn the_list_has_the_teachers_stepwise_lessons_newest_first_with_progress()
     let plain = made(&app, &t, unit, json!({ "title": "舊課例" })).await;
     // A lesson made the old way, then given a material in the workspace: listed.
     let opened = made(&app, &t, unit, json!({ "title": "第 3 課" })).await;
-    material(&app, &t, opened).await;
+    app.set_lesson_text(&t, opened, "The Umbrella Stand", TEXT)
+        .await;
     // Someone else's lessons never show.
     let foreign = made(
         &app,
@@ -101,8 +80,7 @@ async fn the_list_has_the_teachers_stepwise_lessons_newest_first_with_progress()
 
     // Saving in the workspace moves a lesson to the top, and the next step is the first empty one
     // (step 3 is filled but the material is not, so the next step is still 1).
-    save(
-        &app,
+    app.save_sop(
         &t,
         started,
         json!({ "objectives": [{ "id": "o1", "type": "content", "text": "學生能說出原因" }] }),
@@ -126,9 +104,9 @@ async fn all_seven_steps_with_content_is_done() {
         json!({ "title": "全部做完", "entry": "home" }),
     )
     .await;
-    material(&app, &t, id).await;
-    save(
-        &app,
+    app.set_lesson_text(&t, id, "The Umbrella Stand", TEXT)
+        .await;
+    app.save_sop(
         &t,
         id,
         json!({

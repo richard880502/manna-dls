@@ -9,7 +9,7 @@ import { SheetPreview } from "../components/prep/SheetPreview";
 import { worksheetConfig } from "../components/worksheet/useWorksheet";
 import { autosaveConfig } from "../lib/useAutosave";
 import { bankWithText, parseWordList } from "../lib/worksheet";
-import { worksheetContent, worksheetState, wsBlock, wsSheet } from "../test/fixtures/worksheet";
+import { worksheetContent, worksheetState, wsBlock, wsSheet, umbrellaMaterial } from "../test/fixtures/worksheet";
 import { mockWorksheetApi as mockApi } from "../test/fixtures/prep";
 import { baseRoutes, renderApp, signIn, type MockCall } from "../test/mockApi";
 import { openBarPopover } from "../test/menus";
@@ -146,16 +146,10 @@ const contentOf = (b: WsBlock, extra: Partial<WorksheetContent> = {}): Worksheet
 
 const worksheet = (content: WorksheetContent, version_no = 3): WorksheetState => worksheetState({
   id: 11,
-  title: "The Umbrella Stand",
-  filename: "The Umbrella Stand_學習單",
   generated: true,
   levels: ["standard"],
   version_no,
-  material: {
-    title: "The Umbrella Stand",
-    paragraphs: [{ id: "p1", text: "Mrs. Lin put an umbrella stand outside her shop." }],
-    source: { kind: "library", lesson_id: null, material_version_no: null, note: "", material_id: 5 },
-  },
+  material: umbrellaMaterial("The Umbrella Stand"),
   versions_count: 3,
   content,
   prep_session_id: 7,

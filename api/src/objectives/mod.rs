@@ -934,6 +934,7 @@ pub fn passing_after(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ai::schema::assert_capped;
 
     fn content(zh: &str, en: &str) -> RawContentDraft {
         RawContentDraft {
@@ -1219,30 +1220,8 @@ mod tests {
         let c = check_schema(&["C1".into(), "L1".into()]);
         assert_eq!(c["properties"]["items"]["minItems"], 2);
         assert_eq!(c["properties"]["items"]["maxItems"], 2);
-        let mut missing = Vec::new();
-        caps(&s, "draft", &mut missing);
-        caps(&c, "check", &mut missing);
-        assert!(missing.is_empty(), "{missing:?}");
-    }
-
-    fn caps(v: &Value, path: &str, problems: &mut Vec<String>) {
-        match v.get("type").and_then(Value::as_str) {
-            Some("string") if v.get("enum").is_none() && v.get("maxLength").is_none() => {
-                problems.push(format!("{path}: string without maxLength"))
-            }
-            Some("array") if v.get("maxItems").is_none() => {
-                problems.push(format!("{path}: array without maxItems"))
-            }
-            _ => {}
-        }
-        if let Some(props) = v.get("properties").and_then(Value::as_object) {
-            for (k, p) in props {
-                caps(p, &format!("{path}.{k}"), problems);
-            }
-        }
-        if let Some(items) = v.get("items") {
-            caps(items, &format!("{path}[]"), problems);
-        }
+        assert_capped(&s, "draft");
+        assert_capped(&c, "check");
     }
 
     #[test]

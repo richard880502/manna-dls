@@ -291,6 +291,7 @@ pub fn check_max_tokens(count: usize) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ai::schema::assert_capped;
 
     fn counts(plan: &[(Bloom, usize)]) -> Vec<usize> {
         plan.iter().map(|(_, n)| *n).collect()
@@ -477,24 +478,7 @@ mod tests {
             ]
         );
         // Every string and array has a cap.
-        fn capped(v: &Value) {
-            match v.get("type").and_then(Value::as_str) {
-                Some("string") if v.get("enum").is_none() => {
-                    assert!(v.get("maxLength").is_some(), "{v}")
-                }
-                Some("array") => {
-                    assert!(v.get("maxItems").is_some(), "{v}");
-                    capped(&v["items"]);
-                }
-                Some("object") => {
-                    for p in v["properties"].as_object().unwrap().values() {
-                        capped(p);
-                    }
-                }
-                _ => {}
-            }
-        }
-        capped(&s);
+        assert_capped(&s, "level");
         assert!(items["items"]["properties"].get("organizer").is_none());
         // With 圖像組織 allowed, an organizer after the options (capped in turn).
         let o = level_schema(&[FMT_TABLE, FMT_ORGANIZER], &paragraph_codes(2), 2);
@@ -517,8 +501,8 @@ mod tests {
                 "answer"
             ]
         );
-        capped(&props["organizer"]["anyOf"][0]);
-        capped(&props["table"]["anyOf"][0]);
+        assert_capped(&props["organizer"]["anyOf"][0], "organizer");
+        assert_capped(&props["table"]["anyOf"][0], "table");
         assert_eq!(props["table"]["anyOf"][1]["type"], "null");
         let only_table = level_schema(&[FMT_TABLE], &paragraph_codes(2), 2);
         assert!(only_table["properties"]["items"]["items"]["properties"]
@@ -526,7 +510,7 @@ mod tests {
             .is_some());
         assert!(items["items"]["properties"].get("table").is_none());
         let c = check_schema(&["Q1".to_string(), "Q2".to_string()]);
-        capped(&c);
+        assert_capped(&c, "check");
         assert_eq!(c["properties"]["items"]["maxItems"], 2);
         assert_eq!(
             c["properties"]["items"]["items"]["properties"]["id"]["enum"],

@@ -3,8 +3,9 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, expect, it, vi } from "vitest";
 import { Dashboard } from "../research/Dashboard";
 import type { Graph3DProps } from "../research/Graph3D";
-import type { Graph } from "../research/graphModel";
 import { mockApi, respond, signIn } from "../test/mockApi";
+import { stubDownload } from "../test/download";
+import { GRAPH } from "../test/fixtures/researchGraph";
 
 // jsdom has no WebGL. A stand-in for the 3D canvas draws each point as a button, keeps the last
 // props it was given and answers the view's reset and snapshot.
@@ -37,30 +38,7 @@ vi.mock("../research/Graph3D", async () => {
 });
 
 const API = "/api/research";
-const AT = "2026-11-01T00:00:00Z";
 const DIMENSION_KEY = "manna.research.graphDimension";
-const node = (id: string, kind: Graph["nodes"][number]["kind"], label: string, teacher: number | null, deleted = false) =>
-  ({ id, kind, label, teacher_id: teacher, created_at: AT, deleted });
-const edge = (source: string, target: string, kind: Graph["edges"][number]["kind"]) =>
-  ({ source, target, kind, created_at: AT });
-
-const GRAPH: Graph = {
-  nodes: [
-    node("teacher:7", "teacher", "T-07", 7),
-    node("teacher:8", "teacher", "T-08", 8),
-    node("worksheet:20", "worksheet", "Water cycle", 7),
-    node("worksheet:21", "worksheet", "Rain remix", 8),
-    node("worksheet:22", "worksheet", "Old draft", 7, true),
-    node("unit:10", "unit", "Weather", 7),
-  ],
-  edges: [
-    edge("teacher:7", "worksheet:20", "own"),
-    edge("teacher:8", "worksheet:21", "own"),
-    edge("teacher:7", "worksheet:22", "own"),
-    edge("teacher:7", "unit:10", "own"),
-    edge("worksheet:21", "worksheet:20", "remix"),
-  ],
-};
 
 function open(extra: Parameters<typeof mockApi>[0] = {}) {
   signIn();
@@ -135,35 +113,25 @@ it("turns the graph to 3D with the same filters, search and detail panel, and re
 });
 
 it("downloads the 3D view as a PNG, logged as a picture of the 3D view; SVG is only for the flat graph", async () => {
-  const createObjectURL = vi.fn<(blob: Blob) => string>(() => "blob:graph");
-  const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
-  const [originalCreate, originalRevoke] = [URL.createObjectURL, URL.revokeObjectURL];
-  URL.createObjectURL = createObjectURL;
-  URL.revokeObjectURL = vi.fn();
-  try {
-    window.localStorage.setItem(DIMENSION_KEY, "3d");
-    const { calls, user } = open({ [`POST ${API}/graph/exports`]: { id: 1 } });
-    await user.click(await screen.findByRole("button", { name: "圖譜" }));
-    await screen.findByRole("application", { name: "立體知識圖譜" });
-    expect(screen.getByRole("button", { name: "下載 SVG" })).toBeDisabled();
+  const { createObjectURL, click } = stubDownload("blob:graph");
+  window.localStorage.setItem(DIMENSION_KEY, "3d");
+  const { calls, user } = open({ [`POST ${API}/graph/exports`]: { id: 1 } });
+  await user.click(await screen.findByRole("button", { name: "圖譜" }));
+  await screen.findByRole("application", { name: "立體知識圖譜" });
+  expect(screen.getByRole("button", { name: "下載 SVG" })).toBeDisabled();
 
-    await user.click(screen.getByRole("button", { name: "下載 PNG" }));
-    await vi.waitFor(() => expect(click).toHaveBeenCalledTimes(1));
-    const logged = calls.callsTo("POST", `${API}/graph/exports`);
-    expect(logged).toHaveLength(1);
-    const body = logged[0]?.body as Record<string, unknown>;
-    expect(body).toMatchObject({
-      scope: "all", format: "png", nodes: 5, edges: 4,
-      filters: { until: null, cross_only: false, show_deleted: false, hidden_nodes: [], hidden_edges: [], view: "3d" },
-    });
-    const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new Uint8Array([137, 80, 78, 71])));
-    expect(body.sha256).toBe(Array.from(digest, (b) => b.toString(16).padStart(2, "0")).join(""));
-    expect(createObjectURL.mock.calls[0]?.[0].type).toBe("image/png");
-  } finally {
-    URL.createObjectURL = originalCreate;
-    URL.revokeObjectURL = originalRevoke;
-    click.mockRestore();
-  }
+  await user.click(screen.getByRole("button", { name: "下載 PNG" }));
+  await vi.waitFor(() => expect(click).toHaveBeenCalledTimes(1));
+  const logged = calls.callsTo("POST", `${API}/graph/exports`);
+  expect(logged).toHaveLength(1);
+  const body = logged[0]?.body as Record<string, unknown>;
+  expect(body).toMatchObject({
+    scope: "all", format: "png", nodes: 5, edges: 4,
+    filters: { until: null, cross_only: false, show_deleted: false, hidden_nodes: [], hidden_edges: [], view: "3d" },
+  });
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new Uint8Array([137, 80, 78, 71])));
+  expect(body.sha256).toBe(Array.from(digest, (b) => b.toString(16).padStart(2, "0")).join(""));
+  expect(createObjectURL.mock.calls[0]?.[0].type).toBe("image/png");
 });
 
 it("falls back to the flat graph and says why when the browser cannot draw 3D", async () => {

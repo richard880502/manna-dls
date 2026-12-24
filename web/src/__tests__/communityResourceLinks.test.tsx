@@ -10,27 +10,20 @@ import { mockWorksheetApi as mockApi } from "../test/fixtures/prep";
 import { unit, unitWith, teacher } from "../test/mockApi";
 import { worksheetContent, worksheetState, wsBlock, wsItem } from "../test/fixtures/worksheet";
 import { baseRoutes, renderApp, respond, signIn } from "../test/mockApi";
-import { myResource } from "../test/fixtures/community";
+import { myResource, communityPage as page, communityResource } from "../test/fixtures/community";
 
 const COPYRIGHT = "著作權提醒：圖片請只放你自己拍的、畫的或做的；別人的影片、文章、圖片或講義請貼連結，不要截圖或上傳。";
 
-const resource = (overrides: Partial<ResourceCard> = {}): ResourceCard => ({
-  id: 51,
-  title: "光合作用影片",
-  owner_name: "一位老師",
-  shared_at: "2026-12-01T08:00:00Z",
-  saves: 4,
-  is_mine: false,
-  saved: false,
-  excerpt: "上課前放三分鐘。",
-  links: [{ url: "https://www.youtube.com/watch?v=abc", label: "三分鐘動畫", kind: "video" }],
-  images: [],
-  related_lesson: null,
-  related_worksheet: null,
-  ...overrides,
-});
+const resource = (overrides: Partial<ResourceCard> = {}): ResourceCard =>
+  communityResource({
+    id: 51,
+    title: "光合作用影片",
+    links: [{ url: "https://www.youtube.com/watch?v=abc", label: "三分鐘動畫", kind: "video" }],
+    related_lesson: null,
+    related_worksheet: null,
+    ...overrides,
+  });
 
-const page = <T,>(items: T[]) => ({ items, total: items.length, limit: 24, offset: 0 });
 const sheetSummary = (id: number, title: string) => ({ ...worksheetState({ id, title }), content: undefined });
 
 const on = (extra: Record<string, unknown> = {}) => ({

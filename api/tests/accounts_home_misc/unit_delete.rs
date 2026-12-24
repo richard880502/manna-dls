@@ -180,15 +180,7 @@ async fn a_deleted_lesson_and_its_worksheets_leave_the_lists_and_the_research_re
 async fn a_deleted_unit_takes_its_lessons_and_worksheets_out_of_every_list_and_keeps_its_core() {
     let app = test_app!();
     let t = app.teacher("T-DEL-U", "general").await;
-    let (s, class) = app
-        .post(
-            "/api/classes",
-            Some(&t),
-            json!({ "name": "高一 3 班", "class_profile": "" }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{class}");
-    let class = class["id"].as_i64().unwrap();
+    let class = app.create_class(&t, "高一 3 班", "").await;
     let (s, v) = app
         .post(
             "/api/units",
@@ -213,16 +205,13 @@ async fn a_deleted_unit_takes_its_lessons_and_worksheets_out_of_every_list_and_k
     let standalone = worksheet_for(&app, &t, None).await;
     let (s, _) = app.get(&format!("/api/units/{unit}/core"), Some(&t)).await;
     assert_eq!(s, StatusCode::OK);
-    let (s, core) = app
-        .put(
-            &format!("/api/units/{unit}/core/draft"),
-            Some(&t),
-            json!({ "focuses": [{ "position": 1, "big_idea": "倒裝句的語氣", "responses": {
-                "Q1": { "answer": "學生能用 Not only 句型", "status": "filled", "content_source": "self" }
-            }}]}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{core}");
+    app.save_focus(
+        &t,
+        unit,
+        "倒裝句的語氣",
+        &[("Q1", "學生能用 Not only 句型")],
+    )
+    .await;
 
     let (s, preview) = app
         .get(&format!("/api/units/{unit}/delete-preview"), Some(&t))

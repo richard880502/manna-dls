@@ -22,7 +22,7 @@ use serde_json::{json, Value};
 
 use common::db::{material_ocr_interactions, Interaction};
 use common::err_message;
-use common::fixtures::{pdf_lines as pdf, png};
+use common::fixtures::{pdf_lines as pdf, png, upload};
 use common::storage::TempDir;
 use common::Part;
 
@@ -51,18 +51,6 @@ const LINES: [&str; 6] = [
     "However, something unexpected followed in the second month.",
     "Today the stand holds more umbrellas than it did at the start.",
 ];
-
-async fn upload(app: &common::TestApp, t: &str, filename: &str, data: &[u8]) -> Value {
-    let (s, v) = app
-        .post_multipart(
-            "/api/materials/upload",
-            Some(t),
-            &[Part::File("file", filename, data)],
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
-    v
-}
 
 async fn material(app: &common::TestApp, t: &str, id: i64) -> Value {
     let (s, v) = app.get(&format!("/api/materials/{id}"), Some(t)).await;
@@ -309,13 +297,7 @@ async fn ocr_can_be_run_again_by_hand() {
         .post(&format!("/api/materials/{id}/ocr"), Some(&other), json!({}))
         .await;
     assert_eq!(s, StatusCode::NOT_FOUND);
-    let (_, pasted) = app
-        .post(
-            "/api/materials",
-            Some(&t),
-            json!({ "kind": "text", "title": "Pasted", "text": "Only text." }),
-        )
-        .await;
+    let pasted = app.paste(&t, "Pasted", "Only text.").await;
     let (_, link) = app
         .post(
             "/api/materials",
@@ -436,10 +418,9 @@ async fn a_scanned_sample_is_read_before_its_template() {
     let sample = upload(&app, &t, "my worksheet FAKE_OCR_SLOW.png", &png(200, 280)).await;
     let sample_id = id_of(&sample);
 
-    let (s, started) = app
-        .post(
-            "/api/prep-sessions",
-            Some(&t),
+    let started = app
+        .create_prep_session(
+            &t,
             json!({
                 "kind": "worksheet",
                 "material": { "title": "The Umbrella Stand", "text": PASSAGE },
@@ -447,7 +428,6 @@ async fn a_scanned_sample_is_read_before_its_template() {
             }),
         )
         .await;
-    assert_eq!(s, StatusCode::CREATED, "{started}");
     let turn = started["turns"][0].clone();
     assert_eq!(turn["status"], "running");
     assert_eq!(turn["phase"], "ocr", "{turn}");
@@ -473,10 +453,9 @@ async fn a_scanned_sample_is_read_before_its_template() {
         &png(70, 70),
     )
     .await;
-    let (s, started) = app
-        .post(
-            "/api/prep-sessions",
-            Some(&t),
+    let started = app
+        .create_prep_session(
+            &t,
             json!({
                 "kind": "worksheet",
                 "material": { "title": "Again", "text": PASSAGE },
@@ -484,7 +463,6 @@ async fn a_scanned_sample_is_read_before_its_template() {
             }),
         )
         .await;
-    assert_eq!(s, StatusCode::CREATED, "{started}");
     assert_eq!(started["turns"][0]["phase"], "ocr");
     let failed = app.wait_session(&t, id_of(&started)).await;
     let turn = failed["turns"][0].clone();

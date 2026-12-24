@@ -4,46 +4,14 @@ import { describe, expect, it } from "vitest";
 import { AiModelSettings } from "../components/admin/AiModelSettings";
 import { piTeacher, baseRoutes, mockApi, renderApp, respond, signIn } from "../test/mockApi";
 import type { AiModelSettings as Settings } from "../api/types";
+import { aiModelProviders, aiModelSettings, envValue } from "../test/fixtures/admin";
 
-const envValue = {
-  provider: "openai_compatible",
-  model: "gemma-4-31B-it",
-  effort: "default",
-  timeout_secs: 120,
-  thinking: false,
-};
-
-const base: Settings = {
+const base: Settings = aiModelSettings({
   active: envValue,
-  source: "env",
-  changed_by: null,
-  changed_at: null,
   env_default: envValue,
-  providers: [
-    {
-      id: "openai",
-      label: "OpenAI（海外）",
-      available: false,
-      models: ["gpt-5.6-sol", "gpt-5.6-terra"],
-      uses_effort: true,
-      efforts: ["low", "medium", "high", "xhigh", "max"],
-      uses_thinking: false,
-      thinking_models: [],
-    },
-    {
-      id: "openai_compatible",
-      label: "國網中心（NCHC）",
-      available: true,
-      models: ["gemma-4-31B-it", "Kimi-K3"],
-      uses_effort: true,
-      efforts: ["default", "low", "medium", "high"],
-      uses_thinking: true,
-      thinking_models: ["Kimi-K3"],
-    },
-  ],
+  providers: aiModelProviders({ available: false, models: ["gpt-5.6-sol", "gpt-5.6-terra"] }),
   efforts: ["low", "medium", "high", "xhigh", "max"],
-  timeout_range: { min: 30, max: 900 },
-};
+});
 
 describe("文字模型 settings", () => {
   it("shows the environment default and disables a provider that has no key", async () => {

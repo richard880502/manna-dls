@@ -7,7 +7,9 @@
 
 #![allow(dead_code)]
 
+pub mod ai;
 pub mod community;
+pub mod core;
 pub mod db;
 pub mod fixtures;
 pub mod google;
@@ -516,6 +518,21 @@ impl TestApp {
         v
     }
 
+    /// `PUT /api/worksheets/:id` (200): the saved state.
+    pub async fn save_worksheet(&self, token: &str, id: i64, body: Value) -> Value {
+        let (s, v) = self
+            .put(&format!("/api/worksheets/{id}"), Some(token), body)
+            .await;
+        assert_eq!(s, StatusCode::OK, "{v}");
+        v
+    }
+
+    /// The editor's save of the content, made from the version it loaded (`seen`).
+    pub async fn save_content(&self, token: &str, id: i64, content: &Value, seen: &Value) -> Value {
+        let body = json!({"content": content, "base_version_no": seen});
+        self.save_worksheet(token, id, body).await
+    }
+
     /// The printed sheet of a worksheet for one version and reader.
     pub async fn sheet(&self, token: &str, id: i64, level: &str, audience: &str) -> Value {
         let (s, v) = self
@@ -526,6 +543,40 @@ impl TestApp {
             .await;
         assert_eq!(s, StatusCode::OK, "{v}");
         v
+    }
+
+    /// One download of a worksheet (200): `format` docx or pdf, for one version and reader.
+    pub async fn export_worksheet(
+        &self,
+        token: &str,
+        id: i64,
+        format: &str,
+        level: &str,
+        audience: &str,
+    ) -> RawResponse {
+        let r = self
+            .get_raw(
+                &format!(
+                    "/api/worksheets/{id}/export?format={format}&level={level}&audience={audience}"
+                ),
+                token,
+            )
+            .await;
+        assert_eq!(
+            r.status,
+            StatusCode::OK,
+            "{format} {level} {audience}: {}",
+            String::from_utf8_lossy(&r.body)
+        );
+        r
+    }
+
+    /// The document XML of a worksheet's DOCX download.
+    pub async fn export_docx(&self, token: &str, id: i64, level: &str, audience: &str) -> String {
+        let r = self
+            .export_worksheet(token, id, "docx", level, audience)
+            .await;
+        fixtures::docx_xml(r.body)
     }
 
     pub async fn create_prep_session(&self, token: &str, body: Value) -> Value {
@@ -540,6 +591,51 @@ impl TestApp {
                 &format!("/api/units/{unit_id}/lessons"),
                 Some(token),
                 json!({ "title": title }),
+            )
+            .await;
+        assert_eq!(s, StatusCode::OK, "{v}");
+        v["id"].as_i64().unwrap()
+    }
+
+    /// Gives a lesson its text in 逐步設計 (200): the saved SOP state.
+    pub async fn set_lesson_text(
+        &self,
+        token: &str,
+        lesson: i64,
+        title: &str,
+        text: &str,
+    ) -> Value {
+        let (s, v) = self
+            .put(
+                &format!("/api/lessons/{lesson}/sop/material"),
+                Some(token),
+                json!({ "title": title, "text": text }),
+            )
+            .await;
+        assert_eq!(s, StatusCode::OK, "{v}");
+        v
+    }
+
+    /// Saves a lesson's SOP content (200): the saved state.
+    pub async fn save_sop(&self, token: &str, lesson: i64, content: Value) -> Value {
+        let (s, v) = self
+            .put(
+                &format!("/api/lessons/{lesson}/sop"),
+                Some(token),
+                json!({ "content": content }),
+            )
+            .await;
+        assert_eq!(s, StatusCode::OK, "{v}");
+        v
+    }
+
+    /// A new class with its profile (200); returns its id.
+    pub async fn create_class(&self, token: &str, name: &str, profile: &str) -> i64 {
+        let (s, v) = self
+            .post(
+                "/api/classes",
+                Some(token),
+                json!({ "name": name, "class_profile": profile }),
             )
             .await;
         assert_eq!(s, StatusCode::OK, "{v}");

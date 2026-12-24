@@ -2,10 +2,10 @@
 //! while it runs (docs/API.md「文字模型設定」); a job started after the switch uses the new one.
 
 use crate::common;
+use common::ai::ai_settings;
 
-use axum::http::StatusCode;
 use common::fixtures::passage;
-use manna_api::ai::{AiSettings, AiSource};
+use manna_api::ai::AiSource;
 use manna_api::config::AiProviderKind;
 use serde_json::json;
 use sqlx::PgPool;
@@ -21,16 +21,14 @@ async fn interactions(db: &PgPool) -> Vec<(String, String, String)> {
 /// Starts a many-call worksheet run (three levels, the judge, the check; each call takes
 /// 400 ms with `FAKE_PACED`), runs `switch` right after it started, and waits until it is over.
 async fn run_session(app: &common::TestApp, t: &str, switch: impl FnOnce()) {
-    let (s, session) = app
-        .post(
-            "/api/prep-sessions",
-            Some(t),
+    let session = app
+        .create_prep_session(
+            t,
             json!({ "kind": "comprehension", "request": "閱讀理解題",
                     "material": { "title": "The Umbrella Stand", "text": passage("FAKE_PACED") },
                     "options": { "bloom": ["remember", "understand", "analyze"] } }),
         )
         .await;
-    assert_eq!(s, StatusCode::CREATED, "{session}");
     switch();
     let id = session["id"].as_i64().unwrap();
     app.poll_until(
@@ -50,14 +48,7 @@ async fn run_session(app: &common::TestApp, t: &str, switch: impl FnOnce()) {
 async fn a_background_run_keeps_its_model_and_the_next_run_uses_the_new_one() {
     let app = test_app!();
     let t = app.teacher("T-PIN", "general").await;
-    let second = AiSettings {
-        kind: AiProviderKind::Fake,
-        model: "second-model".into(),
-        effort: "medium".into(),
-        timeout_secs: 60,
-        thinking: false,
-        compared: false,
-    };
+    let second = ai_settings(AiProviderKind::Fake, "second-model");
     // The PI switches while the first run is still making its calls.
     let state = app.state.clone();
     let target = second.clone();

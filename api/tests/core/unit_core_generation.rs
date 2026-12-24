@@ -3,6 +3,7 @@
 //! back from the research record of the exact text each model call was given.
 
 use crate::common;
+use common::core::filled;
 
 use axum::http::StatusCode;
 use serde_json::{json, Value};
@@ -20,10 +21,6 @@ const FOUR_STEPS: [&str; 4] = [
     "worksheet_scaffolds",
     "worksheet_exit_ticket",
 ];
-
-fn filled(answer: &str) -> Value {
-    json!({ "answer": answer, "status": "filled", "content_source": "self" })
-}
 
 /// Saves one focus of the unit's CoRe (the first one again, when there is one) with `responses`.
 async fn write_ideas(app: &TestApp, token: &str, unit: i64, responses: Value) {
@@ -134,15 +131,7 @@ async fn regenerate(app: &TestApp, token: &str, id: i64) -> Vec<(i64, String, St
         .unwrap()
         .to_string();
     let before = last_interaction(app).await;
-    let (s, v) = app
-        .post(
-            &format!("/api/worksheets/{id}/blocks/{block}/regenerate"),
-            Some(token),
-            json!({}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    app.wait_worksheet(token, id).await;
+    app.regenerate_block(token, id, &block).await;
     let calls = sent(app, id, before).await;
     assert!(!of(&calls, "worksheet_tasks").is_empty(), "{calls:?}");
     calls
@@ -351,15 +340,9 @@ async fn a_unit_picked_for_a_conversation_reaches_its_worksheets_and_nobody_else
     // The questions made next in the same conversation read them too; the judge, who
     // only classifies the questions, does not.
     let before = last_interaction(&app).await;
-    let (s, v) = app
-        .post(
-            &format!("/api/prep-sessions/{session}/turns"),
-            Some(&a),
-            json!({ "kind": "comprehension" }),
-        )
+    let done = app
+        .add_turn(&a, session, json!({ "kind": "comprehension" }))
         .await;
-    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    let done = app.wait_session(&a, session).await;
     let turn = done["turns"].as_array().unwrap().last().unwrap();
     assert_eq!(turn["status"], "done", "{turn}");
     let second = turn["worksheet"]["id"].as_i64().unwrap();

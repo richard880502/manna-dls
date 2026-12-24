@@ -10,16 +10,19 @@ async fn polish_previews_then_records_each_choice_against_the_worksheet() {
     let app = test_app!();
     let teacher = app.teacher("T-POLISH", "general").await;
     let other = app.teacher("T-POLISH-OTHER", "general").await;
-    let (status, class) = app.post("/api/classes", Some(&teacher), json!({
-        "name": "Class A2", "class_profile": "A2 students need short classroom instructions.",
-    })).await;
-    assert_eq!(status, StatusCode::OK, "{class}");
+    let class = app
+        .create_class(
+            &teacher,
+            "Class A2",
+            "A2 students need short classroom instructions.",
+        )
+        .await;
     let (status, created) = app
         .post(
             "/api/worksheets",
             Some(&teacher),
             json!({
-                "class_id": class["id"],
+                "class_id": class,
             }),
         )
         .await;

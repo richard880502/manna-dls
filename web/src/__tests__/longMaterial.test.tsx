@@ -491,18 +491,11 @@ describe("備課對話：修改課文與只選要用的段落", () => {
 describe("學習單頁", () => {
   const P = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `p${i + 1}`, text: `Paragraph ${i + 1} is about umbrellas.` }));
   const wsState = (overrides: Partial<WorksheetState> = {}): WorksheetState => worksheetState({
-    id: 5,
-    title: "The Umbrella Stand",
-    filename: "The Umbrella Stand_學習單",
-    generated: false,
-    levels: [],
-    version_no: 1,
     material: {
       title: "The Umbrella Stand",
       paragraphs: P(52),
       source: { kind: "library", lesson_id: null, material_version_no: 1, note: "", material_id: 9 },
     },
-    versions_count: 1,
     ...overrides,
   });
   const WS = "/api/worksheets/5";

@@ -1,7 +1,7 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { LessonRun, RecordOp, ReviewRequest, RunDetail, SyncResponse } from "../api/types";
+import type { RecordOp, ReviewRequest, RunDetail, SyncResponse } from "../api/types";
 import { NOTE_IDLE_SECONDS } from "../lib/recordQueue";
 import { fakeRecordServer, recordEvent } from "../test/fakeRecordServer";
 import {
@@ -15,42 +15,25 @@ import {
   step,
   type MockCall,
 } from "../test/mockApi";
+import { lessonRun as run, runDetail as detail } from "../test/fixtures/lesson";
 
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const SYNC = "/api/runs/9/events/sync";
 const QUEUE_KEY = "manna_dls_record_queue:run:9";
 
-const run = (overrides: Partial<LessonRun> = {}): LessonRun => ({
-  id: 9,
-  lesson_id: 7,
-  lesson_title: "第 1 課：Not only… but also",
-  unit_id: 1,
-  unit_title: "倒裝句單元",
-  started_at: "2026-11-12T01:00:00Z",
-  ended_at: null,
-  review_completed_at: null,
-  good_count: 0,
-  stuck_count: 0,
-  class_id: null,
-  class_name: null,
-  ...overrides,
-});
-
-const runDetail = (overrides: Partial<RunDetail> = {}): RunDetail => ({
-  ...run(),
-  events: [],
-  plan: {
-    lesson_version_id: 70,
-    version_no: 2,
-    objective: "學生能說明倒裝的語意功能",
-    steps: [
-      { id: 301, ...step({ position: 1, activity_type: "暖身", content: "比較兩組句子" }) },
-      { id: 302, ...step({ position: 2, activity_type: "兩兩討論", content: "改寫倒裝句" }) },
-    ],
-  },
-  remotes: [],
-  ...overrides,
-});
+const runDetail = (overrides: Partial<RunDetail> = {}): RunDetail =>
+  detail({
+    plan: {
+      lesson_version_id: 70,
+      version_no: 2,
+      objective: "學生能說明倒裝的語意功能",
+      steps: [
+        { id: 301, ...step({ position: 1, activity_type: "暖身", content: "比較兩組句子" }) },
+        { id: 302, ...step({ position: 2, activity_type: "兩兩討論", content: "改寫倒裝句" }) },
+      ],
+    },
+    ...overrides,
+  });
 
 /** Sync route backed by an in-memory server with the API's idempotency rules. */
 function syncRoute(fail: (n: number) => "network" | "server" | null = () => null) {

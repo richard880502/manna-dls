@@ -364,16 +364,19 @@ async fn only_the_applicable_items_receive_filled_core_context() {
     let app = test_app!();
     let teacher = app.teacher("T-DRAFT-CORE", "general").await;
     let unit = app.create_unit(&teacher, "Unit with CoRe").await;
-    let (status, body) = app.put(&format!("/api/units/{unit}/core/draft"), Some(&teacher), json!({
-        "focuses": [{ "position": 1, "big_idea": "Trust in this community", "responses": {
-            "Q1": { "answer": "Identify acts of trust", "status": "filled", "content_source": "self" },
-            "Q2": { "answer": "This question is excluded", "status": "filled", "content_source": "self" },
-            "Q5": { "answer": "Anticipate misleading clues", "status": "filled", "content_source": "self" },
-            "Q7": { "answer": "Group clues by speaker", "status": "filled", "content_source": "self" },
-            "Q8": { "answer": "Explain a choice in writing", "status": "filled", "content_source": "self" }
-        }}],
-    })).await;
-    assert_eq!(status, StatusCode::OK, "{body}");
+    app.save_focus(
+        &teacher,
+        unit,
+        "Trust in this community",
+        &[
+            ("Q1", "Identify acts of trust"),
+            ("Q2", "This question is excluded"),
+            ("Q5", "Anticipate misleading clues"),
+            ("Q7", "Group clues by speaker"),
+            ("Q8", "Explain a choice in writing"),
+        ],
+    )
+    .await;
     let path = create(&app, &teacher, unit, "").await;
     let check = start(&app, &teacher, &path, 1).await;
     let detail = settled(&app, &teacher, &path).await;
@@ -809,18 +812,6 @@ fn questions(content: &Value) -> Vec<(String, String, String)> {
         .collect()
 }
 
-async fn differentiate(app: &common::TestApp, token: &str, id: i64) -> Value {
-    let (status, body) = app
-        .post(
-            &format!("/api/worksheets/{id}/differentiate"),
-            Some(token),
-            json!({}),
-        )
-        .await;
-    assert_eq!(status, StatusCode::ACCEPTED, "{body}");
-    app.wait_worksheet(token, id).await
-}
-
 fn expected_questions() -> Vec<(String, String, String)> {
     [
         ("b1-q1", "選擇題", "Who put an umbrella outside the shop?"),
@@ -866,7 +857,7 @@ async fn a_converted_draft_has_questions_and_can_be_differentiated() {
     assert_eq!(first["bloom"], Value::Null);
     let before = student_sheet(&app, &t, id, "standard").await;
 
-    let state = differentiate(&app, &t, id).await;
+    let state = app.differentiate(&t, id).await;
     assert_eq!(
         state["content"]["levels"],
         json!(["basic", "standard", "advanced"]),
@@ -906,7 +897,7 @@ async fn a_worksheet_converted_without_questions_can_still_be_differentiated() {
     )
     .await;
 
-    let state = differentiate(&app, &t, id).await;
+    let state = app.differentiate(&t, id).await;
     assert_eq!(
         questions(&state["content"]),
         expected_questions(),

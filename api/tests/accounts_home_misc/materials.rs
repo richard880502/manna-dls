@@ -335,14 +335,9 @@ async fn without_storage_uploads_are_refused_clearly_and_text_still_works() {
         .await;
     assert_eq!(m["paragraph_count"], 3);
     let id = lesson(&app, &t).await;
-    let (s, sop) = app
-        .put(
-            &format!("/api/lessons/{id}/sop/material"),
-            Some(&t),
-            json!({ "title": "In the SOP", "text": short_passage() }),
-        )
+    let sop = app
+        .set_lesson_text(&t, id, "In the SOP", &short_passage())
         .await;
-    assert_eq!(s, StatusCode::OK, "{sop}");
     assert_eq!(sop["material"]["paragraphs"].as_array().unwrap().len(), 3);
     // …and so does deleting a pasted material.
     let (s, v) = app
@@ -1383,17 +1378,15 @@ async fn the_sop_picks_library_materials_and_keeps_their_paragraphs_apart() {
     );
 
     // The teacher writes about paragraph p1 of A.
-    let (s, saved) = app
-        .put(
-            &format!("/api/lessons/{lesson_a}/sop"),
-            Some(&t),
-            json!({ "content": {
-                "analysis": { "paragraphs": [{ "paragraph_id": "p1", "function": "A 的開場" }] },
-                "task_blocks": [{ "id": "b1", "paragraph_ids": ["p1", "p2"], "tasks": [] }]
-            } }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{saved}");
+    app.save_sop(
+        &t,
+        lesson_a,
+        json!({
+            "analysis": { "paragraphs": [{ "paragraph_id": "p1", "function": "A 的開場" }] },
+            "task_blocks": [{ "id": "b1", "paragraph_ids": ["p1", "p2"], "tasks": [] }]
+        }),
+    )
+    .await;
 
     // Switch to B, whose paragraphs are also p1, p2: A's references are set aside, not reused.
     let v3 = pick(&app, &t, lesson_a, json!(b_id)).await;
@@ -1602,23 +1595,23 @@ async fn deleting_a_material_removes_the_file_the_text_the_notes_and_the_quotes(
         "the model quotes the material verbatim: {quote}"
     );
     // The teacher adopts it (quote included) and adds an own task.
-    let (s, saved) = app
-        .put(
-            &format!("/api/lessons/{lesson_id}/sop"),
-            Some(&t),
-            json!({ "content": {
-                "analysis": {
-                    "main_idea": "信任會帶來信任",
-                    "language_focus": [{ "id": "f1", "item": "however", "paragraph_id": "p3", "evidence": "However, something unexpected followed." }],
-                    "paragraphs": [{ "paragraph_id": "p1", "function": "以故事開場", "origin": "ai_adopted",
-                                     "features": [{ "id": "x", "feature": "引用", "evidence": quote, "explanation": "用招牌上的話帶出主題" }] }]
-                },
-                "task_blocks": [{ "id": "b1", "paragraph_ids": ["p1"],
-                                  "tasks": [{ "id": "t1", "text": "Why did she put the stand outside?" }] }]
-            } }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{saved}");
+    app.save_sop(
+        &t,
+        lesson_id,
+        json!({
+            "analysis": {
+                "main_idea": "信任會帶來信任",
+                "language_focus": [{ "id": "f1", "item": "however", "paragraph_id": "p3",
+                                     "evidence": "However, something unexpected followed." }],
+                "paragraphs": [{ "paragraph_id": "p1", "function": "以故事開場", "origin": "ai_adopted",
+                                 "features": [{ "id": "x", "feature": "引用", "evidence": quote,
+                                                "explanation": "用招牌上的話帶出主題" }] }]
+            },
+            "task_blocks": [{ "id": "b1", "paragraph_ids": ["p1"],
+                              "tasks": [{ "id": "t1", "text": "Why did she put the stand outside?" }] }]
+        }),
+    )
+    .await;
     let (s, objectives) = app
         .post(
             &format!("/api/lessons/{lesson_id}/sop/objectives"),
@@ -1773,14 +1766,14 @@ async fn deleting_a_material_removes_the_file_the_text_the_notes_and_the_quotes(
     );
 
     // The lesson goes on: a new material starts clean, old references cannot attach to it.
-    let (s, next) = app
-        .put(
-            &format!("/api/lessons/{lesson_id}/sop/material"),
-            Some(&t),
-            json!({ "title": "New", "text": "A brand new first paragraph.\n\nAnd a second." }),
+    let next = app
+        .set_lesson_text(
+            &t,
+            lesson_id,
+            "New",
+            "A brand new first paragraph.\n\nAnd a second.",
         )
         .await;
-    assert_eq!(s, StatusCode::OK, "{next}");
     assert_eq!(next["material_deleted"], false);
     assert_eq!(next["material"]["paragraphs"][0]["id"], "p1");
     assert_eq!(

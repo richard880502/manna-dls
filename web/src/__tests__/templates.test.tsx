@@ -21,7 +21,7 @@ import { UPLOAD_WARNING } from "../lib/materials";
 import { templateConfig } from "../lib/templates";
 import { autosaveConfig } from "../lib/useAutosave";
 import { emptySettings } from "../lib/worksheet";
-import { worksheetContent, worksheetState, wsBlock } from "../test/fixtures/worksheet";
+import { worksheetContent, worksheetState, wsBlock, templateSummary, pastedUmbrella } from "../test/fixtures/worksheet";
 import {
   baseRoutes,
   queryOf,
@@ -122,19 +122,14 @@ const content = (overrides: Partial<WsTemplate> = {}): WsTemplate => ({
   ...overrides,
 });
 
-const summary = (overrides: Partial<WsTemplateSummary> = {}): WsTemplateSummary => ({
-  scope: "personal",
-  category: "",
-  tags: [],
-  id: 9,
-  title: "L2 學習單版型",
-  status: "ready",
-  section_count: 3,
-  source_material: { id: 5, title: "L2 學習單" },
-  version_no: 1,
-  updated_at: "2026-11-15T08:00:00Z",
-  ...overrides,
-});
+const summary = (overrides: Partial<WsTemplateSummary> = {}) =>
+  templateSummary({
+    id: 9,
+    title: "L2 學習單版型",
+    source_material: { id: 5, title: "L2 學習單" },
+    updated_at: "2026-11-15T08:00:00Z",
+    ...overrides,
+  });
 
 const detail = (overrides: Partial<WsTemplateDetail> = {}): WsTemplateDetail => ({
   ...summary(),
@@ -704,25 +699,8 @@ describe("/templates/:id", () => {
 
 // ---------------------------------------------------------------- 直接做一份
 
-const P1 = "Mrs. Lin put an umbrella stand outside her shop.";
-
 function wsState(overrides: Partial<WorksheetState> = {}): WorksheetState {
-  return worksheetState({
-    id: 5,
-    title: "The Umbrella Stand",
-    filename: "The Umbrella Stand_學習單",
-    generated: false,
-    levels: [],
-    version_no: 1,
-    material: {
-      title: "The Umbrella Stand",
-      paragraphs: [{ id: "p1", text: P1 }],
-      source: { kind: "pasted", lesson_id: null, material_version_no: null, note: "" },
-    },
-    versions_count: 1,
-    template: null,
-    ...overrides,
-  });
+  return worksheetState({ material: pastedUmbrella, ...overrides });
 }
 
 const readyAndNot = {

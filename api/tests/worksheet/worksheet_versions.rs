@@ -58,15 +58,7 @@ pub(super) async fn edit_title(
             b["title"] = json!(title);
         }
     }
-    let (s, v) = app
-        .put(
-            &format!("/api/worksheets/{ws}"),
-            Some(t),
-            json!({ "content": content, "base_version_no": st["version_no"] }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
-    v
+    app.save_content(t, ws, &content, &st["version_no"]).await
 }
 
 async fn restore(
@@ -251,14 +243,7 @@ async fn versions_are_listed_readable_and_restorable_as_a_new_version() {
     .await
     .unwrap();
     assert_eq!(rows, 1);
-    let (s, st) = app
-        .post(
-            &format!("/api/worksheets/{ws}/blocks/{block}/undo"),
-            Some(&t),
-            json!({}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{st}");
+    let st = app.undo_block(&t, ws, &block).await;
     assert_eq!(block_json(&st, &block)["title"], "Title three");
 
     let logged = usage(&app, "worksheet_version_restored").await;

@@ -5,44 +5,26 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
-import type { CommunityCard, CommunityMine, PrepSessionSummary, StepwiseLesson, WorksheetSummary } from "../api/types";
-import { wsSheet } from "../test/fixtures/worksheet";
+import type { CommunityCard, CommunityMine, PrepSessionSummary, StepwiseLesson } from "../api/types";
+import { wsSheet, worksheetSummary } from "../test/fixtures/worksheet";
 import { openAccountMenu } from "../test/menus";
 import { baseRoutes, homeData, mockApi, piTeacher, renderApp, signIn, teacher, type MockCall } from "../test/mockApi";
 import { hello, greetingText } from "../components/shell/Greeting";
 import { lookbackMeta } from "../components/home/ActivityStrip";
 import { emptyHomeDraft, saveHomeDraft } from "../lib/longMaterial";
-import { communityCard } from "../test/fixtures/community";
+import { communityCard, communityPage as page, communityMine } from "../test/fixtures/community";
+import { prepSummary } from "../test/fixtures/prep";
+import { lessonRun } from "../test/fixtures/lesson";
 
 const HOME = "今天想準備什麼？";
 
-const sheet = wsSheet("student", { title: "分享的學習單", level: "standard", version_code: null, blocks: [] });
+const sheet = wsSheet("student", { title: "分享的學習單" });
 
 const card = (overrides: Partial<CommunityCard> = {}): CommunityCard =>
   communityCard({ shared_at: "2026-11-30T08:00:00Z", remixes: 5, cover: sheet, ...overrides });
 
-const mine = (overrides: Partial<CommunityMine> = {}): CommunityMine => ({
-  id: 31,
-  title: "我的學習單",
-  updated_at: "2026-11-21T08:00:00Z",
-  shared: true,
-  shared_at: "2026-11-21T08:00:00Z",
-  name: null,
-  allow_remix: true,
-  saves: 0,
-  stickers: 8,
-  remixes: 4,
-  output: "worksheet",
-  levels: ["standard"],
-  cover: sheet,
-  hidden: false,
-  note: "",
-  links: [],
-  images: [],
-  ...overrides,
-});
-
-const page = <T,>(items: T[]) => ({ items, total: items.length, limit: 24, offset: 0 });
+const mine = (overrides: Partial<CommunityMine> = {}): CommunityMine =>
+  communityMine({ shared: true, shared_at: "2026-11-21T08:00:00Z", stickers: 8, remixes: 4, cover: sheet, ...overrides });
 
 const communityRoutes = (extra: Record<string, unknown> = {}) => ({
   ...baseRoutes({ community_enabled: true }),
@@ -267,38 +249,8 @@ describe("首頁: the chat window", () => {
   });
 });
 
-const prepSession = (overrides: Partial<PrepSessionSummary> = {}): PrepSessionSummary => ({
-  id: 7,
-  title: "The Umbrella Stand",
-  material: { id: 5, title: "The Umbrella Stand" },
-  topic: null,
-  class: null,
-  template: null,
-  turn_count: 1,
-  last_kind: "worksheet",
-  kinds: ["worksheet"],
-  preview_worksheet: null,
-  preview_text: null,
-  source_worksheet_id: null,
-  updated_at: "2026-11-15T09:00:00Z",
-  created_at: "2026-11-15T08:00:00Z",
-  ...overrides,
-});
-
-const worksheetRow = (overrides: Partial<WorksheetSummary> = {}): WorksheetSummary => ({
-  id: 21,
-  title: "獨立的學習單",
-  filename: "x",
-  lesson: null,
-  class_id: null,
-  generated: true,
-  levels: ["standard"],
-  version_no: 1,
-  created_at: "2026-11-10T08:00:00Z",
-  updated_at: "2026-11-10T09:00:00Z",
-  prep_session_id: null,
-  ...overrides,
-});
+const prepSession = (overrides: Partial<PrepSessionSummary> = {}) =>
+  prepSummary({ title: "The Umbrella Stand", ...overrides });
 
 const stepwiseLesson = (overrides: Partial<StepwiseLesson> = {}): StepwiseLesson => ({
   id: 41,
@@ -334,9 +286,9 @@ describe("首頁: 最近備課", () => {
         ],
       },
       "GET /api/worksheets": [
-        worksheetRow({ id: 21, title: "獨立的學習單", updated_at: "2026-11-17T09:00:00Z" }),
+        worksheetSummary({ id: 21, title: "獨立的學習單", updated_at: "2026-11-17T09:00:00Z" }),
         // Made in a prep session: that session's row, not listed on its own.
-        worksheetRow({ id: 22, title: "屬於備課的學習單", prep_session_id: 7, updated_at: "2026-11-20T09:00:00Z" }),
+        worksheetSummary({ id: 22, title: "屬於備課的學習單", prep_session_id: 7, updated_at: "2026-11-20T09:00:00Z" }),
       ],
       "GET /api/stepwise-lessons": [stepwiseLesson({ id: 41, title: "逐步設計的課", updated_at: "2026-11-12T09:00:00Z" })],
     });
@@ -606,20 +558,16 @@ describe("the top bar", () => {
 });
 
 describe("課程反思 (/record?show=reflection)", () => {
-  const run = (id: number, ended: boolean, reviewed: boolean) => ({
-    id,
-    lesson_id: id,
-    lesson_title: `課例 ${id}`,
-    unit_id: 1,
-    unit_title: "單元",
-    class_id: null,
-    class_name: null,
-    started_at: "2026-11-20T08:00:00Z",
-    ended_at: ended ? "2026-11-20T09:00:00Z" : null,
-    review_completed_at: reviewed ? "2026-11-21T09:00:00Z" : null,
-    good_count: 0,
-    stuck_count: 0,
-  });
+  const run = (id: number, ended: boolean, reviewed: boolean) =>
+    lessonRun({
+      id,
+      lesson_id: id,
+      lesson_title: `課例 ${id}`,
+      unit_title: "單元",
+      started_at: "2026-11-20T08:00:00Z",
+      ended_at: ended ? "2026-11-20T09:00:00Z" : null,
+      review_completed_at: reviewed ? "2026-11-21T09:00:00Z" : null,
+    });
 
   it("lists only the lessons taught and not yet written up", async () => {
     signIn();

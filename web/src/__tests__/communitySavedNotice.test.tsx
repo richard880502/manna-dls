@@ -3,27 +3,23 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { CommunityPreview, ResourceCard } from "../api/types";
+import type { CommunityPreview } from "../api/types";
 import { wsSheet } from "../test/fixtures/worksheet";
 import { baseRoutes, mockApi, renderApp, respond, signIn } from "../test/mockApi";
-import { communityCard } from "../test/fixtures/community";
+import { communityCard, communityResource, communityPage } from "../test/fixtures/community";
 
-const sheet = wsSheet("student", { title: "The Umbrella Stand", level: "standard", version_code: null, blocks: [] });
+const sheet = wsSheet("student");
 
 const card = communityCard({ cover: sheet });
 
-const resource: ResourceCard = {
+const resource = communityResource({
   id: 41,
   title: "繪本共讀",
   owner_name: "林老師",
   shared_at: "2026-11-21T08:00:00Z",
   saves: 0,
-  is_mine: false,
-  saved: false,
   excerpt: "先看封面。",
-  links: [],
-  images: [],
-};
+});
 
 const { cover: _cover, has_note: _note, ...meta } = card;
 const preview: CommunityPreview = { ...meta, level: "standard", sheet, blocks: [], note: "", links: [], images: [] };
@@ -31,9 +27,9 @@ const preview: CommunityPreview = { ...meta, level: "standard", sheet, blocks: [
 const SAVE = "POST /api/community/worksheets/11/save";
 const on = (extra: Record<string, unknown> = {}) => ({
   ...baseRoutes({ community_enabled: true, community_resources_enabled: true }),
-  "GET /api/community/worksheets": { items: [card], total: 1, limit: 24, offset: 0 },
+  "GET /api/community/worksheets": communityPage([card]),
   "GET /api/community/worksheets/11": preview,
-  "GET /api/community/resources": { items: [resource], total: 1, limit: 24, offset: 0 },
+  "GET /api/community/resources": communityPage([resource]),
   [SAVE]: { id: 11, saved: true },
   "DELETE /api/community/worksheets/11/save": { id: 11, saved: false },
   ...extra,

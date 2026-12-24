@@ -54,10 +54,9 @@ fn block<'a>(state: &'a Value, key: &str, step: &str) -> &'a Value {
 }
 
 async fn made(app: &TestApp, t: &str, kind: &str, options: Value) -> Value {
-    let (s, v) = app
-        .post(
-            "/api/prep-sessions",
-            Some(t),
+    let v = app
+        .create_prep_session(
+            t,
             json!({
                 "kind": kind,
                 "material": { "title": "The Umbrella Stand", "text": passage("") },
@@ -65,24 +64,11 @@ async fn made(app: &TestApp, t: &str, kind: &str, options: Value) -> Value {
             }),
         )
         .await;
-    assert_eq!(s, StatusCode::CREATED, "{v}");
     let session = app.wait_session(t, v["id"].as_i64().unwrap()).await;
     let turn = last_turn(&session);
     assert_eq!(turn["status"], "done", "{turn}");
     app.wait_worksheet(t, turn["worksheet"]["id"].as_i64().unwrap())
         .await
-}
-
-async fn regenerate(app: &TestApp, t: &str, id: i64, block_id: &str) -> Value {
-    let (s, v) = app
-        .post(
-            &format!("/api/worksheets/{id}/blocks/{block_id}/regenerate"),
-            Some(t),
-            json!({}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    app.wait_worksheet(t, id).await
 }
 
 #[tokio::test]
@@ -305,7 +291,9 @@ async fn a_vocabulary_sheet_prints_the_picks_with_their_source() {
     let at = titles.iter().position(|s| *s == "exams").unwrap();
     assert_eq!(titles[at + 1], "write");
 
-    let again = regenerate(&app, &t, id, exams["id"].as_str().unwrap()).await;
+    let again = app
+        .regenerate_block(&t, id, exams["id"].as_str().unwrap())
+        .await;
     // The same block, under new question ids.
     let without_ids = |block: &Value| {
         let mut b = block.clone();
@@ -319,15 +307,7 @@ async fn a_vocabulary_sheet_prints_the_picks_with_their_source() {
         without_ids(exams)
     );
 
-    let (s, v) = app
-        .post(
-            &format!("/api/worksheets/{id}/differentiate"),
-            Some(&t),
-            json!({}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    let versions = app.wait_worksheet(&t, id).await;
+    let versions = app.differentiate(&t, id).await;
     let after = block(&versions, "word_step", "exams");
     assert_eq!(after["items"].as_array().unwrap().len(), 2);
     for item in after["items"].as_array().unwrap() {
@@ -401,15 +381,13 @@ async fn a_pattern_sheet_uses_the_picks_and_manna_may_not_rewrite_them() {
 
     // Manna's chat and block revision may not rewrite the sentence.
     let session = state["prep_session_id"].as_i64().unwrap();
-    let (s, v) = app
-        .post(
-            &format!("/api/prep-sessions/{session}/turns"),
-            Some(&t),
+    let done = app
+        .add_turn(
+            &t,
+            session,
             json!({ "kind": "chat", "request": "第一題改一下 FAKE_CHAT_MISQUOTE" }),
         )
         .await;
-    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    let done = app.wait_session(&t, session).await;
     let turn = last_turn(&done);
     assert!(turn["result"].to_string().contains(MSG_MISQUOTE), "{turn}");
     let (_, after) = app.get(&format!("/api/worksheets/{id}"), Some(&t)).await;

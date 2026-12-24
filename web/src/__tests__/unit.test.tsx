@@ -15,6 +15,8 @@ import {
   signIn,
   unitWith,
 } from "../test/mockApi";
+import { worksheetSummary } from "../test/fixtures/worksheet";
+import { lessonRun } from "../test/fixtures/lesson";
 
 const lesson = (id: number, title: string): Lesson => ({
   id,
@@ -26,20 +28,16 @@ const lesson = (id: number, title: string): Lesson => ({
   my_example: "",
 });
 
-const taught = (lessonId: number, className: string): LessonRun => ({
-  id: 40 + lessonId,
-  lesson_id: lessonId,
-  lesson_title: "",
-  unit_id: 1,
-  unit_title: "倒裝句單元",
-  started_at: "2026-11-12T01:00:00Z",
-  ended_at: "2026-11-12T02:00:00Z",
-  review_completed_at: null,
-  good_count: 0,
-  stuck_count: 0,
-  class_id: 3,
-  class_name: className,
-});
+const taught = (lessonId: number, className: string): LessonRun =>
+  lessonRun({
+    id: 40 + lessonId,
+    lesson_id: lessonId,
+    lesson_title: "",
+    unit_title: "倒裝句單元",
+    ended_at: "2026-11-12T02:00:00Z",
+    class_id: 3,
+    class_name: className,
+  });
 
 describe("unit page", () => {
   it("lists the lessons with who has had them, and leads with the next lesson to prepare", async () => {
@@ -202,21 +200,8 @@ describe("unit page", () => {
 
   it("adds a worksheet already made in 我的備課 as a lesson that opens the worksheet", async () => {
     signIn();
-    const made = (id: number, title: string, extra: Partial<WorksheetSummary> = {}): WorksheetSummary => ({
-      id,
-      title,
-      filename: "x",
-      lesson: null,
-      class_id: null,
-      generated: true,
-      shared: false,
-      levels: ["standard"],
-      version_no: 1,
-      created_at: "2026-11-10T08:00:00Z",
-      updated_at: "2026-11-10T09:00:00Z",
-      prep_session_id: null,
-      ...extra,
-    });
+    const made = (id: number, title: string, extra: Partial<WorksheetSummary> = {}) =>
+      worksheetSummary({ id, title, shared: false, ...extra });
     const api = mockApi({
       ...baseRoutes(),
       "GET /api/units/1/lessons": [lesson(7, "第 1 節 讀懂故事")],

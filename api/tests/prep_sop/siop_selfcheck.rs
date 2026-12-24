@@ -23,15 +23,8 @@ fn material(marker: &str) -> Value {
 }
 
 async fn create(app: &common::TestApp, t: &str, kind: &str, marker: &str) -> Value {
-    let (s, v) = app
-        .post(
-            "/api/prep-sessions",
-            Some(t),
-            json!({ "kind": kind, "material": material(marker) }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::CREATED, "{v}");
-    v
+    app.create_prep_session(t, json!({ "kind": kind, "material": material(marker) }))
+        .await
 }
 
 fn check_path(session: i64, turn: i64) -> String {
@@ -177,10 +170,9 @@ async fn an_activity_plan_is_checked_on_the_page_only() {
 async fn worksheets_and_kits_are_checked_with_their_version() {
     let app = test_app!();
     let t = app.teacher("T-SIOP-2", "general").await;
-    let (s, session) = app
-        .post(
-            "/api/prep-sessions",
-            Some(&t),
+    let session = app
+        .create_prep_session(
+            &t,
             json!({
                 "kind": "comprehension",
                 "material": material(""),
@@ -188,7 +180,6 @@ async fn worksheets_and_kits_are_checked_with_their_version() {
             }),
         )
         .await;
-    assert_eq!(s, StatusCode::CREATED, "{session}");
     let id = session["id"].as_i64().unwrap();
     let turn = last(&app.wait_session(&t, id).await);
     assert_eq!(turn["status"], "done", "{turn}");
@@ -213,15 +204,7 @@ async fn worksheets_and_kits_are_checked_with_their_version() {
     assert!(!user.contains("印在基礎版"), "{user}");
 
     // A kit: one check of both parts, once both are done.
-    let (s, v) = app
-        .post(
-            &format!("/api/prep-sessions/{id}/turns"),
-            Some(&t),
-            json!({ "kind": "kit" }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    let kit = last(&app.wait_session(&t, id).await);
+    let kit = last(&app.add_turn(&t, id, json!({ "kind": "kit" })).await);
     assert_eq!(kit["status"], "done", "{kit}");
     let kit_id = kit["id"].as_i64().unwrap();
     let check = settled(&app, &t, id, kit_id).await;
@@ -243,15 +226,7 @@ async fn worksheets_and_kits_are_checked_with_their_version() {
     );
 
     // A turn without a check (找教學資源): no `siop_check` at all, and no check to read or run.
-    let (s, _) = app
-        .post(
-            &format!("/api/prep-sessions/{id}/turns"),
-            Some(&t),
-            json!({ "kind": "resources" }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::ACCEPTED);
-    let resources = last(&app.wait_session(&t, id).await);
+    let resources = last(&app.add_turn(&t, id, json!({ "kind": "resources" })).await);
     assert!(resources.get("siop_check").is_none(), "{resources}");
     let rid = resources["id"].as_i64().unwrap();
     let (s, _) = app.get(&check_path(id, rid), Some(&t)).await;

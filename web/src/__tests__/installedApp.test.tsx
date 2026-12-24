@@ -11,29 +11,11 @@ import { loadTeacher, QUEUE_PREFIX, RUN_SNAPSHOT_PREFIX, saveTeacher, storedKeys
 import { installPlatform, watchInstallPrompt } from "../pwa/install";
 import { fakeRecordServer, recordEvent } from "../test/fakeRecordServer";
 import { baseRoutes, mockApi, renderApp, respond, signIn, teacher, type MockCall } from "../test/mockApi";
+import { runDetail } from "../test/fixtures/lesson";
 
 const SYNC = "/api/runs/9/events/sync";
 const IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148";
 const ANDROID = "Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/140.0 Mobile Safari/537.36";
-
-const runDetail = (overrides: Partial<RunDetail> = {}): RunDetail => ({
-  id: 9,
-  lesson_id: 7,
-  lesson_title: "第 1 課：Not only… but also",
-  unit_id: 1,
-  unit_title: "倒裝句單元",
-  started_at: "2026-11-12T01:00:00Z",
-  ended_at: null,
-  review_completed_at: null,
-  good_count: 0,
-  stuck_count: 0,
-  class_id: null,
-  class_name: null,
-  events: [],
-  plan: null,
-  remotes: [],
-  ...overrides,
-});
 
 /** The classroom with no network: every request fails. */
 function goOffline() {

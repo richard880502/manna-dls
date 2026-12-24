@@ -17,6 +17,7 @@ use serde_json::{json, Value};
 
 use super::materials::span;
 use common::err_message;
+use common::fixtures::upload;
 use common::fixtures::{docx, png_signature};
 use common::fixtures::{passage, UMBRELLA as P};
 use common::storage::TempDir;
@@ -515,14 +516,12 @@ async fn teachers_use_platform_materials_and_templates_in_worksheets_and_prep_se
     assert_eq!(seen["worksheet_count"], 0);
 
     // A prep session on the platform material with the platform template.
-    let (s, session) = app
-        .post(
-            "/api/prep-sessions",
-            Some(&t),
+    let session = app
+        .create_prep_session(
+            &t,
             json!({ "kind": "worksheet", "material_id": reference, "template_id": tpl }),
         )
         .await;
-    assert_eq!(s, StatusCode::CREATED, "{session}");
     assert_eq!(session["material"]["id"], reference);
     assert_eq!(session["template"]["id"], tpl);
     let sid = id(&session);
@@ -531,15 +530,13 @@ async fn teachers_use_platform_materials_and_templates_in_worksheets_and_prep_se
     assert_eq!(turn["status"], "done", "{done}");
     assert!(turn["worksheet"]["id"].is_i64());
     // 照我的學習單做 with the platform sample: its ready platform template is reused.
-    let (s, session) = app
-        .post(
-            "/api/prep-sessions",
-            Some(&t),
+    let session = app
+        .create_prep_session(
+            &t,
             json!({ "kind": "worksheet", "material_id": reference,
                     "template_material_id": sample }),
         )
         .await;
-    assert_eq!(s, StatusCode::CREATED, "{session}");
     assert_eq!(session["template"]["id"], tpl);
     let templates: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM worksheet_templates")
         .fetch_one(&app.db)
@@ -857,15 +854,13 @@ async fn materials_with_a_template_become_samples_by_backfill_and_on_creation() 
     let another = id(&app
         .paste(&t, "Another worksheet", &worksheet_text(""))
         .await);
-    let (s, v) = app
-        .post(
-            "/api/prep-sessions",
-            Some(&t),
+    let v = app
+        .create_prep_session(
+            &t,
             json!({ "kind": "worksheet", "material_id": reading,
                     "template_material_id": another }),
         )
         .await;
-    assert_eq!(s, StatusCode::CREATED, "{v}");
     assert_eq!(list("").await, [reading]);
     let samples = list("?purpose=worksheet_sample").await;
     assert!(samples.contains(&another) && samples.contains(&id(&sample)));
@@ -1347,14 +1342,7 @@ async fn admins_upload_edit_and_delete_platform_materials_and_templates() {
     assert_eq!(s, StatusCode::CONFLICT, "{v}");
     assert!(err_message(&v).contains("平台教材庫"), "{v}");
     // A teacher may still upload the same file to her own library.
-    let (s, v) = app
-        .post_multipart(
-            "/api/materials/upload",
-            Some(&t),
-            &[Part::File("file", "vocab.docx", &file)],
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
+    upload(&app, &t, "vocab.docx", &file).await;
     let text_card =
         admin_text_ok(&app, &kb, "", "考試說明", "", "Exam notes.\n\nSecond part.").await;
     assert_eq!(
@@ -1578,14 +1566,7 @@ async fn the_platform_library_has_its_own_storage_cap() {
     assert!(err_message(&v).contains("平台教材庫的空間不夠"), "{v}");
     assert!(dir.files().is_empty());
     // The admin's personal quota is separate.
-    let (s, v) = app
-        .post_multipart(
-            "/api/materials/upload",
-            Some(&kb),
-            &[Part::File("file", "big.docx", &file)],
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
+    upload(&app, &kb, "big.docx", &file).await;
 }
 
 #[tokio::test]

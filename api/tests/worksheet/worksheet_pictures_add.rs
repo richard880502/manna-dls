@@ -118,14 +118,7 @@ async fn manna_draws_a_picture_in_a_new_slot_and_undo_takes_it_away() {
     assert!(text.contains("pictures"), "{text}");
     assert!(text.contains("加了一張圖"), "{text}");
 
-    let (s, v) = app
-        .post(
-            &format!("/api/worksheets/{id}/blocks/{block_id}/undo"),
-            Some(&t),
-            json!({}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
+    let v = app.undo_block(&t, id, &block_id).await;
     let back = block_slots(block_of(&v, &block_id));
     assert_eq!(back.len(), before.len(), "{back:?}");
     assert!(
@@ -312,14 +305,9 @@ async fn with_pictures_off_only_an_upload_can_be_added() {
     content["blocks"] = json!([{
         "id": "b1", "kind": "activity", "title": "Look", "instructions": "Look at it.",
     }]);
-    let (s, v) = app
-        .put(
-            &format!("/api/worksheets/{id}"),
-            Some(&t),
-            json!({ "content": content }),
-        )
+    let v = app
+        .save_worksheet(&t, id, json!({ "content": content }))
         .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
     let block_id = block_with_room(&v);
     assert_eq!(block_id, "b1");
 
@@ -369,14 +357,9 @@ async fn manna_stops_drawing_new_pictures_at_the_cap() {
     content["blocks"] = json!([{
         "id": "b1", "kind": "activity", "title": "Look", "instructions": "Look at it.",
     }]);
-    let (s, state) = app
-        .put(
-            &format!("/api/worksheets/{id}"),
-            Some(&t),
-            json!({ "content": content }),
-        )
+    let state = app
+        .save_worksheet(&t, id, json!({ "content": content }))
         .await;
-    assert_eq!(s, StatusCode::OK, "{state}");
     let block_id = block_with_room(&state);
     let path = format!("/api/worksheets/{id}/blocks/{block_id}/pictures");
 

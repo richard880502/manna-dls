@@ -35,8 +35,8 @@ import {
   reviewText,
   planStepText,
 } from "../lib/prep";
-import { prepSession, prepTurn } from "../test/fixtures/prep";
-import { worksheetContent as contentFixture, worksheetState, wsBlock as blockFixture, wsItem as itemFixture, wsSheet } from "../test/fixtures/worksheet";
+import { prepSession, prepTurn, prepSummary } from "../test/fixtures/prep";
+import { worksheetContent as contentFixture, worksheetState, wsBlock as blockFixture, wsItem as itemFixture, wsSheet, umbrellaMaterial } from "../test/fixtures/worksheet";
 import {
   baseRoutes,
   cardOf,
@@ -73,23 +73,8 @@ const library = (materials: Material[] = [material()]): MaterialLibrary => ({ ..
 /** The library's materials, as 從教材挑選 lists them. */
 const browse = (materials: Material[] = [material()]) => materialBrowse(materials.map((m) => cardOf(m)));
 
-const summary = (overrides: Partial<PrepSessionSummary> = {}): PrepSessionSummary => ({
-  id: 7,
-  title: "The Umbrella Stand",
-  material: { id: 5, title: "The Umbrella Stand" },
-  topic: null,
-  class: null,
-  template: null,
-  turn_count: 1,
-  last_kind: "activity",
-  preview_worksheet: null,
-  preview_text: null,
-  source_worksheet_id: null,
-  updated_at: "2026-11-15T09:00:00Z",
-  created_at: "2026-11-15T08:00:00Z",
-  kinds: [overrides.last_kind ?? "activity"],
-  ...overrides,
-});
+const summary = (overrides: Partial<PrepSessionSummary> = {}) =>
+  prepSummary({ title: "The Umbrella Stand", last_kind: "activity", ...overrides });
 
 let turnId = 100;
 const turn = (kind: PrepKind, overrides: Partial<PrepTurn> = {}): PrepTurn => prepTurn({
@@ -278,16 +263,10 @@ const worksheetContent = () => contentFixture([
 
 const worksheet = (overrides: Partial<WorksheetState> = {}): WorksheetState => worksheetState({
   id: 11,
-  title: "The Umbrella Stand",
-  filename: "The Umbrella Stand_學習單",
   generated: true,
   levels: ["standard"],
   version_no: 3,
-  material: {
-    title: "The Umbrella Stand",
-    paragraphs: [{ id: "p1", text: "Mrs. Lin put an umbrella stand outside her shop." }],
-    source: { kind: "library", lesson_id: null, material_version_no: null, note: "", material_id: 5 },
-  },
+  material: umbrellaMaterial("The Umbrella Stand"),
   versions_count: 3,
   content: worksheetContent(),
   jobs: [job(1, "warmup", { interaction_id: 61 }), job(2, "tasks", { interaction_id: 62 })],

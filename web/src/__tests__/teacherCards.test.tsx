@@ -4,42 +4,19 @@
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
-import type { CommunityCard, TeacherCard, WsSheet } from "../api/types";
-import { wsSheet } from "../test/fixtures/worksheet";
+import type { CommunityCard, TeacherCard } from "../api/types";
 import { baseRoutes, mockApi, renderApp, respond, signIn, teacher } from "../test/mockApi";
 import { openAccountMenu } from "../test/menus";
-import { communityCard } from "../test/fixtures/community";
-
-const sheet = (title = "The Umbrella Stand"): WsSheet => wsSheet("student", {
-  title,
-  level: "standard",
-  version_code: null,
-  blocks: [
-    {
-      id: "b1",
-      kind: "activity",
-      label: "A",
-      title: "Paragraph 1: Find",
-      instructions: "Read paragraph 1.",
-      steps: [],
-      steps_lead: "",
-      vocabulary: [],
-      supports: [],
-      items: [{ id: "i-1", no: 1, answer_format: "簡答題", prompt: "Who put the stand outside?", options: [], lines: 2 }],
-    },
-  ],
-});
+import { communityCard, communityPage as page, oneBlockSheet as sheet } from "../test/fixtures/community";
 
 const card = (overrides: Partial<CommunityCard> = {}): CommunityCard =>
   communityCard({ owner_key: "card-7", cover: sheet(), ...overrides });
-
-const page = (items: CommunityCard[]) => ({ items, total: items.length, limit: 24, offset: 0 });
 
 const on = (extra: Record<string, unknown> = {}) => ({
   ...baseRoutes({ community_enabled: true }),
   "GET /api/community/worksheets": page([card()]),
   "GET /api/community/saves": page([]),
-  "GET /api/community/mine": { items: [], total: 0, limit: 24, offset: 0 },
+  "GET /api/community/mine": page([]),
   ...extra,
 });
 

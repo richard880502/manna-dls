@@ -4,12 +4,12 @@
 //! dispatcher, never more than `ai_max_running_jobs` at once.
 
 use crate::common;
+use common::ai::ai_settings;
 
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::Duration;
 
 use axum::http::StatusCode;
-use manna_api::ai::{AiSettings, AiSource};
 use manna_api::config::{AiProviderKind, Config};
 use manna_api::error::AppError;
 use manna_api::queue::{self, NewJob};
@@ -369,6 +369,43 @@ async fn job_of(db: &PgPool, ref_kind: &str, ref_id: i64) -> (i64, String, i32) 
     .unwrap()
 }
 
+/// The queued run `job` of the worksheet `ws` as a first attempt that died half way left it (its
+/// jobs running, its lease run out): recovers it and runs the dispatcher until the second attempt
+/// is done. Returns the dispatcher, still running.
+async fn replay_after_a_dead_attempt(
+    app: &common::TestApp,
+    ws: i64,
+    job: i64,
+) -> tokio::task::JoinHandle<()> {
+    sqlx::query("UPDATE worksheet_jobs SET status = 'running', phase = 'x' WHERE worksheet_id = $1 AND step = 'tasks'")
+        .bind(ws)
+        .execute(&app.db)
+        .await
+        .unwrap();
+    sqlx::query(
+        "UPDATE ai_jobs SET status = 'running', attempts = 1, started_at = now(),
+                lease_until = now() - interval '1 second' WHERE id = $1",
+    )
+    .bind(job)
+    .execute(&app.db)
+    .await
+    .unwrap();
+    assert_eq!(
+        queue::dispatcher::recover(&app.state).await.unwrap(),
+        (1, 0)
+    );
+    let dispatcher = tokio::spawn(queue::dispatcher::run(app.state.clone()));
+    for _ in 0..1500 {
+        if job_of(&app.db, "worksheet", ws).await.1 == "done" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let (_, state, attempts) = job_of(&app.db, "worksheet", ws).await;
+    assert_eq!((state.as_str(), attempts), ("done", 2));
+    dispatcher
+}
+
 #[tokio::test]
 async fn recovery_requeues_replayable_work_and_fails_the_rest_with_their_rows() {
     let app = test_app!(queued);
@@ -404,14 +441,9 @@ async fn recovery_requeues_replayable_work_and_fails_the_rest_with_their_rows() 
     .unwrap();
 
     // A prep turn lost on its second attempt fails with the message.
-    let (s, v) = app
-        .post(
-            "/api/prep-sessions",
-            Some(&t),
-            json!({ "kind": "chat", "request": "哈囉" }),
-        )
+    let v = app
+        .create_prep_session(&t, json!({ "kind": "chat", "request": "哈囉" }))
         .await;
-    assert_eq!(s, StatusCode::CREATED, "{v}");
     let session = v["id"].as_i64().unwrap();
     let turn: i64 = sqlx::query_scalar("SELECT id FROM prep_turns WHERE session_id = $1")
         .bind(session)
@@ -571,14 +603,9 @@ async fn a_chat_turn_behind_worksheets_runs_first_and_the_page_sees_the_queue() 
     );
 
     // A chat turn made last still goes first (priority 0), and its progress says so.
-    let (s, session) = app
-        .post(
-            "/api/prep-sessions",
-            Some(&t),
-            json!({ "kind": "chat", "request": "哈囉" }),
-        )
+    let session = app
+        .create_prep_session(&t, json!({ "kind": "chat", "request": "哈囉" }))
         .await;
-    assert_eq!(s, StatusCode::CREATED, "{session}");
     let turn = &session["turns"][0];
     assert_eq!(turn["status"], "running");
     assert_eq!(turn["progress"]["queue"]["ahead"], 0, "{turn}");
@@ -628,14 +655,9 @@ async fn cancelling_a_queued_worksheet_run_fails_the_waiting_prep_turn() {
     let ws = new_worksheet(&app, &t).await;
     app.start_generate(&t, ws).await;
     let (job, ..) = job_of(&app.db, "worksheet", ws).await;
-    let (s, session) = app
-        .post(
-            "/api/prep-sessions",
-            Some(&t),
-            json!({ "kind": "chat", "request": "請幫我製作學習單" }),
-        )
+    let session = app
+        .create_prep_session(&t, json!({ "kind": "chat", "request": "請幫我製作學習單" }))
         .await;
-    assert_eq!(s, StatusCode::CREATED, "{session}");
     let id = session["id"].as_i64().unwrap();
     let turn = session["turns"][0]["id"].as_i64().unwrap();
     assert_eq!(session["turns"][0]["status"], "running");
@@ -670,14 +692,9 @@ async fn cancelling_a_queued_worksheet_run_and_a_queued_turn_closes_their_rows()
     // The worksheet can be generated again.
     app.start_generate(&t, ws).await;
 
-    let (s, session) = app
-        .post(
-            "/api/prep-sessions",
-            Some(&t),
-            json!({ "kind": "chat", "request": "哈囉" }),
-        )
+    let session = app
+        .create_prep_session(&t, json!({ "kind": "chat", "request": "哈囉" }))
         .await;
-    assert_eq!(s, StatusCode::CREATED, "{session}");
     let id = session["id"].as_i64().unwrap();
     let turn = session["turns"][0]["id"].as_i64().unwrap();
     let (turn_job, ..) = job_of(&app.db, "prep_turn", turn).await;
@@ -734,33 +751,7 @@ async fn a_replayed_worksheet_run_starts_over_and_finishes() {
     let ws = new_worksheet(&app, &t).await;
     app.start_generate(&t, ws).await;
     let (job, ..) = job_of(&app.db, "worksheet", ws).await;
-    // The first attempt died half way: its jobs were running, its lease ran out.
-    sqlx::query("UPDATE worksheet_jobs SET status = 'running', phase = 'x' WHERE worksheet_id = $1 AND step = 'tasks'")
-        .bind(ws)
-        .execute(&app.db)
-        .await
-        .unwrap();
-    sqlx::query(
-        "UPDATE ai_jobs SET status = 'running', attempts = 1, started_at = now(),
-                lease_until = now() - interval '1 second' WHERE id = $1",
-    )
-    .bind(job)
-    .execute(&app.db)
-    .await
-    .unwrap();
-    assert_eq!(
-        queue::dispatcher::recover(&app.state).await.unwrap(),
-        (1, 0)
-    );
-    let dispatcher = tokio::spawn(queue::dispatcher::run(app.state.clone()));
-    for _ in 0..1500 {
-        if job_of(&app.db, "worksheet", ws).await.1 == "done" {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    let (_, state, attempts) = job_of(&app.db, "worksheet", ws).await;
-    assert_eq!((state.as_str(), attempts), ("done", 2));
+    let dispatcher = replay_after_a_dead_attempt(&app, ws, job).await;
     let (_, jobs) = app
         .get(&format!("/api/worksheets/{ws}/jobs"), Some(&t))
         .await;
@@ -775,17 +766,7 @@ async fn a_replayed_job_keeps_the_model_it_was_queued_with() {
     let app = test_app!(queued);
     let t = app.teacher("T-Q-REPLAY-MODEL", "general").await;
     // The job is queued with the model that is active when it is queued.
-    app.state.ai.set_active(
-        AiSettings {
-            kind: AiProviderKind::Fake,
-            model: "fake-queued".into(),
-            effort: "medium".into(),
-            timeout_secs: 60,
-            thinking: false,
-            compared: false,
-        },
-        AiSource::Admin,
-    );
+    app.use_model(ai_settings(AiProviderKind::Fake, "fake-queued"));
     let ws = new_worksheet(&app, &t).await;
     app.start_generate(&t, ws).await;
     let (job, ..) = job_of(&app.db, "worksheet", ws).await;
@@ -798,44 +779,8 @@ async fn a_replayed_job_keeps_the_model_it_was_queued_with() {
             .unwrap();
     assert_eq!(stored, "fake-queued");
     // The active model changes after the job was queued.
-    app.state.ai.set_active(
-        AiSettings {
-            kind: AiProviderKind::Fake,
-            model: "fake-later".into(),
-            effort: "medium".into(),
-            timeout_secs: 60,
-            thinking: false,
-            compared: false,
-        },
-        AiSource::Admin,
-    );
-    // The first attempt died half way: its jobs were running, its lease ran out.
-    sqlx::query("UPDATE worksheet_jobs SET status = 'running', phase = 'x' WHERE worksheet_id = $1 AND step = 'tasks'")
-        .bind(ws)
-        .execute(&app.db)
-        .await
-        .unwrap();
-    sqlx::query(
-        "UPDATE ai_jobs SET status = 'running', attempts = 1, started_at = now(),
-                lease_until = now() - interval '1 second' WHERE id = $1",
-    )
-    .bind(job)
-    .execute(&app.db)
-    .await
-    .unwrap();
-    assert_eq!(
-        queue::dispatcher::recover(&app.state).await.unwrap(),
-        (1, 0)
-    );
-    let dispatcher = tokio::spawn(queue::dispatcher::run(app.state.clone()));
-    for _ in 0..1500 {
-        if job_of(&app.db, "worksheet", ws).await.1 == "done" {
-            break;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    let (_, state, attempts) = job_of(&app.db, "worksheet", ws).await;
-    assert_eq!((state.as_str(), attempts), ("done", 2));
+    app.use_model(ai_settings(AiProviderKind::Fake, "fake-later"));
+    let dispatcher = replay_after_a_dead_attempt(&app, ws, job).await;
     // Every AI call of this run used the model the job was queued with, never the later one.
     let models: Vec<String> = sqlx::query_scalar(
         "SELECT DISTINCT model FROM ai_interactions WHERE module NOT IN ('admin_model_test')",
@@ -884,14 +829,7 @@ async fn worksheet_turns_and_kits_finish_through_the_queue_without_deadlock() {
     });
     let dispatcher = tokio::spawn(queue::dispatcher::run(app.state.clone()));
     let t = app.teacher("T-Q-KIT", "general").await;
-    let (s, v) = app
-        .post(
-            "/api/prep-sessions",
-            Some(&t),
-            json!({ "kind": "worksheet", "material": { "title": "The Umbrella Stand", "text": passage("") } }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::CREATED, "{v}");
+    let v = app.pasted_session(&t, "worksheet", "").await;
     let id = v["id"].as_i64().unwrap();
     closed_unopened(&app.db, id).await;
     let done = app.wait_session(&t, id).await;
@@ -1086,14 +1024,8 @@ async fn started(app: &common::TestApp, kind: Kind, tag: &str) -> Started {
         Kind::SopStep => {
             let unit = app.create_unit(t, "L3 The Umbrella Stand").await;
             let lesson = app.create_lesson(t, unit, "第 2 節 精讀與提問").await;
-            let (s, v) = app
-                .put(
-                    &format!("/api/lessons/{lesson}/sop/material"),
-                    Some(t),
-                    json!({ "title": "The Umbrella Stand", "source_note": "", "text": passage("") }),
-                )
+            app.set_lesson_text(t, lesson, "The Umbrella Stand", &passage(""))
                 .await;
-            assert_eq!(s, StatusCode::OK, "{v}");
             let (s, v) = app
                 .post(
                     &format!("/api/lessons/{lesson}/sop/analysis"),
@@ -1106,18 +1038,17 @@ async fn started(app: &common::TestApp, kind: Kind, tag: &str) -> Started {
             (v["id"].as_i64().unwrap(), (lesson, 0))
         }
         Kind::TemplateExtract => {
-            let (s, m) = app
-                .post(
-                    "/api/materials",
-                    Some(t),
-                    json!({ "kind": "text", "title": "我的學習單", "text": format!(
+            let m = app
+                .paste(
+                    t,
+                    "我的學習單",
+                    &format!(
                         "Name: ______\n\n## Warm-up: [主題]\nWhat do you know about umbrellas?\n\n\
                          ## Paragraph [n]: Details\n1. What does Ms. Chen put outside?\n\n{}",
                         passage("")
-                    ) }),
+                    ),
                 )
                 .await;
-            assert_eq!(s, StatusCode::OK, "{m}");
             let (s, v) = app
                 .post(
                     "/api/worksheet-templates",
@@ -1130,14 +1061,7 @@ async fn started(app: &common::TestApp, kind: Kind, tag: &str) -> Started {
             (v["id"].as_i64().unwrap(), (0, 0))
         }
         Kind::SiopCheck => {
-            let (s, v) = app
-                .post(
-                    "/api/prep-sessions",
-                    Some(t),
-                    json!({ "kind": "activity", "material": { "title": "The Umbrella Stand", "text": passage("") } }),
-                )
-                .await;
-            assert_eq!(s, StatusCode::CREATED, "{v}");
+            let v = app.pasted_session(t, "activity", "").await;
             let session = v["id"].as_i64().unwrap();
             let turn: i64 = sqlx::query_scalar("SELECT id FROM prep_turns WHERE session_id = $1")
                 .bind(session)
@@ -1457,14 +1381,8 @@ async fn the_queue_off_path_keeps_starting_these_directly() {
     let t = app.teacher("T-Q-DIRECT", "general").await;
     let unit = app.create_unit(&t, "U").await;
     let lesson = app.create_lesson(&t, unit, "L").await;
-    let (s, v) = app
-        .put(
-            &format!("/api/lessons/{lesson}/sop/material"),
-            Some(&t),
-            json!({ "title": "The Umbrella Stand", "source_note": "", "text": passage("") }),
-        )
+    app.set_lesson_text(&t, lesson, "The Umbrella Stand", &passage(""))
         .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
     let (s, job) = app
         .post(
             &format!("/api/lessons/{lesson}/sop/analysis"),
@@ -1503,21 +1421,18 @@ async fn a_turn_waiting_for_a_queued_template_extraction_follows_it() {
         c.fake_latency_ms = 20;
     });
     let t = app.teacher("T-Q-TPLWAIT", "general").await;
-    let (s, sample) = app
-        .post(
-            "/api/materials",
-            Some(&t),
-            json!({ "kind": "text", "title": "L2 Reading Worksheet", "text":
-                "Name: ______\n\n## Warm-up: [主題]\nWhat do you know about the shop?\n\n\
+    let sample = app
+        .paste(
+            &t,
+            "L2 Reading Worksheet",
+            "Name: ______\n\n## Warm-up: [主題]\nWhat do you know about the shop?\n\n\
                  ## Paragraph [n]: Details\n1. What does the owner put outside? 2. Why?\n\n\
-                 ## Writing: [主題]\nWrite 80 words about trust." }),
+                 ## Writing: [主題]\nWrite 80 words about trust.",
         )
         .await;
-    assert_eq!(s, StatusCode::OK, "{sample}");
-    let (s, v) = app
-        .post(
-            "/api/prep-sessions",
-            Some(&t),
+    let v = app
+        .create_prep_session(
+            &t,
             json!({
                 "kind": "worksheet",
                 "material": { "title": "The Umbrella Stand", "text": passage("") },
@@ -1525,7 +1440,6 @@ async fn a_turn_waiting_for_a_queued_template_extraction_follows_it() {
             }),
         )
         .await;
-    assert_eq!(s, StatusCode::CREATED, "{v}");
     let id = v["id"].as_i64().unwrap();
     let template = v["template"]["id"].as_i64().unwrap();
     assert_eq!(v["turns"][0]["status"], "running");

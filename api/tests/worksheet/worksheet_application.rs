@@ -74,13 +74,7 @@ async fn http_and_background_callers_share_the_paragraph_selection_of_a_library_
         .map(|i| format!("Paragraph number {i} says something about harbors."))
         .collect::<Vec<_>>()
         .join("\n\n");
-    let (_, material) = app
-        .post(
-            "/api/materials",
-            Some(&token),
-            json!({ "kind": "text", "title": "Harbors", "text": text }),
-        )
-        .await;
+    let material = app.paste(&token, "Harbors", &text).await;
     let ids: Vec<String> = material["paragraphs"]
         .as_array()
         .unwrap()

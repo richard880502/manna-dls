@@ -27,6 +27,37 @@ pub(crate) fn s_max(max: usize) -> Value {
     json!({ "type": "string", "maxLength": max })
 }
 
+/// Every string (but a choice from a list) has a `maxLength` and every array a `maxItems`,
+/// down through `properties` and `items`; `anyOf` is not entered. `name` starts the paths.
+#[cfg(test)]
+pub(crate) fn assert_capped(schema: &Value, name: &str) {
+    fn walk(v: &Value, path: &str, problems: &mut Vec<String>) {
+        match v.get("type").and_then(Value::as_str) {
+            Some("string") if v.get("enum").is_none() && v.get("maxLength").is_none() => {
+                problems.push(format!("{path}: string without maxLength"))
+            }
+            Some("array") if v.get("maxItems").is_none() => {
+                problems.push(format!("{path}: array without maxItems"))
+            }
+            Some("object") if v.get("properties").is_none() => {
+                problems.push(format!("{path}: object without properties"))
+            }
+            _ => {}
+        }
+        if let Some(props) = v.get("properties").and_then(Value::as_object) {
+            for (k, p) in props {
+                walk(p, &format!("{path}.{k}"), problems);
+            }
+        }
+        if let Some(items) = v.get("items") {
+            walk(items, &format!("{path}[]"), problems);
+        }
+    }
+    let mut problems = Vec::new();
+    walk(schema, name, &mut problems);
+    assert!(problems.is_empty(), "{problems:#?}");
+}
+
 pub(crate) fn strings_max(items: usize, chars: usize) -> Value {
     json!({ "type": "array", "items": s_max(chars), "maxItems": items })
 }

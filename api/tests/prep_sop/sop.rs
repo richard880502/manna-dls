@@ -1313,21 +1313,16 @@ async fn objectives_unlinked_and_single_type_outputs() {
     );
 
     // The class the teacher works in supplies the class profile, as for other AI calls.
-    let (s, class) = app
-        .post(
-            "/api/classes",
-            Some(&t),
-            json!({ "name": "高一 3 班", "class_profile": "約三分之一讀長句會卡住" }),
-        )
+    let class = app
+        .create_class(&t, "高一 3 班", "約三分之一讀長句會卡住")
         .await;
-    assert_eq!(s, StatusCode::OK, "{class}");
     let id = lesson(&app, &t).await;
     put_material(&app, &t, id, &passage("")).await;
     let (s, job) = app
         .post(
             &format!("/api/lessons/{id}/sop/objectives"),
             Some(&t),
-            json!({ "class_id": class["id"] }),
+            json!({ "class_id": class }),
         )
         .await;
     assert_eq!(s, StatusCode::ACCEPTED, "{job}");

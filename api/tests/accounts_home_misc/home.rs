@@ -2,6 +2,7 @@
 //! teacher's 稱呼. Each test gets its own database.
 
 use crate::common;
+use common::core::filled;
 
 use axum::http::StatusCode;
 use serde_json::{json, Value};
@@ -473,25 +474,8 @@ async fn a_prep_conversation_tied_to_a_unit_makes_it_the_recent_one() {
 
 /// A unit whose CoRe has one answered question, completed through the API.
 async fn core_unit(app: &TestApp, t: &str, title: &str, q1: &str) -> i64 {
-    let unit = app.create_unit(t, title).await;
-    let (s, v) = app
-        .put(
-            &format!("/api/units/{unit}/core/draft"),
-            Some(t),
-            json!({ "focuses": [{ "position": 1, "big_idea": "因果句", "responses": {
-                "Q1": { "answer": q1, "status": "filled", "content_source": "self" } } }] }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
-    let (s, v) = app
-        .post(
-            &format!("/api/units/{unit}/core/complete"),
-            Some(t),
-            json!({}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
-    unit
+    app.completed_core_unit(t, title, "因果句", &[("Q1", q1)])
+        .await
 }
 
 /// Starts a revision of `unit`, writes `q1` and completes it with `headline`.
@@ -505,7 +489,7 @@ async fn revise(app: &TestApp, t: &str, unit: i64, q1: &str, headline: &str) {
             &format!("{path}/draft"),
             Some(t),
             json!({ "focuses": [{ "id": focus["id"], "position": 1, "big_idea": "因果句", "responses": {
-                "Q1": { "answer": q1, "status": "filled", "content_source": "self" } } }] }),
+                "Q1": filled(q1) } }] }),
         )
         .await;
     assert_eq!(s, StatusCode::OK, "{v}");

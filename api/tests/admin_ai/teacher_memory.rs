@@ -2,6 +2,7 @@
 //! (off: nothing changes; on: habits in the generation prompts and the option checks relaxed per
 //! confirmed habit), the optional Graphiti index and the internal model forwarder.
 use crate::common;
+use common::ai::ai_settings;
 
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
@@ -662,15 +663,13 @@ async fn a_worksheet_run_uses_confirmed_habits_only_with_the_switch_on() {
         .await;
     assert_eq!(s, StatusCode::CREATED, "{ws}");
     let id = ws["id"].as_i64().unwrap();
-    let (s, v) = app
-        .put(
-            &format!("/api/worksheets/{id}"),
-            Some(&t),
-            json!({"settings": {"student_tasks": [],
+    app.save_worksheet(
+        &t,
+        id,
+        json!({"settings": {"student_tasks": [],
                 "answer_formats": ["選擇題"], "generation": [], "levels": [], "minutes": null}}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
+    )
+    .await;
     // ---- off: the default prompts and rules (4 options), no habit recorded as used.
     let off = app.generate_and_wait(&t, id).await;
     let counts = choice_option_counts(&off);
@@ -1424,17 +1423,10 @@ async fn index_readiness_follows_live_settings_without_losing_pending_work() {
     assert!(!graph::sync_one(&app.state).await.unwrap());
     let (_, status) = app.get("/api/admin/memory-index", Some(&pi)).await;
     assert_eq!(status["pending"], 1);
-    app.state.ai.set_active(
-        AiSettings {
-            kind: AiProviderKind::OpenAiCompatible,
-            model: "next-model".into(),
-            effort: "medium".into(),
-            timeout_secs: 120,
-            thinking: false,
-            compared: false,
-        },
-        AiSource::Admin,
-    );
+    app.use_model(AiSettings {
+        timeout_secs: 120,
+        ..ai_settings(AiProviderKind::OpenAiCompatible, "next-model")
+    });
     stub.index_gate.store(false, Ordering::SeqCst);
     assert!(graph::sync_one(&app.state).await.unwrap());
     assert_eq!(stub.index_bodies.lock().unwrap()[1]["model"], "next-model");

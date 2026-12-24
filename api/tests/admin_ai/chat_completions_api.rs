@@ -4,6 +4,7 @@
 //! turn did not make is not shown to the teacher. No network.
 
 use crate::common;
+use common::ai::ai_settings;
 
 use std::sync::{Arc, Mutex};
 
@@ -12,10 +13,11 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::IntoResponse;
 use axum::routing::post;
 use axum::{Json, Router};
-use manna_api::ai::{AiSettings, AiSource};
+use manna_api::ai::AiSettings;
 use manna_api::config::{AiProviderKind, Config};
 use serde_json::{json, Value};
 
+use common::fixtures::last_turn;
 use common::fixtures::UMBRELLA as P;
 
 const ANSWER: &str =
@@ -177,32 +179,24 @@ fn nchc(url: &str) -> impl FnOnce(&mut Config) + '_ {
 }
 
 fn use_model(app: &common::TestApp, model: &str, thinking: bool) {
-    app.state.ai.set_active(
-        AiSettings {
-            kind: AiProviderKind::OpenAiCompatible,
-            model: model.into(),
-            // The model's own thinking level: nothing is sent (#626).
-            effort: "default".into(),
-            timeout_secs: 60,
-            thinking,
-            compared: false,
-        },
-        AiSource::Admin,
-    );
+    app.use_model(AiSettings {
+        // The model's own thinking level: nothing is sent (#626).
+        effort: "default".into(),
+        thinking,
+        ..ai_settings(AiProviderKind::OpenAiCompatible, model)
+    });
 }
 
 /// A session whose first turn made a worksheet (with the fake provider): (session, first block).
 pub(super) async fn session(app: &common::TestApp, t: &str) -> (i64, String) {
     let text = P.join("\n\n");
-    let (s, v) = app
-        .post(
-            "/api/prep-sessions",
-            Some(t),
+    let v = app
+        .create_prep_session(
+            t,
             json!({ "kind": "worksheet",
                     "material": { "title": "The Umbrella Stand", "text": text } }),
         )
         .await;
-    assert_eq!(s, StatusCode::CREATED, "{v}");
     let id = v["id"].as_i64().unwrap();
     let done = app.wait_session(t, id).await;
     assert_eq!(done["turns"][0]["status"], "done", "{done}");
@@ -221,16 +215,8 @@ pub(super) async fn session(app: &common::TestApp, t: &str) -> (i64, String) {
 }
 
 pub(super) async fn chat(app: &common::TestApp, t: &str, id: i64, request: &str) -> Value {
-    let (s, v) = app
-        .post(
-            &format!("/api/prep-sessions/{id}/turns"),
-            Some(t),
-            json!({ "kind": "chat", "request": request }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    let done = app.wait_session(t, id).await;
-    done["turns"].as_array().unwrap().last().unwrap().clone()
+    let body = json!({ "kind": "chat", "request": request });
+    last_turn(&app.add_turn(t, id, body).await)
 }
 
 /// `(provider, model, status, model_version, error_detail, input_snapshot, usage)` of the rows

@@ -1,4 +1,4 @@
-import type { ActivityPlan, ActivityStep, PrepSession, PrepTurn, SaveWorksheetRequest, WorksheetState, WsAudience } from "../../api/types";
+import type { ActivityPlan, ActivityStep, PrepSession, PrepSessionSummary, PrepTurn, SaveWorksheetRequest, WorksheetState, WsAudience } from "../../api/types";
 import { mockApi, type MockCall } from "../mockApi";
 import { versionedPrepSheet, versionedPrepWorksheet } from "./worksheet";
 
@@ -53,6 +53,28 @@ export function prepSession(
     source_worksheet: null,
     material_paragraphs: null,
     material_selected: null,
+    ...overrides,
+  };
+}
+
+/** A session as 我的備課 lists it; `kinds` follows `last_kind`. */
+export function prepSummary(overrides: Partial<PrepSessionSummary> = {}): PrepSessionSummary {
+  const last_kind = overrides.last_kind === undefined ? "worksheet" : overrides.last_kind;
+  return {
+    id: 7,
+    title: "The Umbrella Stand",
+    material: { id: 5, title: "The Umbrella Stand" },
+    topic: null,
+    class: null,
+    template: null,
+    turn_count: 1,
+    last_kind,
+    kinds: last_kind ? [last_kind] : [],
+    preview_worksheet: null,
+    preview_text: null,
+    source_worksheet_id: null,
+    updated_at: "2026-11-15T09:00:00Z",
+    created_at: STARTED_AT,
     ...overrides,
   };
 }

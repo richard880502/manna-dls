@@ -8,7 +8,6 @@ use crate::common;
 use axum::http::StatusCode;
 use serde_json::{json, Value};
 
-use common::fixtures::docx_xml;
 use common::fixtures::{UMBRELLA_1 as P1, UMBRELLA_2 as P2, UMBRELLA_3 as P3};
 
 async fn made(app: &common::TestApp, t: &str, marker: &str, settings: Value) -> i64 {
@@ -18,22 +17,6 @@ async fn made(app: &common::TestApp, t: &str, marker: &str, settings: Value) -> 
         "settings": settings,
     });
     app.create_worksheet(t, body).await
-}
-
-async fn export(app: &common::TestApp, t: &str, id: i64, format: &str) -> Vec<u8> {
-    let r = app
-        .get_raw(
-            &format!("/api/worksheets/{id}/export?format={format}&level=standard&audience=student"),
-            t,
-        )
-        .await;
-    assert_eq!(r.status, StatusCode::OK);
-    r.body
-}
-
-async fn docx(app: &common::TestApp, t: &str, id: i64) -> String {
-    let body = export(app, t, id, "docx").await;
-    docx_xml(body)
 }
 
 fn items_of(v: &Value, key: &str) -> Vec<Value> {
@@ -142,12 +125,16 @@ async fn comprehension_tables_carry_headings_and_row_labels_to_the_sheet_and_exp
     assert_eq!(tbl["columns"][2], "Reason Given in the Text");
     assert_eq!(tbl["row_labels"], json!(["Claim", "Supporting detail"]));
 
-    let xml = docx(&app, &t, id).await;
+    let xml = app.export_docx(&t, id, "standard", "student").await;
     for text in ["Reason Given in the Text", "Claim", "Supporting detail"] {
         assert!(xml.contains(&format!(">{text}<")), "{text}");
     }
     assert!(!xml.contains("Column 1"));
-    assert!(export(&app, &t, id, "pdf").await.starts_with(b"%PDF-"));
+    assert!(app
+        .export_worksheet(&t, id, "pdf", "standard", "student")
+        .await
+        .body
+        .starts_with(b"%PDF-"));
 }
 
 #[tokio::test]
@@ -174,7 +161,10 @@ async fn a_placeholder_heading_is_repaired_from_the_question_in_the_full_workshe
         assert_eq!(cols[1], "Reason Given in the Text");
         assert_eq!(it["table"]["row_labels"][0], "Claim");
     }
-    assert!(!docx(&app, &t, id).await.contains("Column 1"));
+    assert!(!app
+        .export_docx(&t, id, "standard", "student")
+        .await
+        .contains("Column 1"));
 }
 
 #[tokio::test]
@@ -202,14 +192,8 @@ async fn old_tables_still_load_and_the_teacher_edits_headings_and_row_labels() {
     // headings the question names replace 「Column 1」 on the sheet (never printed).
     content["blocks"][bi]["items"][ii]["table"] =
         json!({ "columns": ["Column 1", "Column 2"], "rows": 3 });
-    let (s, v) = app
-        .put(
-            &format!("/api/worksheets/{id}"),
-            Some(&t),
-            json!({ "content": content.clone() }),
-        )
+    app.save_worksheet(&t, id, json!({ "content": content }))
         .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
     let printed = items_of(&app.sheet(&t, id, "standard", "student").await, "blocks");
     let old = printed.iter().find(|i| i["table"].is_object()).unwrap();
     let cols = old["table"]["columns"].as_array().unwrap();
@@ -228,14 +212,8 @@ async fn old_tables_still_load_and_the_teacher_edits_headings_and_row_labels() {
         "columns": ["Path A", "Path B"], "rows": 3,
         "row_labels": ["Claim", "Supporting detail", "Example"]
     });
-    let (s, v) = app
-        .put(
-            &format!("/api/worksheets/{id}"),
-            Some(&t),
-            json!({ "content": content.clone() }),
-        )
+    app.save_worksheet(&t, id, json!({ "content": content }))
         .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
     let (_, saved) = app.get(&format!("/api/worksheets/{id}"), Some(&t)).await;
     assert_eq!(
         saved["content"]["blocks"][bi]["items"][ii]["table"]["row_labels"][2],

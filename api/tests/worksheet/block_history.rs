@@ -4,14 +4,13 @@
 
 use crate::common;
 
-use std::time::Duration;
-
 use axum::http::StatusCode;
 use manna_api::worksheet::images::ImageConfig;
 use serde_json::{json, Value};
 
 use super::worksheet_versions::{current_image, edit_title, first_slot};
 use common::db::usage;
+use common::db::wait_for_lock;
 use common::fixtures::block as block_json;
 use common::storage::TempDir;
 
@@ -267,14 +266,7 @@ async fn the_steps_of_a_block_and_adopting_a_past_version_with_its_pictures() {
     );
 
     // 復原上一版 takes the restore back (the stack works for restore steps too).
-    let (s, st) = app
-        .post(
-            &format!("/api/worksheets/{ws}/blocks/{block}/undo"),
-            Some(&t),
-            json!({}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{st}");
+    let st = app.undo_block(&t, ws, &block).await;
     assert_eq!(block_json(&st, &block), block_before);
     assert_eq!(
         current_image(&st["images"], &slot)["image_id"],
@@ -347,20 +339,7 @@ async fn adopting_reads_the_pictures_after_taking_the_worksheet() {
         .await
         .unwrap();
     let other = async {
-        for _ in 0..800 {
-            let waiting: i64 = sqlx::query_scalar(
-                "SELECT COUNT(*) FROM pg_stat_activity
-                  WHERE datname = current_database() AND wait_event_type = 'Lock'
-                    AND query ILIKE '%FOR UPDATE%'",
-            )
-            .fetch_one(&app.db)
-            .await
-            .unwrap();
-            if waiting > 0 {
-                break;
-            }
-            tokio::time::sleep(Duration::from_millis(25)).await;
-        }
+        wait_for_lock(&app, "%FOR UPDATE%").await;
         sqlx::query(
             "UPDATE worksheet_images SET current = FALSE
               WHERE worksheet_id = $1 AND slot_id = $2 AND current",
@@ -500,14 +479,7 @@ async fn a_rejected_proposal_can_be_adopted_later_and_runs_its_picture_actions()
     assert_eq!(step["adopted_later_version_no"], done["version_no"]);
 
     // 復原上一版 gives back the text and the pictures (a slot of the proposal goes away).
-    let (s, st) = app
-        .post(
-            &format!("/api/worksheets/{ws}/blocks/{block}/undo"),
-            Some(&t),
-            json!({}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{st}");
+    let st = app.undo_block(&t, ws, &block).await;
     assert_eq!(block_json(&st, &block).clone(), before_adopt_block);
     assert_eq!(
         st["images"]["slots"].as_array().unwrap().len(),
@@ -570,14 +542,7 @@ async fn picture_buttons_are_steps_and_do_not_stop_the_editor_from_saving() {
             b["title"] = json!("Typed meanwhile");
         }
     }
-    let (s, v) = app
-        .put(
-            &format!("/api/worksheets/{ws}"),
-            Some(&t),
-            json!({ "content": content, "base_version_no": seen }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{v}");
+    app.save_content(&t, ws, &content, &json!(seen)).await;
 
     // The original brings its picture back, though it was redrawn and removed since.
     let h = history(&app, &t, ws, &block).await;
@@ -606,29 +571,14 @@ async fn regeneration_and_undo_are_steps_and_adopting_waits_while_manna_works() 
     let state = app.worksheet(&t, ws).await;
     let (block, _slot) = first_slot(&state);
     let block_before = block_json(&state, &block);
-    let (s, v) = app
-        .post(
-            &format!("/api/worksheets/{ws}/blocks/{block}/regenerate"),
-            Some(&t),
-            json!({}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
-    app.wait_worksheet_jobs(&t, ws).await;
+    app.regenerate_block(&t, ws, &block).await;
     app.wait_images(&t, ws).await;
     let h = history(&app, &t, ws, &block).await;
     assert_eq!(kinds(&h)[0], "regenerate", "{h}");
     assert_eq!(h["steps"][0]["label"], "Manna 重新產生");
     let original_no = h["steps"].as_array().unwrap().last().unwrap()["version_no"].clone();
 
-    let (s, st) = app
-        .post(
-            &format!("/api/worksheets/{ws}/blocks/{block}/undo"),
-            Some(&t),
-            json!({}),
-        )
-        .await;
-    assert_eq!(s, StatusCode::OK, "{st}");
+    let st = app.undo_block(&t, ws, &block).await;
     assert_eq!(block_json(&st, &block), block_before);
     let h = history(&app, &t, ws, &block).await;
     assert_eq!(kinds(&h)[0], "undo", "{h}");
