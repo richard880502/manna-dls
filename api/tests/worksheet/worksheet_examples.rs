@@ -161,7 +161,7 @@ async fn the_search_lists_only_papers_word_for_word() {
     assert_eq!(exam[1]["kind"], "question");
     assert_eq!(exam[1]["no"], "第 1 題");
     assert_eq!(v["groups"][1]["word"], "qzxvbn");
-    for name in ["exam", "daily", "articles"] {
+    for name in ["exam", "daily", "articles", "stories"] {
         assert!(hits(&v, 1, name).is_empty(), "{name}");
     }
 
@@ -504,8 +504,8 @@ async fn the_corpus_shelves_say_where_each_sentence_is_from() {
         .iter()
         .map(|s| s["shelf"].as_str().unwrap())
         .collect();
-    assert_eq!(shelves, ["exam", "daily", "articles"]);
-    for name in ["daily", "articles"] {
+    assert_eq!(shelves, ["exam", "daily", "articles", "stories"]);
+    for name in ["daily", "articles", "stories"] {
         for h in hits(&v, 0, name) {
             assert_eq!(joined(h), h["text"].as_str().unwrap());
             assert_eq!(h["material_id"], 0);
@@ -549,19 +549,37 @@ async fn the_corpus_shelves_say_where_each_sentence_is_from() {
         .starts_with("wast"));
     assert_eq!(hits(&v, 1, "daily")[0]["level"], 6, "{v}");
 
-    // The sentence before one of a document, and none past what was left out.
-    let v = search(&app, &t, json!({ "words": ["ethnocentric"] })).await;
-    let h = hits(&v, 0, "articles")
-        .iter()
-        .find(|h| h["text"] == "Almost everyone is a little bit ethnocentric.")
-        .unwrap_or_else(|| panic!("{v}"));
-    assert_eq!(h["source"], "gum");
-    assert!(h["before"].as_str().unwrap().starts_with("Ethnocentrism"));
-    assert_eq!(h["after"], Value::Null);
-
-    // A word that stands only in the context around the examples is no hit.
-    let v = search(&app, &t, json!({ "words": ["binderman"] })).await;
-    assert!(hits(&v, 0, "articles").is_empty(), "{v}");
+    // A sentence of a document: its title, its place and what stands around it.
+    for (name, sources) in [
+        ("articles", &["gum", "global_voices"][..]),
+        ("stories", &["gutenberg"][..]),
+    ] {
+        let listed = hits(&v, 0, name);
+        assert!(!listed.is_empty(), "{name}");
+        for h in listed {
+            let source = h["source"].as_str().unwrap();
+            assert!(sources.contains(&source), "{h}");
+            assert!(h["key"]
+                .as_str()
+                .unwrap()
+                .starts_with(&format!("{source}:")));
+            let title = h["credit"]["title"].as_str().unwrap();
+            assert!(h["label"].as_str().unwrap().contains(&format!("“{title}”")));
+        }
+        assert!(listed.iter().any(|h| h["before"].is_string()), "{name}");
+    }
+    let book = &hits(&v, 0, "stories")[0];
+    let credit = &book["credit"];
+    assert_eq!(credit["site"], "gutenberg.org");
+    assert_eq!(credit["licence_url"], Value::Null);
+    assert_eq!(
+        book["label"],
+        format!(
+            "{}, “{}”, gutenberg.org, public domain",
+            credit["author"].as_str().unwrap(),
+            credit["title"].as_str().unwrap()
+        )
+    );
 
     let v = search(&app, &t, json!({ "pattern": "so … that" })).await;
     let first = &hits(&v, 0, "daily")[0];
@@ -583,6 +601,7 @@ async fn the_corpus_shelves_say_where_each_sentence_is_from() {
     .unwrap();
     assert_eq!(logged["pattern"], true);
     assert!(logged["daily"].as_u64().unwrap() > 24, "{logged}");
+    assert!(logged["stories"].as_u64().unwrap() > 0, "{logged}");
 }
 
 #[tokio::test]
@@ -855,4 +874,41 @@ async fn a_hidden_sentence_is_found_no_more_until_it_is_shown_again() {
         assert_eq!(s, StatusCode::OK, "{v}");
     }
     assert!(found(&search(&app, &t, asked).await));
+}
+
+#[tokio::test]
+async fn documents_are_picked_and_hidden_like_the_other_corpora() {
+    let app = test_app!();
+    let t = app.teacher("T-HIDE-2", "general").await;
+    let manager = app.account("KB-HIDE-2", "general", "kb_manager").await.0;
+    let asked = json!({ "words": ["waste"] });
+    let path = "/api/admin/hidden-examples";
+    for name in ["articles", "stories"] {
+        let picked = corpus_pick(&app, &t, asked.clone(), name, Some("waste")).await;
+        let body = json!({
+            "material": { "title": "The Umbrella Stand", "text": passage("") },
+            "settings": { "output": "vocabulary", "words": ["waste"], "real_examples": [picked] },
+        });
+        let (s, v) = app.post("/api/worksheets", Some(&t), body).await;
+        assert_eq!(s, StatusCode::CREATED, "{v}");
+        let stored = &v["settings"]["real_examples"][0];
+        assert_eq!(stored["source"], picked["source"]);
+        assert!(stored["credit"]["title"].is_string(), "{stored}");
+
+        let key = picked["key"].clone();
+        let (s, v) = app
+            .put(path, Some(&manager), json!({ "key": key, "hidden": true }))
+            .await;
+        assert_eq!(s, StatusCode::OK, "{v}");
+        let (_, v) = app.get(path, Some(&manager)).await;
+        let listed = v["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|i| i["key"] == key)
+            .unwrap_or_else(|| panic!("{v}"));
+        assert_eq!(listed["source"], picked["source"]);
+        let v = search(&app, &t, asked.clone()).await;
+        assert!(hits(&v, 0, name).iter().all(|h| h["key"] != key), "{v}");
+    }
 }

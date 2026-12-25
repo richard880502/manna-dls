@@ -322,6 +322,13 @@
   line-height: var(--leading-body);
 }
 
+/* A Latin font first: in the Chinese one, ’ and “ are as wide as a character. */
+.start-word [lang="en"],
+.start-word:has(+ .example-more) .start-option-hint,
+.example-more [lang="en"] {
+  font-family: var(--font-body-en);
+}
+
 /* 句型學習單 (#642): labelled boxes one above another, radio rows, and the article's sentences. */
 .pattern-fields {
   display: flex;

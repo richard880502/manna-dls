@@ -9,6 +9,7 @@ import type {
   ExampleHit,
   ExampleResults,
   ExampleShelf,
+  ExampleSource,
   RealExample,
   SaveWorksheetRequest,
 } from "../api/types";
@@ -60,7 +61,7 @@ const credit = (more: Partial<ExampleCredit> = {}): ExampleCredit => ({
 /** A sentence of 日常短句 or 文章. */
 const corpus = (key: string, before: string, found: string, after: string, more: Partial<ExampleHit> = {}) =>
   hit(0, before, found, after, {
-    source: key.startsWith("gum") ? "gum" : "tatoeba",
+    source: key.split(":")[0] as ExampleSource,
     key,
     label: `label of ${key}`,
     no: "",
@@ -90,8 +91,30 @@ const ARTICLE = corpus("gum:news:4", "Cities ", "waste", " a lot of heat.", {
   }),
 });
 
+const VOICES = corpus("global_voices:832660:1", "Farms ", "waste", " water.", {
+  credit: credit({
+    site: "Global Voices",
+    title: "Saving water",
+    author: "Ann Lee",
+    url: "https://globalvoices.org/2024/01/02/saving-water/",
+    licence: "CC BY 3.0",
+    licence_url: "https://creativecommons.org/licenses/by/3.0/",
+  }),
+});
+const BOOK = corpus("gutenberg:11:2", "You might ", "waste", " less time.", {
+  credit: credit({
+    site: "gutenberg.org",
+    title: "Alice's Adventures in Wonderland",
+    author: "Lewis Carroll",
+    url: "https://www.gutenberg.org/ebooks/11",
+    licence: "Public domain",
+    licence_url: null,
+    attribution: false,
+  }),
+});
+
 const shelves = (hits: Partial<Record<ExampleShelf, ExampleHit[]>>, more: Partial<Record<ExampleShelf, number>> = {}, exam: string | null = null) =>
-  (["exam", "daily", "articles"] as const).map((shelf) => ({
+  (["exam", "daily", "articles", "stories"] as const).map((shelf) => ({
     shelf,
     message: shelf === "exam" ? exam : null,
     more: more[shelf] ?? 0,
@@ -387,7 +410,7 @@ describe("the settings page", () => {
   });
 });
 
-describe("the three shelves", () => {
+describe("the four shelves", () => {
   const WS_WORDS = { words: "waste" };
   const eleven = Array.from({ length: 11 }, (_, i) => corpus(`tatoeba:${i + 1}`, "They ", "waste", ` thing number ${i}.`));
 
@@ -416,6 +439,55 @@ describe("the three shelves", () => {
     await waitFor(() => expect(api.callsTo("POST", SEARCH)).toHaveLength(2));
     await waitFor(() => expect(screen.queryByText("正在找例句…")).not.toBeInTheDocument());
     expect(shelf(/文章/)).toBeChecked();
+  });
+
+  it("has 文章 for Global Voices and 文學 for books, each with its title and terms", async () => {
+    const found = shelves({ articles: [ARTICLE, VOICES], stories: [BOOK] });
+    const api = mockApi(routes({ [`POST ${SEARCH}`]: answer([{ word: "waste", shelves: found }]) }));
+    const user = userEvent.setup();
+    open(WS_WORDS);
+    await pick(user, FIND);
+    const tabs = within(await screen.findByRole("radiogroup", { name: "例句來源" })).getAllByRole("radio");
+    expect(tabs.map((tab) => tab.closest("label")!.textContent)).toEqual([
+      "歷屆試題（0）",
+      "日常短句（0）",
+      "文章（2）",
+      "文學（1）",
+    ]);
+    expect(await row(VOICES.text)).toHaveAccessibleDescription("Saving water・Ann Lee・Global Voices・用字到第 3 級");
+    expect(screen.getByRole("link", { name: "授權條款：CC BY 3.0" })).toBeInTheDocument();
+    await user.click(await row(VOICES.text));
+
+    await user.click(shelf(/文學/));
+    expect(await row(BOOK.text)).toHaveAccessibleDescription(
+      "Alice's Adventures in Wonderland・Lewis Carroll・gutenberg.org・Public domain・用字到第 3 級",
+    );
+    await user.click(await row(BOOK.text));
+    expect(screen.getByText("已選 2 句（文章 1、文學 1）")).toBeInTheDocument();
+    // Only the licensed one asks for a source.
+    expect(screen.getByRole("checkbox", { name: "加入來源註記" })).toHaveAccessibleDescription(/選了 1 句/);
+
+    await pick(user, "好了");
+    await pick(user, "開始產生");
+    await waitFor(() => expect(api.callsTo("POST", SESSIONS)).toHaveLength(1));
+    expect((api.lastBody("POST", SESSIONS) as { options: { real_examples: unknown } }).options.real_examples).toEqual([
+      { source: "global_voices", key: VOICES.key, text: VOICES.text, word: "waste" },
+      { source: "gutenberg", key: BOOK.key, text: BOOK.text, word: "waste" },
+    ]);
+  });
+
+  it("shows an answer of three shelves kept in a draft: nothing on the missing one", async () => {
+    mockApi(routes());
+    const user = userEvent.setup();
+    const three = shelves({ daily: [DAILY] }).slice(0, 3);
+    open({
+      words: "waste",
+      exampleSearch: { pattern: null, message: null, failed: false, groups: [{ word: "waste", shelves: three }] },
+    });
+    expect(await row(DAILY.text)).toBeInTheDocument();
+    await user.click(shelf(/文學/));
+    expect(shelf(/文學/)).toHaveAccessibleName("文學（0）");
+    expect(screen.getByText("文學沒有出現「waste」。")).toBeInTheDocument();
   });
 
   it("lists 8, then the rest with 再看 N 句 and the focus on the first of them", async () => {

@@ -294,5 +294,6 @@
 
 /* 隱藏的例句: a long sentence wraps. */
 .kb-hidden-text {
+  font-family: var(--font-body-en);
   overflow-wrap: anywhere;
 }

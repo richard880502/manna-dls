@@ -4,12 +4,14 @@
 mod corpus;
 pub mod exams;
 pub mod hidden;
+mod lookup;
 mod query;
 
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 use serde::Serialize;
 use sqlx::PgPool;
+use tokio::sync::Semaphore;
 
 pub use query::Part;
 use query::Query;
@@ -30,6 +32,7 @@ pub enum Shelf {
     Exam,
     Daily,
     Articles,
+    Stories,
 }
 
 impl Shelf {
@@ -38,7 +41,8 @@ impl Shelf {
         match source {
             RealSource::Exam => Shelf::Exam,
             RealSource::Tatoeba => Shelf::Daily,
-            RealSource::Gum => Shelf::Articles,
+            RealSource::Gum | RealSource::GlobalVoices => Shelf::Articles,
+            RealSource::Gutenberg => Shelf::Stories,
         }
     }
 }
@@ -109,7 +113,15 @@ fn queries<'a>(asked: &Asked, lex: Option<&'a Lexicon>) -> Vec<(Option<String>, 
     }
 }
 
+/// How much of the searching runs at once: when a whole school searches, the rest wait their
+/// turn, and one processor is left for every other page.
+static AT_ONCE: LazyLock<Semaphore> = LazyLock::new(|| {
+    let processors = std::thread::available_parallelism().map_or(2, |n| n.get());
+    Semaphore::new(processors.saturating_sub(1).max(1))
+});
+
 async fn off_thread<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> AppResult<T> {
+    let _turn = AT_ONCE.acquire().await;
     tokio::task::spawn_blocking(work)
         .await
         .map_err(|e| AppError::Internal(anyhow::anyhow!("example search: {e}")))
@@ -124,7 +136,7 @@ pub async fn search(db: &PgPool, lex: Option<Arc<Lexicon>>, asked: Asked) -> App
             queries(&asked, lex.as_deref()).into_iter().unzip();
         let message = (words.is_empty() && matches!(asked, Asked::Pattern(_)))
             .then(|| MSG_NO_FIXED_WORDS.to_string());
-        let corpora = corpus::search(queries, lex.as_deref(), &hidden);
+        let corpora = corpus::search(&queries, lex.as_deref(), &hidden);
         let groups = words
             .into_iter()
             .zip(exam)

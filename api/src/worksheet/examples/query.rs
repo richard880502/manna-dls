@@ -8,6 +8,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 use serde::Serialize;
 
+use super::lookup::Lookup;
 use crate::vocabulary::Lexicon;
 use crate::word_family;
 use crate::worksheet::ai::whole_sentences;
@@ -70,11 +71,19 @@ pub struct Match {
     pub family: bool,
 }
 
+#[derive(Clone, Copy, PartialEq)]
+pub enum Kinship {
+    /// The word in any form.
+    Itself,
+    Family,
+    Stranger,
+}
+
 pub enum Query<'a> {
     Word {
         word: String,
-        /// Whether a token is of the word's family, looked up once each.
-        family: RefCell<HashMap<String, bool>>,
+        /// What each token met so far is to the word, looked up once each.
+        known: RefCell<HashMap<String, Kinship>>,
     },
     Pattern {
         runs: Vec<Run>,
@@ -86,7 +95,7 @@ impl<'a> Query<'a> {
     pub fn word(word: &str) -> Query<'a> {
         Query::Word {
             word: word.to_lowercase().replace('’', "'"),
-            family: RefCell::default(),
+            known: RefCell::default(),
         }
     }
 
@@ -97,27 +106,20 @@ impl<'a> Query<'a> {
     }
 
     /// The words of `vocabulary` an entry must have to be matched at all: one of each set.
-    pub fn wanted(&self, vocabulary: &[&str]) -> Vec<Vec<String>> {
-        let some = |accepts: &dyn Fn(&str) -> bool| -> Vec<String> {
-            vocabulary
-                .iter()
-                .filter(|v| accepts(v))
-                .map(|v| v.to_string())
-                .collect()
-        };
+    pub fn wanted(&self, vocabulary: &Lookup) -> Vec<Vec<String>> {
         match self {
             Query::Word { word, .. } => {
                 let parts: Vec<&str> = word.split_whitespace().collect();
                 let alone = parts.len() == 1;
                 parts
                     .iter()
-                    .map(|p| some(&|v| same_word(v, p) || alone && word_family::related(word, v)))
+                    .map(|part| vocabulary.word(part, alone))
                     .collect()
             }
             Query::Pattern { runs, .. } => runs
                 .iter()
                 .flat_map(|r| &r.slots)
-                .map(|slot| some(&|v| slot.iter().any(|w| is_fixed_word(v, w))))
+                .map(|slot| slot.iter().flat_map(|w| vocabulary.fixed_word(w)).collect())
                 .collect(),
         }
     }
@@ -136,7 +138,7 @@ impl<'a> Query<'a> {
 
     pub fn find(&self, text: &str) -> Option<Match> {
         match self {
-            Query::Word { word, family } => find_word(text, word, family),
+            Query::Word { word, known } => find_word(text, word, known),
             Query::Pattern { runs, lex } => {
                 let ranges = pieces(text).into_iter().find_map(|(from, to)| {
                     let mut ranges = find_runs(&word_spans(&text[from..to]), runs, 0, *lex)?;
@@ -166,36 +168,47 @@ fn typed(text: &str, ranges: &[Range], runs: &[Run]) -> bool {
 }
 
 /// The word or phrase in any form, or (a single word) any member of its family.
-fn find_word(text: &str, word: &str, known: &RefCell<HashMap<String, bool>>) -> Option<Match> {
+fn find_word(text: &str, word: &str, known: &RefCell<HashMap<String, Kinship>>) -> Option<Match> {
     let phrase: Vec<&str> = word.split_whitespace().collect();
     let words = tokens(text);
-    let mut ranges = Vec::new();
-    let mut itself = false;
-    for window in words.windows(phrase.len().max(1)) {
-        if window
-            .iter()
-            .zip(&phrase)
-            .all(|((_, _, t), p)| same_word(t, p))
-        {
-            ranges.push((window[0].0, window[window.len() - 1].1));
-            itself = true;
-        }
-    }
+    let (mut ranges, mut relatives) = (Vec::new(), Vec::new());
     if phrase.len() == 1 {
-        for (from, to, token) in &words {
-            let related = *known
-                .borrow_mut()
-                .entry(token.clone())
-                .or_insert_with(|| !same_word(token, word) && word_family::related(word, token));
-            if related {
-                ranges.push((*from, *to));
+        let mut known = known.borrow_mut();
+        for (from, to, token) in words {
+            let kinship = match known.get(&token) {
+                Some(kinship) => *kinship,
+                None => {
+                    let kinship = if same_word(&token, word) {
+                        Kinship::Itself
+                    } else if word_family::related(word, &token) {
+                        Kinship::Family
+                    } else {
+                        Kinship::Stranger
+                    };
+                    known.insert(token, kinship);
+                    kinship
+                }
+            };
+            match kinship {
+                Kinship::Itself => ranges.push((from, to)),
+                Kinship::Family => relatives.push((from, to)),
+                Kinship::Stranger => {}
+            }
+        }
+    } else {
+        for window in words.windows(phrase.len().max(1)) {
+            if window
+                .iter()
+                .zip(&phrase)
+                .all(|((_, _, t), p)| same_word(t, p))
+            {
+                ranges.push((window[0].0, window[window.len() - 1].1));
             }
         }
     }
-    (!ranges.is_empty()).then_some(Match {
-        ranges,
-        family: !itself,
-    })
+    let family = ranges.is_empty();
+    ranges.append(&mut relatives);
+    (!ranges.is_empty()).then_some(Match { ranges, family })
 }
 
 /// Whether the words between two runs may stand where the pattern leaves `gap`.

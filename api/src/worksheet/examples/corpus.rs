@@ -1,10 +1,12 @@
-//! The bundled corpora: Tatoeba (短句) and GUM (文章), read once into memory with an index of
-//! their words. The file is made by `research/example-corpora/build.py`, which says its lines.
+//! The bundled corpora: Tatoeba (短句), GUM and Global Voices (文章) and Gutenberg (文學), read
+//! once into memory with an index of their words. The file is made by
+//! `research/example-corpora/build.py`, which says its lines.
 
 use std::collections::{HashMap, HashSet};
 use std::io::Read;
 use std::sync::LazyLock;
 
+use super::lookup::Lookup;
 use super::query::{self, Match, Query};
 use super::{Hit, Shelf, ShelfHits, MOST_HITS};
 use crate::vocabulary::{self, Lexicon};
@@ -24,7 +26,7 @@ static CORPUS: LazyLock<Corpus> = LazyLock::new(|| {
 const TATOEBA_LICENCE: &str = "CC BY 2.0 FR";
 const PUBLIC_DOMAIN: &str = "Public domain";
 /// The corpora's shelves, in the order they are listed.
-const SHELVES: [Shelf; 2] = [Shelf::Daily, Shelf::Articles];
+const SHELVES: [Shelf; 3] = [Shelf::Daily, Shelf::Articles, Shelf::Stories];
 
 /// A piece of [`Corpus::text`].
 #[derive(Clone, Copy)]
@@ -39,11 +41,21 @@ enum Origin {
         id: u32,
         author: u32,
     },
-    /// `line`: the place in the document, from 0.
-    Gum {
+    /// A line of a document of the other datasets; `line`: its place in it, from 0.
+    Document {
         document: u32,
         line: u32,
     },
+}
+
+impl Origin {
+    /// What sentences of one kind are sorted and looked up by.
+    fn place(self) -> (u32, u32) {
+        match self {
+            Origin::Tatoeba { id, .. } => (id, 0),
+            Origin::Document { document, line } => (document, line),
+        }
+    }
 }
 
 /// A sentence that can be found. Its number is its place in [`Corpus::sentences`].
@@ -55,6 +67,7 @@ struct Sentence {
 }
 
 struct Document {
+    source: RealSource,
     name: String,
     title: String,
     author: String,
@@ -67,14 +80,18 @@ struct Document {
 struct Corpus {
     /// Every sentence's text, one after another.
     text: String,
-    /// Tatoeba's by their id, then GUM's examples.
+    /// Tatoeba's by their id, then the documents' examples in the file's order.
     sentences: Vec<Sentence>,
     /// How many of them are Tatoeba's.
     tatoeba: usize,
     authors: Vec<String>,
     documents: Vec<Document>,
+    /// `<source>:<name>`, as a key starts → the document.
+    named: HashMap<String, u32>,
     /// word → the sentences that have it, in order.
     index: HashMap<Box<str>, Vec<u32>>,
+    /// The words of `index`.
+    vocabulary: Lookup,
 }
 
 fn site_of(url: &str) -> String {
@@ -83,6 +100,7 @@ fn site_of(url: &str) -> String {
     let host = host.strip_prefix("www.").unwrap_or(host);
     match host {
         "en.wikinews.org" => "Wikinews",
+        "globalvoices.org" => "Global Voices",
         "openstax.org" => "OpenStax",
         other => other,
     }
@@ -93,6 +111,7 @@ fn licence_url(licence: &str) -> Option<&'static str> {
     match licence {
         TATOEBA_LICENCE => Some("https://creativecommons.org/licenses/by/2.0/fr/"),
         "CC BY 2.5" => Some("https://creativecommons.org/licenses/by/2.5/"),
+        "CC BY 3.0" => Some("https://creativecommons.org/licenses/by/3.0/"),
         "CC BY 4.0" => Some("https://creativecommons.org/licenses/by/4.0/"),
         _ => None,
     }
@@ -113,10 +132,20 @@ fn short_authors(authors: &str) -> String {
 }
 
 impl Document {
+    /// What the keys of its sentences start with.
+    fn key(&self) -> String {
+        format!("{}:{}", self.source.name(), self.name)
+    }
+
     /// 「Author, “Title”, Site, CC BY 4.0」.
     fn label(&self) -> String {
         let site = site_of(&self.url);
         let author = (self.author != site).then(|| short_authors(&self.author));
+        // Global Voices asks for a link to the post.
+        let site = match self.source {
+            RealSource::GlobalVoices => format!("{site} (globalvoices.org/?p={})", self.name),
+            _ => site,
+        };
         let licence = if self.licence == PUBLIC_DOMAIN {
             "public domain"
         } else {
@@ -165,7 +194,8 @@ impl Corpus {
                         },
                     });
                 }
-                ["G", name, title, author, url, licence] => documents.push(Document {
+                ["G", source, name, title, author, url, licence] => documents.push(Document {
+                    source: RealSource::named(source).expect("a dataset's name"),
                     name: name.to_string(),
                     title: title.to_string(),
                     author: author.to_string(),
@@ -183,7 +213,7 @@ impl Corpus {
                             long.push(Sentence {
                                 text: span,
                                 rank: rank(r),
-                                origin: Origin::Gum { document, line: at },
+                                origin: Origin::Document { document, line: at },
                             });
                             Some(span)
                         }
@@ -194,10 +224,7 @@ impl Corpus {
                 }
             }
         }
-        short.sort_by_key(|s| match s.origin {
-            Origin::Tatoeba { id, .. } => id,
-            Origin::Gum { .. } => u32::MAX,
-        });
+        short.sort_by_key(|s| s.origin.place());
         let tatoeba = short.len();
         let mut sentences = short;
         sentences.append(&mut long);
@@ -215,13 +242,17 @@ impl Corpus {
             }
         }
         index.values_mut().for_each(Vec::shrink_to_fit);
+        let vocabulary = Lookup::new(index.keys().cloned());
+        let named = (0..).zip(&documents).map(|(n, d)| (d.key(), n)).collect();
         Corpus {
             text,
             sentences,
             tatoeba,
             authors,
             documents,
+            named,
             index,
+            vocabulary,
         }
     }
 
@@ -232,43 +263,37 @@ impl Corpus {
     fn source(&self, n: u32) -> RealSource {
         match self.sentences[n as usize].origin {
             Origin::Tatoeba { .. } => RealSource::Tatoeba,
-            Origin::Gum { .. } => RealSource::Gum,
+            Origin::Document { document, .. } => self.documents[document as usize].source,
         }
     }
 
     fn key(&self, n: u32) -> String {
         match self.sentences[n as usize].origin {
             Origin::Tatoeba { id, .. } => format!("tatoeba:{id}"),
-            Origin::Gum { document, line } => format!(
-                "gum:{}:{}",
-                self.documents[document as usize].name,
-                line + 1
-            ),
+            Origin::Document { document, line } => {
+                format!("{}:{}", self.documents[document as usize].key(), line + 1)
+            }
         }
     }
 
     /// The sentence named `key`.
     fn find_key(&self, key: &str) -> Option<u32> {
-        let (tatoeba, gum) = self.sentences.split_at(self.tatoeba);
-        let n = if let Some(id) = key.strip_prefix("tatoeba:") {
-            let id: u32 = id.parse().ok()?;
-            tatoeba
-                .binary_search_by_key(&id, |s| match s.origin {
-                    Origin::Tatoeba { id, .. } => id,
-                    Origin::Gum { .. } => u32::MAX,
-                })
-                .ok()?
+        let (tatoeba, of_documents) = self.sentences.split_at(self.tatoeba);
+        let (list, first, place) = if let Some(id) = key.strip_prefix("tatoeba:") {
+            (tatoeba, 0, (id.parse().ok()?, 0))
         } else {
-            let (name, place) = key.strip_prefix("gum:")?.rsplit_once(':')?;
-            let at = place.parse::<u32>().ok()?.checked_sub(1)?;
-            self.tatoeba
-                + gum.iter().position(|s| match s.origin {
-                    Origin::Gum { document, line } => {
-                        line == at && self.documents[document as usize].name == name
-                    }
-                    Origin::Tatoeba { .. } => false,
-                })?
-        } as u32;
+            let (document, line) = key.rsplit_once(':')?;
+            let line = line.parse::<u32>().ok()?.checked_sub(1)?;
+            (
+                of_documents,
+                self.tatoeba,
+                (*self.named.get(document)?, line),
+            )
+        };
+        let at = list
+            .binary_search_by_key(&place, |s| s.origin.place())
+            .ok()?;
+        let n = (first + at) as u32;
         // 「tatoeba:007」 names nothing: a key is stored as it was given.
         (self.key(n) == key).then_some(n)
     }
@@ -279,7 +304,7 @@ impl Corpus {
                 "{}, Tatoeba #{id}, {TATOEBA_LICENCE}",
                 self.authors[author as usize]
             ),
-            Origin::Gum { document, .. } => self.documents[document as usize].label(),
+            Origin::Document { document, .. } => self.documents[document as usize].label(),
         }
     }
 
@@ -292,7 +317,7 @@ impl Corpus {
                 format!("https://tatoeba.org/en/sentences/show/{id}"),
                 TATOEBA_LICENCE.to_string(),
             ),
-            Origin::Gum { document, .. } => {
+            Origin::Document { document, .. } => {
                 let d = &self.documents[document as usize];
                 (
                     site_of(&d.url),
@@ -316,7 +341,7 @@ impl Corpus {
 
     /// The sentences before and after one of a document, as far as their text is there.
     fn around(&self, n: u32) -> (Option<String>, Option<String>) {
-        let Origin::Gum { document, line } = self.sentences[n as usize].origin else {
+        let Origin::Document { document, line } = self.sentences[n as usize].origin else {
             return (None, None);
         };
         let lines = &self.documents[document as usize].lines;
@@ -374,25 +399,35 @@ impl Corpus {
     }
 
     /// The corpora's shelves for one query: the word itself before its family, then the better
-    /// examples, then in the file's order; each text once.
+    /// examples. Among equals the documents take turns, so that no book or site fills a shelf;
+    /// then in the file's order. Each text once.
     fn search(
         &self,
         query: &Query,
         lex: Option<&Lexicon>,
         hidden: &HashSet<String>,
     ) -> Vec<ShelfHits> {
-        let vocabulary: Vec<&str> = self.index.keys().map(Box::as_ref).collect();
         let hidden: HashSet<u32> = hidden.iter().filter_map(|k| self.find_key(k)).collect();
-        let mut found: Vec<(u32, Match)> = self
-            .candidates(&query.wanted(&vocabulary))
+        let mut turns: HashMap<(bool, u8, u32), u32> = HashMap::new();
+        let mut found: Vec<_> = self
+            .candidates(&query.wanted(&self.vocabulary))
             .into_iter()
             .filter(|n| !hidden.contains(n))
             .filter_map(|n| {
-                let m = query.find(self.str(self.sentences[n as usize].text))?;
-                Some((n, m))
+                let s = &self.sentences[n as usize];
+                let m = query.find(self.str(s.text))?;
+                let turn = match s.origin {
+                    Origin::Tatoeba { .. } => 0,
+                    Origin::Document { document, .. } => {
+                        let turn = turns.entry((m.family, s.rank, document)).or_default();
+                        *turn += 1;
+                        *turn
+                    }
+                };
+                Some(((m.family, s.rank, turn, s.origin.place().1, n), m))
             })
             .collect();
-        found.sort_by_key(|(n, m)| (m.family, self.sentences[*n as usize].rank, *n));
+        found.sort_unstable_by_key(|(order, _)| *order);
         let mut shelves: Vec<ShelfHits> = SHELVES
             .into_iter()
             .map(|shelf| ShelfHits {
@@ -403,7 +438,7 @@ impl Corpus {
             })
             .collect();
         let mut seen = HashSet::new();
-        for (n, m) in found {
+        for ((.., n), m) in found {
             let shelf = Shelf::of(self.source(n));
             let letters = query::letters(self.str(self.sentences[n as usize].text));
             if !seen.insert((shelf as u8, letters)) {
@@ -458,25 +493,16 @@ fn level(text: &str, lex: &Lexicon) -> Option<u8> {
         .max()
 }
 
-/// The corpora's shelves of each query. Each gets a thread of its own: which words of the
-/// corpora belong to one of them takes some tens of milliseconds to find, and a teacher asks
-/// for up to twelve words at once.
+/// The corpora's shelves of each query.
 pub(super) fn search(
-    queries: Vec<Query>,
+    queries: &[Query],
     lex: Option<&Lexicon>,
     hidden: &HashSet<String>,
 ) -> Vec<Vec<ShelfHits>> {
-    let corpus = &*CORPUS;
-    std::thread::scope(|scope| {
-        let running: Vec<_> = queries
-            .into_iter()
-            .map(|query| scope.spawn(move || corpus.search(&query, lex, hidden)))
-            .collect();
-        running
-            .into_iter()
-            .map(|t| t.join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
-            .collect()
-    })
+    queries
+        .iter()
+        .map(|query| CORPUS.search(query, lex, hidden))
+        .collect()
 }
 
 pub(super) fn found(
@@ -496,11 +522,9 @@ pub(super) fn text_of(key: &str) -> Option<String> {
 
 /// The dataset a sentence's key names.
 pub(super) fn source_of(key: &str) -> RealSource {
-    if key.starts_with("gum:") {
-        RealSource::Gum
-    } else {
-        RealSource::Tatoeba
-    }
+    let name = key.split_once(':').map_or(key, |(name, _)| name);
+    // Only keys that named a sentence are stored.
+    RealSource::named(name).unwrap_or(RealSource::Tatoeba)
 }
 
 pub(super) fn warm_up() {

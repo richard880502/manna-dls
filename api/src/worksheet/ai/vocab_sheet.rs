@@ -21,8 +21,8 @@ use crate::worksheet::checks::vocab_sheet::{
 };
 use crate::worksheet::key_vocab::listed_pos_of;
 use crate::worksheet::{
-    Block, Chosen, Content, ExampleKind, Level, Objective, Output, RealSource, Settings, WordExtra,
-    WordStep, MSG_NEED_WORDS,
+    Block, Chosen, Content, ExampleKind, Level, Objective, Output, Settings, WordExtra, WordStep,
+    MSG_NEED_WORDS,
 };
 use crate::AppState;
 
@@ -143,8 +143,8 @@ fn word_list(facts: &[WordFacts]) -> String {
                 .sentence
                 .as_ref()
                 .map(|s| match f.real.as_ref().map(|r| r.source) {
-                    Some(RealSource::Exam) => format!("歷屆試題裡的句子：{s}"),
-                    Some(RealSource::Tatoeba | RealSource::Gum) => format!("真實例句：{s}"),
+                    Some(source) if source.is_corpus() => format!("真實例句：{s}"),
+                    Some(_) => format!("歷屆試題裡的句子：{s}"),
                     None => format!("文章裡的句子：{s}"),
                 })
                 .unwrap_or_else(|| "文章裡沒有這個字，請寫 context_sentence。".to_string());

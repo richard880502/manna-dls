@@ -3,14 +3,17 @@
 
 usage: python3 -I build.py RAW_DIR SYLLABLES.txt.gz OUT.tsv.gz
 
-RAW_DIR has tatoeba/eng_sentences_detailed.tsv.bz2, tatoeba/eng_sentences_in_lists.tsv.bz2 and
-gum/en_gum-ud-{train,dev,test}.conllu. The texts are never changed: a sentence is kept as it is
-or left out. The same inputs give the same bytes. See README.md for what is kept and why.
+RAW_DIR has tatoeba/eng_sentences_detailed.tsv.bz2, tatoeba/eng_sentences_in_lists.tsv.bz2,
+gum/en_gum-ud-{train,dev,test}.conllu, global_voices/posts/*.json (fetch_global_voices.py) and
+gutenberg/<number>.txt. The texts are never changed: a sentence is kept as it is or left out. The
+same inputs give the same bytes. See README.md for what is kept and why.
 """
 import bz2
 import collections
 import gzip
+import html
 import io
+import json
 import multiprocessing
 import pathlib
 import re
@@ -18,9 +21,13 @@ import sys
 
 HERE = pathlib.Path(__file__).parent
 PROOFREAD_LIST = "907"
-TOKEN_QUOTA, PAIR_QUOTA, FRAME_QUOTA = 20, 6, 60
+# How many sentences a word, a common pair of words and a frame get.
+TATOEBA_QUOTA = {"w": 20, "p": 6, "f": 60}
+ARTICLES_QUOTA = {"w": 12, "p": 2, "f": 40}
+STORIES_QUOTA = {"w": 10, "p": 2, "f": 40}
 FEWEST, MOST = 5, 18
 MOST_DOCUMENT = 30
+FEWEST_DOCUMENT = 6
 WORD = re.compile(r"[A-Za-z]+(?:['’][A-Za-z]+)*")
 # A whole sentence of plain characters.
 PLAIN = re.compile(r"^[\"“]?[A-Z][A-Za-z0-9 ,;:'’\"“”$%&.?!–—-]*[.?!][\"”]?$")
@@ -109,12 +116,13 @@ def tokens(text):
     return [w.lower().replace("’", "'") for w in WORD.findall(text)]
 
 
-def usable(text, words, most):
+def usable(text, words, most, fewest=FEWEST):
     return (
-        FEWEST <= len(words) <= most
+        fewest <= len(words) <= most
         and PLAIN.match(text) is not None
         and ".." not in text
         and text.count('"') % 2 == 0
+        and re.fullmatch(r"([^“”]*“[^“”]*”)*[^“”]*", text) is not None
         and not re.search(r"[A-Z]{4,}", text)
         and not BLOCKED(text)
     )
@@ -122,6 +130,195 @@ def usable(text, words, most):
 
 def one_good(text):
     return SEVERAL.search(text) is None and usable(text, tokens(text), MOST)
+
+
+# A full stop after these ends no sentence.
+SHORT = re.compile(
+    r"(?:\b(?:Mr|Mrs|Ms|Dr|St|Rs|Prof|Rev|Hon|Capt|Col|Gen|Lt|Sen|Gov|Jr|Sr|vs|No|Nos|Vol|Fig|pp?|ca?|approx|Inc|Ltd"
+    r"|Co|Corp|Dept|Univ|Assn|Ave|Blvd|Rd|Mt|Ft|e\.g|i\.e|cf|al|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sept?|Oct|Nov|Dec)"
+    r"|\b[A-Za-z]|\b[A-Z]\.[A-Z])\.$"
+)
+SENTENCE_END = re.compile(r"[.?!][\"”’')\]]*(?= +[\"“‘(\[]?[A-Z0-9])")
+
+
+def sentences(paragraph):
+    """The sentences of a paragraph, as they stand."""
+    at = 0
+    for m in SENTENCE_END.finditer(paragraph):
+        if not SHORT.search(paragraph[at:m.start() + 1]):
+            yield paragraph[at:m.end()].strip()
+            at = m.end()
+    if paragraph[at:].strip():
+        yield paragraph[at:].strip()
+
+
+# The books, all by authors who died before 1950: in the public domain in Taiwan and the United States.
+BOOKS = {
+    11: ("Alice's Adventures in Wonderland", "Lewis Carroll"),
+    45: ("Anne of Green Gables", "L. M. Montgomery"),
+    55: ("The Wonderful Wizard of Oz", "L. Frank Baum"),
+    113: ("The Secret Garden", "Frances Hodgson Burnett"),
+    271: ("Black Beauty", "Anna Sewell"),
+    289: ("The Wind in the Willows", "Kenneth Grahame"),
+    514: ("Little Women", "Louisa May Alcott"),
+    902: ("The Happy Prince and Other Tales", "Oscar Wilde"),
+    1661: ("The Adventures of Sherlock Holmes", "Arthur Conan Doyle"),
+    1874: ("The Railway Children", "E. Nesbit"),
+}
+
+
+# What books of a hundred years ago say of other peoples, of women, and of beating and poisons.
+DATED = re.compile(
+    r"\b(native (servants?|bearers?|women|men|people|boys?)|natives|(a|the) (native|black)(?=[.,;!?’ ]*$|’s|'s)|blacks"
+    r"|savages?|heathens?|gyps\w+|chinam[ae]n|irishm[ae]n|scotchm[ae]n|frenchm[ae]n|negro\w*|colou?red (man|men|woman|people)"
+    r"|white (man|men|people)|papists?|ayahs?|salaam\w*|rajahs?|hindoos?|hottentots?|lascars?|turks?\b(?!ey)|jews?"
+    r"|foreigners?|half-caste|wench|dunce|opium|cocaine|morphine|flog\w*|poison\w*|murder\w*|suicide|hanged|corpse"
+    r"|thrash\w*|whipping|whip (a|the|her|him|you) (child|girl|boy)|orphan asylum|lunatics?|feminine|womanly|unwomanly"
+    r"|(a|any) (woman|girl) (can|should|must|ought|is|never|always)|(the|all|most) (women|girls) (are|is|can|should|must))\b",
+    re.I,
+)
+# Speech spelt as it sounds, and dashes and stress as typewriters had them.
+SPELT = re.compile(
+    r"--|_|\b(tha|thee|thou|thy|ain[’']t|yer|ye|nowt|summat|wot|afore|shan|dunno|haf|fust|hev|jes|kak|dinn|oop|ennyworth"
+    r"|astar|kerwollowps|graidelest|muffings|punchtuation|mortyfied|bequeethe|mashay|testiment|tuddy|lessin|nargerie"
+    r"|effalunt|effacious|blarnerying|mismanagment|nyang|brekker|lawk|significating|comprenny|cloop|rung the"
+    r"|creeters?|bein|mester|weeny|cagey|cette|jeune|jolie|vous|salle"
+    r"|frere|allumettes|bubchen|bedeuten|zeiten|madamoiselle|chasseed"
+    r"|(they|we|you) was|(he|she|it) don[’']t|them (words|things|boys|girls)|me (wants?|loves?))\b"
+    # Cut endings (goin') but for a plural's, cut beginnings ('em), and cuts elsewhere (p'ison).
+    r"|\b\w{1,8}(?<!s)[’'](?![\w”\"])|(?<!\w)[’']\w|\w[’'](?!(s|t|d|ll|re|ve|m|clock)\b)\w",
+    re.I,
+)
+
+# Lines of verse run together.
+VERSE = re.compile(r"[a-z,;:—] (And|The|Which|Some|My|But|With|When|For|All|By|That|To|In|Its|Said|Or|Of|On|A|Dim|Then) [a-z]")
+
+
+def gutenberg(raw):
+    """The books, without what Project Gutenberg wrote around them."""
+    for number, (title, author) in BOOKS.items():
+        text = (raw / f"gutenberg/{number}.txt").read_text(encoding="utf-8-sig")
+        text = text.split("*** START OF", 1)[1].split("\n", 1)[1].split("*** END OF", 1)[0]
+        lines = []
+        for paragraph in re.split(r"\n\s*\n", text):
+            paragraph = " ".join(paragraph.split())
+            # Verse, headings and lists are set line by line; they end without a full stop.
+            if re.search(r"[.?!][\"”’')]*$", paragraph) and "[" not in paragraph:
+                lines.extend(None if DATED.search(t) else t for t in sentences(paragraph))
+            elif paragraph:
+                lines.append(None)
+        yield {
+            "source": "gutenberg", "id": str(number), "title": title, "author": author,
+            "url": f"https://www.gutenberg.org/ebooks/{number}", "licence": "Public domain",
+            "sentences": lines,
+        }
+
+
+# Posts taken over from others, which may have terms of their own.
+TAKEN_OVER = re.compile(
+    r"republish|re-publish|cross-?post|(originally|first) (published|appeared|posted)|partnership (agreement|with)"
+    r"|is (re)?posted here|content[- ]sharing|used with permission from the author"
+    r"|(post|article|story) (was|is) written (jointly )?by (?!the author)|co-?(written|authored) by|guest post by",
+    re.I,
+)
+# Lines about the post itself, and pictures' credits.
+ABOUT_POST = re.compile(
+    r"\b(global voices|rising voices|this (post|article|story|interview|piece|series)|photo(graph)? (by|from|courtesy)"
+    r"|image (by|from|courtesy)|screen ?shot|courtesy of|permission|creative commons|licen[sc]ed?|click|hashtag"
+    r"|retweet|tweet(s|ed)?|facebook|twitter|blogger|blog(s|ged)?|translat(ed|ion|or) (by|from)|see also|read more"
+    r"|here (is|are)|below|above|the following|video|editor|(his|her|their) post|gv)\b"
+    # Who speaks in an interview, and slips of the pen.
+    r"|^[A-Z][\w.’' ]{0,25}: |\b(?P<twice>the|a|an|to|of|in|is|and|for|as|with|on|this|are) (?P=twice)\b|\b(a|an) (the|make|an?)\b|\bin not\b"
+    r"|\b(the|a|an) (that|this|these|those|her|his|its|their|is|are|of)\b"
+    r"|\ba (?=[aeio])(?!(one|once|uni|eu)\b)(?!one-|once-)|\ban (?=[bcdfgjklmnpqrstvwxyz])"
+    r"|USD \$|\bhere and here\b|\bdonating\b|\bembedded\b",
+    re.I,
+)
+
+
+# News that needs a teacher beside it: conflicts of the day, party politics, addiction, sexual health.
+HEATED = re.compile(
+    r"\b(circumcis\w*|hiv|aids|qat|narco\w*|cartels?|drug (lords?|use|users|abuse|traffick\w*|deal\w*)|drugs? of abuse"
+    r"|inhalants?|alcohol(ic|ism|-addicted)|overdos\w*|gender.based violence|domestic violence|sexual\w*|abortions?"
+    r"|prostitut\w*|traffick(ed|ers|ing)|militants?|militias?|regimes?|opposition (party|leader|politician)s?|ruling party"
+    r"|socialist party|communist party|trump|putin|xi jinping|erdogan|chavez|chávez|maduro|palestin\w*|israel\w*|gaza"
+    r"|hamas|zionis\w*|war in ukraine|invasion|annex\w*|crimea|jihad\w*|isis|taliban|refugee plan|occupied territor\w*"
+    r"|incit\w+ violence|coup|airstrikes?|death toll|corpses?|bodies were|beheaded|suicides?|cremat\w*)\b",
+    re.I,
+)
+
+
+def paragraphs(markup):
+    """The running text of a post: no captions, quotations, lists or embedded posts."""
+    markup = re.sub(r"(?s)<(script|style|blockquote|figure|table|ul|ol|iframe)\b.*?</\1>", " ", markup)
+    markup = re.sub(r'(?s)<div[^>]*class="[^"]*(wp-caption|gv-pull|factbox|notes)[^"]*".*?</div>', " ", markup)
+    for inside in re.findall(r"(?s)<p\b[^>]*>(.*?)</p>", markup):
+        text = html.unescape(re.sub(r"<br ?/?>", " ", inside))
+        yield " ".join(re.sub(r"<[^>]+>", "", text).replace("\xa0", " ").split())
+
+
+def global_voices(raw):
+    """The posts of global_voices.tsv that are Global Voices' own."""
+    authors = {}
+    for line in (HERE / "global_voices.tsv").read_text(encoding="utf-8").splitlines():
+        number, author = line.split("\t")
+        authors[int(number)] = author
+    posts = {}
+    for path in sorted((raw / "global_voices/posts").glob("*.json")):
+        for post in json.loads(path.read_text(encoding="utf-8")):
+            posts[post["id"]] = post
+    for number, author in sorted(authors.items()):
+        post = posts[number]
+        body = post["content"]["rendered"]
+        title = " ".join(html.unescape(re.sub(r"<[^>]+>", "", post["title"]["rendered"])).split())
+        if TAKEN_OVER.search(re.sub(r"<[^>]+>", "", body)) or any(f(title) for f in (BLOCKED, GRIM.search, HEATED.search)):
+            continue
+        lines = []
+        for paragraph in paragraphs(body):
+            lines.extend(None if HEATED.search(t) else t for t in sentences(paragraph))
+            lines.append(None)
+        yield {
+            "source": "global_voices", "id": str(number), "title": title, "author": author,
+            "url": post["link"], "licence": "CC BY 3.0", "sentences": lines,
+        }
+
+
+def documents(found, scale, quota):
+    """The lines of documents that have far more sentences than we need: the chosen ones, and what
+    stands before and after each."""
+    found = list(found)
+    rows = []
+    for d, document in enumerate(found):
+        report = document["source"] == "global_voices"
+        for n, text in enumerate(document["sentences"]):
+            if (
+                text is not None
+                and usable(text, tokens(text), MOST_DOCUMENT, FEWEST_DOCUMENT)
+                # Someone else's words, or about the post.
+                and not (report and ('"' in text or "“" in text or ABOUT_POST.search(text)))
+                and (report or not (SPELT.search(text) or VERSE.search(text)))
+            ):
+                rows.append(((d, n), "", text))
+    # Read one by one and found wanting: left out here, so that nothing unread takes their place.
+    wanting = set((HERE / "left_out.txt").read_text(encoding="utf-8").splitlines())
+    chosen = {key: score for key, _, text, score in select(rows, scale, quota) if text not in wanting}
+    lines = []
+    for d, document in enumerate(found):
+        mine = [n for n in range(len(document["sentences"])) if (d, n) in chosen]
+        if not mine:
+            continue
+        beside = {m for n in mine for m in (n - 1, n + 1)}
+        lines.append("\t".join(["G"] + [document[k] for k in ("source", "id", "title", "author", "url", "licence")]))
+        for n, text in enumerate(document["sentences"][:mine[-1] + 2]):
+            if (d, n) in chosen:
+                lines.append(f"S\t{rank(chosen[d, n] / 3)}\t{text}")
+            elif n in beside and text and text not in wanting and not (BLOCKED(text) or "@" in text or "http" in text):
+                # Project Gutenberg marks italics with underscores.
+                lines.append(f"C\t{text.replace('_', '')}")
+            else:
+                lines.append("X")
+    print(f"  {sum(line[0] == 'G' for line in lines)} documents", file=sys.stderr)
+    return lines
 
 
 def tatoeba(raw):
@@ -201,7 +398,7 @@ def rank(score):
     return min(9, int(score))
 
 
-def select(rows, scale):
+def select(rows, scale, share):
     """The rows that give every word, every common pair of words and every frame its share, each
     with its score."""
     lists = [tokens(text) for _, _, text in rows]
@@ -242,7 +439,6 @@ def select(rows, scale):
             ):
                 wants[("f", a, b)].append(i)
     kept, has = set(), collections.Counter()
-    share = {"w": TOKEN_QUOTA, "p": PAIR_QUOTA, "f": FRAME_QUOTA}
     of = collections.defaultdict(list)
     for want, places in wants.items():
         if want[0] != "p" or len(places) >= 15:
@@ -278,9 +474,9 @@ def main():
         good = pool.map(one_good, (r[2] for r in every), chunksize=20_000)
     rows = [r for r, ok in zip(every, good) if ok]
     scale = Scale([text for _, _, text in rows], dictionary)
-    for key, author, text, score in select(rows, scale):
+    for key, author, text, score in select(rows, scale, TATOEBA_QUOTA):
         lines.append(f"T\t{key}\t{author}\t{rank(score)}\t{text}")
-    documents = found = 0
+    kept = found = 0
     for d in gum(raw):
         # A sentence that cannot be an example stays as context, unless it is blocked.
         rows = []
@@ -297,15 +493,18 @@ def main():
         good = sum(row[0] == "S" for row in rows)
         if good == 0:
             continue
-        documents += 1
+        kept += 1
         found += good
         credit = [d["title"], d["author"]]
         for slip, right in CREDIT_SLIPS:
             credit = [part.replace(slip, right) for part in credit]
-        head = [d["id"], *credit, d["sourceURL"], GENRES[d["genre"]]]
+        head = ["gum", d["id"], *credit, d["sourceURL"], GENRES[d["genre"]]]
         lines.append("\t".join(["G"] + [" ".join(h.split()) for h in head]))
         lines.extend(rows)
-    print(f"gum: {documents} documents, {found} examples", file=sys.stderr)
+    print(f"gum: {kept} documents, {found} examples", file=sys.stderr)
+    for source, quota in ((global_voices, ARTICLES_QUOTA), (gutenberg, STORIES_QUOTA)):
+        print(source.__name__, file=sys.stderr)
+        lines.extend(documents(source(raw), scale, quota))
     data = io.BytesIO()
     with gzip.GzipFile(fileobj=data, mode="wb", compresslevel=9, mtime=0) as z:
         z.write(("\n".join(lines) + "\n").encode())

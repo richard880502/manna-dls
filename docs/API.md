@@ -256,7 +256,7 @@
   - 產生
   - `POST /api/pattern-suggestions`
   - `POST /api/pattern-rule`
-- 例句：歷屆試題、日常短句、文章
+- 例句：歷屆試題、日常短句、文章、文學
   - 型別
   - `POST /api/example-sentences`
   - 印在學習單上

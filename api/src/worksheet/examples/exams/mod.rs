@@ -16,6 +16,7 @@ use matching::Found;
 use papers::Paper;
 pub use papers::{sync, sync_as, Row};
 
+use super::lookup::Lookup;
 use super::query::{self, Query};
 use super::{off_thread, queries, Asked, Hit, Shelf, ShelfHits, MOST_HITS};
 use crate::error::AppResult;
@@ -82,7 +83,7 @@ pub async fn search(
     let (lex_too, asked_too) = (lex.clone(), asked.clone());
     let wanted = off_thread(move || {
         let vocabulary: BTreeSet<&str> = words.iter().flatten().map(String::as_str).collect();
-        let vocabulary: Vec<&str> = vocabulary.into_iter().collect();
+        let vocabulary = Lookup::new(vocabulary);
         queries(&asked_too, lex_too.as_deref())
             .iter()
             .map(|(_, query)| query.wanted(&vocabulary))

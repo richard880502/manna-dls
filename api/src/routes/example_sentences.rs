@@ -78,6 +78,7 @@ pub async fn search(
             "exam": hits_on(&results, Shelf::Exam),
             "daily": hits_on(&results, Shelf::Daily),
             "articles": hits_on(&results, Shelf::Articles),
+            "stories": hits_on(&results, Shelf::Stories),
         }),
     )
     .await?;
