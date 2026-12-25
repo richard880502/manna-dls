@@ -170,6 +170,7 @@ describe("知識庫：課綱條目與詞彙", () => {
       ["tatoeba", "日常短句"],
       ["gum", "文章"],
       ["global_voices", "文章"],
+      ["voa", "文章"],
       ["gutenberg", "文學"],
     ] as const;
     signIn();

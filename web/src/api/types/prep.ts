@@ -549,7 +549,7 @@ export interface ExampleHit
   parts: { text: string; hit: boolean }[];
   /** 不是試題時，字裡最高的大考中心級別；null：沒有詞彙表或都查不到 */
   level: number | null;
-  /** 文章（GUM）前後的句子 */
+  /** 文章、文學前後的句子 */
   before: string | null;
   after: string | null;
 }

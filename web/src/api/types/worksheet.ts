@@ -60,8 +60,8 @@ export type WsWordStep =
   | "share"
   | "rate_again";
 
-/** Where a sentence comes from: the past exams, Tatoeba, GUM, Global Voices or Gutenberg. */
-export type ExampleSource = "exam" | "tatoeba" | "gum" | "global_voices" | "gutenberg";
+/** Where a sentence comes from: the past exams, Tatoeba, GUM, Global Voices, VOA or Gutenberg. */
+export type ExampleSource = "exam" | "tatoeba" | "gum" | "global_voices" | "voa" | "gutenberg";
 
 /**
  * 例句: what the client says of a pick; the server finds the sentence again and fills in the rest.
@@ -86,7 +86,7 @@ export interface ExampleCredit {
   url: string;
   licence: string;
   licence_url: string | null;
-  /** The licence asks for the author's name. */
+  /** The licence or the site asks for the source to be named. */
   attribution: boolean;
 }
 

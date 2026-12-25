@@ -17,6 +17,8 @@ C\tWater is dear.
 S\t5\tCities waste much of it.
 G\tglobal_voices\t832660\tSaving water\tAnn Lee\thttps://globalvoices.org/2024/01/02/saving-water/\tCC BY 3.0
 S\t6\tFarms waste water too.
+G\tvoa\t7040276\tMoon Crew Named\tVOA Learning English\thttps://learningenglish.voanews.com/a/moon-crew-named/7040276.html\tPublic domain
+S\t7\tRockets waste much fuel.
 G\tgutenberg\t11\tAlice's Adventures in Wonderland\tLewis Carroll\thttps://www.gutenberg.org/ebooks/11\tPublic domain
 C\tAlice sighed wearily.
 S\t2\tI think you might waste less time.
@@ -46,7 +48,8 @@ fn the_word_comes_before_its_family_then_the_better_example() {
             "gum:GUM_news_x:4",
             "gum:GUM_news_x:1",
             "gum:GUM_academic_y:2",
-            "global_voices:832660:1"
+            "global_voices:832660:1",
+            "voa:7040276:1"
         ]
     );
     assert_eq!(keys(&shelves[2]), ["gutenberg:11:2"]);
@@ -87,10 +90,28 @@ fn a_global_voices_label_links_the_post_and_a_book_is_public_domain() {
 }
 
 #[test]
+fn a_voa_article_is_public_domain_and_still_asks_for_credit() {
+    let shelves = search("waste", &[]);
+    let article = &shelves[1].hits[4];
+    assert_eq!(article.source, RealSource::Voa);
+    assert_eq!(
+        article.label,
+        "“Moon Crew Named”, VOA Learning English (learningenglish.voanews.com/a/7040276.html), public domain"
+    );
+    let credit = article.credit.as_ref().unwrap();
+    assert_eq!(credit.site, "VOA Learning English");
+    assert_eq!(
+        credit.url,
+        "https://learningenglish.voanews.com/a/moon-crew-named/7040276.html"
+    );
+    assert_eq!((credit.attribution, &credit.licence_url), (true, &None));
+}
+
+#[test]
 fn a_document_gives_its_neighbours_up_to_what_was_left_out() {
     let shelves = search("waste", &[]);
-    let [after_gap, first, academic, _] = &shelves[1].hits[..] else {
-        panic!("four hits");
+    let [after_gap, first, academic, _, _] = &shelves[1].hits[..] else {
+        panic!("five hits");
     };
     assert_eq!((&after_gap.before, &after_gap.after), (&None, &None));
     assert_eq!(first.before, None);
@@ -114,6 +135,7 @@ fn a_hidden_sentence_is_never_a_hit() {
             "tatoeba:13",
             "gum:GUM_news_x:4",
             "global_voices:832660:1",
+            "voa:7040276:1",
             "gutenberg:11:2",
             "gone:1",
         ],
@@ -196,7 +218,7 @@ fn a_public_domain_text_asks_for_no_name() {
 #[test]
 fn a_key_says_its_dataset() {
     use RealSource::*;
-    for source in [Exam, Tatoeba, Gum, GlobalVoices, Gutenberg] {
+    for source in [Exam, Tatoeba, Gum, GlobalVoices, Voa, Gutenberg] {
         assert_eq!(serde_json::to_value(source).unwrap(), source.name());
         assert_eq!(RealSource::named(source.name()), Some(source));
         assert_eq!(source_of(&format!("{}:1:2", source.name())), source);
@@ -212,7 +234,12 @@ fn the_whole_file_parses() {
         assert!(!matches!(d.source, RealSource::Exam | RealSource::Tatoeba));
     }
     assert_eq!(CORPUS.named.len(), CORPUS.documents.len());
-    for source in [RealSource::Gum, RealSource::Gutenberg] {
+    for source in [
+        RealSource::Gum,
+        RealSource::GlobalVoices,
+        RealSource::Voa,
+        RealSource::Gutenberg,
+    ] {
         assert!(CORPUS.documents.iter().any(|d| d.source == source));
     }
     for n in (0..CORPUS.sentences.len() as u32).step_by(997) {

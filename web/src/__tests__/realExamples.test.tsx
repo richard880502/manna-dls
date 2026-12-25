@@ -101,6 +101,16 @@ const VOICES = corpus("global_voices:832660:1", "Farms ", "waste", " water.", {
     licence_url: "https://creativecommons.org/licenses/by/3.0/",
   }),
 });
+const VOA = corpus("voa:7040276:1", "Rockets ", "waste", " much fuel.", {
+  credit: credit({
+    site: "VOA Learning English",
+    title: "NASA Announces Moon Mission Astronauts",
+    author: "VOA Learning English",
+    url: "https://learningenglish.voanews.com/a/nasa-announces-moon-mission-astronauts/7040276.html",
+    licence: "Public domain",
+    licence_url: null,
+  }),
+});
 const BOOK = corpus("gutenberg:11:2", "You might ", "waste", " less time.", {
   credit: credit({
     site: "gutenberg.org",
@@ -441,8 +451,8 @@ describe("the four shelves", () => {
     expect(shelf(/文章/)).toBeChecked();
   });
 
-  it("has 文章 for Global Voices and 文學 for books, each with its title and terms", async () => {
-    const found = shelves({ articles: [ARTICLE, VOICES], stories: [BOOK] });
+  it("has 文章 for Global Voices and VOA and 文學 for books, each with its title and terms", async () => {
+    const found = shelves({ articles: [ARTICLE, VOICES, VOA], stories: [BOOK] });
     const api = mockApi(routes({ [`POST ${SEARCH}`]: answer([{ word: "waste", shelves: found }]) }));
     const user = userEvent.setup();
     open(WS_WORDS);
@@ -451,27 +461,32 @@ describe("the four shelves", () => {
     expect(tabs.map((tab) => tab.closest("label")!.textContent)).toEqual([
       "歷屆試題（0）",
       "日常短句（0）",
-      "文章（2）",
+      "文章（3）",
       "文學（1）",
     ]);
     expect(await row(VOICES.text)).toHaveAccessibleDescription("Saving water・Ann Lee・Global Voices・用字到第 3 級");
     expect(screen.getByRole("link", { name: "授權條款：CC BY 3.0" })).toBeInTheDocument();
+    expect(await row(VOA.text)).toHaveAccessibleDescription(
+      "NASA Announces Moon Mission Astronauts・VOA Learning English・Public domain・用字到第 3 級",
+    );
     await user.click(await row(VOICES.text));
+    await user.click(await row(VOA.text));
 
     await user.click(shelf(/文學/));
     expect(await row(BOOK.text)).toHaveAccessibleDescription(
       "Alice's Adventures in Wonderland・Lewis Carroll・gutenberg.org・Public domain・用字到第 3 級",
     );
     await user.click(await row(BOOK.text));
-    expect(screen.getByText("已選 2 句（文章 1、文學 1）")).toBeInTheDocument();
-    // Only the licensed one asks for a source.
-    expect(screen.getByRole("checkbox", { name: "加入來源註記" })).toHaveAccessibleDescription(/選了 1 句/);
+    expect(screen.getByText("已選 3 句（文章 2、文學 1）")).toBeInTheDocument();
+    // The book asks for no source; VOA does, though it is in the public domain.
+    expect(screen.getByRole("checkbox", { name: "加入來源註記" })).toHaveAccessibleDescription(/選了 2 句/);
 
     await pick(user, "好了");
     await pick(user, "開始產生");
     await waitFor(() => expect(api.callsTo("POST", SESSIONS)).toHaveLength(1));
     expect((api.lastBody("POST", SESSIONS) as { options: { real_examples: unknown } }).options.real_examples).toEqual([
       { source: "global_voices", key: VOICES.key, text: VOICES.text, word: "waste" },
+      { source: "voa", key: VOA.key, text: VOA.text, word: "waste" },
       { source: "gutenberg", key: BOOK.key, text: BOOK.text, word: "waste" },
     ]);
   });
@@ -520,7 +535,7 @@ describe("the four shelves", () => {
     const note = screen.getByRole("checkbox", { name: "加入來源註記" });
     expect(note).not.toBeChecked();
     expect(note).toHaveAccessibleDescription(
-      "選了 1 句 CC BY 授權的例句，發給學生或公開分享時要註明出處，請勾選「加入來源註記」。",
+      "選了 1 句需要註明出處的例句，發給學生或公開分享時，請勾選「加入來源註記」。",
     );
     await user.click(note);
     expect(note).not.toHaveAccessibleDescription();

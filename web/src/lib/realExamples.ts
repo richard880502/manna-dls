@@ -46,6 +46,7 @@ const SHELF_OF: Record<ExampleSource, ExampleShelf> = {
   tatoeba: "daily",
   gum: "articles",
   global_voices: "articles",
+  voa: "articles",
   gutenberg: "stories",
 };
 export const shelfName = (shelf: ExampleShelf): string => SHELVES.find(([s]) => s === shelf)![1];
@@ -138,7 +139,7 @@ export const SHELF_PICKER = "例句來源";
 export const LEVEL_NOTE = "級別依大考中心高中英文參考詞彙表比對，不是官方的難度評定。";
 export const ADD_NOTE = "加入來源註記";
 export const attributionHint = (n: number): string =>
-  `選了 ${n} 句 CC BY 授權的例句，發給學生或公開分享時要註明出處，請勾選「${ADD_NOTE}」。`;
+  `選了 ${n} 句需要註明出處的例句，發給學生或公開分享時，請勾選「${ADD_NOTE}」。`;
 export const OPEN_SOURCE = "看原文";
 export const LICENCE = "授權條款";
 export const CONTEXT = "看前後文";
