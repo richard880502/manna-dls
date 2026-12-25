@@ -14,7 +14,6 @@ use crate::cefr::{self, Cefr};
 use crate::vocabulary::{self, Lexicon};
 use crate::worksheet::{
     ExampleKind, ExampleSource, PatternApproach, PatternAsk, PatternExample, RealExample,
-    RealSource,
 };
 
 const ABOUT_CONTRAST: &str = "How is the last sentence different?";
@@ -171,9 +170,10 @@ fn push_picked(list: &mut Vec<PatternExample>, picked: &[RealExample]) {
     for pick in picked.iter().filter(|p| p.kind == ExampleKind::Sentence) {
         let example = PatternExample {
             text: pick.text.clone(),
-            source: match pick.source {
-                RealSource::Exam => ExampleSource::Exam,
-                RealSource::Tatoeba | RealSource::Gum => ExampleSource::Corpus,
+            source: if pick.source.is_corpus() {
+                ExampleSource::Corpus
+            } else {
+                ExampleSource::Exam
             },
             paragraph_id: None,
             label: pick.printed_source().map(str::to_string),

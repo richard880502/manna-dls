@@ -40,7 +40,7 @@ export const prepApi = {
   suggestPatterns: (body: PatternSuggestionRequest) => post<PatternSuggestionResult>("/pattern-suggestions", body),
   /** 句型學習單：請 Manna 整理句型的規則 */
   patternRule: (body: PatternRuleRequest) => post<PatternRuleResult>("/pattern-rule", body),
-  /** 單字／句型學習單：找例句（歷屆試題、日常短句、文章；不用 AI） */
+  /** 單字／句型學習單：找例句（歷屆試題、日常短句、文章、文學；不用 AI） */
   searchExampleSentences: (body: ExampleSentenceRequest) => post<ExampleResults>("/example-sentences", body),
   /** 草擬目標進行中的步驟（用送出時的 progress_id） */
   objectiveDraftProgress: (key: string) =>

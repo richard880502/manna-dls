@@ -39,8 +39,15 @@ export const SHELVES: ReadonlyArray<readonly [ExampleShelf, string]> = [
   ["exam", "歷屆試題"],
   ["daily", "日常短句"],
   ["articles", "文章"],
+  ["stories", "文學"],
 ];
-const SHELF_OF: Record<ExampleSource, ExampleShelf> = { exam: "exam", tatoeba: "daily", gum: "articles" };
+const SHELF_OF: Record<ExampleSource, ExampleShelf> = {
+  exam: "exam",
+  tatoeba: "daily",
+  gum: "articles",
+  global_voices: "articles",
+  gutenberg: "stories",
+};
 export const shelfName = (shelf: ExampleShelf): string => SHELVES.find(([s]) => s === shelf)![1];
 export const shelfOf = (pick: { source?: ExampleSource }): ExampleShelf => SHELF_OF[pick.source ?? "exam"];
 export const fromCorpus = (pick: ExamplePick): boolean => shelfOf(pick) !== "exam";
@@ -162,7 +169,7 @@ export function sourceLine(e: Pick<PickedExample, "source" | "label" | "no" | "b
       .join("・");
   }
   return [
-    e.source === "gum" ? credit.title : null,
+    credit.title,
     credit.author === credit.site ? null : credit.author,
     credit.site,
     // One with its terms on the web is a link beside 看原文.

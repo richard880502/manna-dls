@@ -165,6 +165,26 @@ describe("permissions", () => {
 });
 
 describe("知識庫：課綱條目與詞彙", () => {
+  it("names the shelf of each hidden sentence", async () => {
+    const sources = [
+      ["tatoeba", "日常短句"],
+      ["gum", "文章"],
+      ["global_voices", "文章"],
+      ["gutenberg", "文學"],
+    ] as const;
+    signIn();
+    mockApi({
+      ...knowledgeRoutes(),
+      "GET /api/admin/hidden-examples": {
+        items: sources.map(([source]) => ({ key: `${source}:1`, text: `From ${source}.`, source, hidden_at: "2026-12-01T08:00:00Z" })),
+      },
+    });
+    renderApp("/knowledge?tab=curriculum");
+    for (const [source, name] of sources) {
+      expect((await screen.findByText(`From ${source}.`)).closest("li")).toHaveTextContent(name);
+    }
+  });
+
   it("lists the hidden sentences and shows one again", async () => {
     let items = [{ key: "tatoeba:1276", text: "Do not waste food.", source: "tatoeba", hidden_at: "2026-12-01T08:00:00Z" }];
     signIn();

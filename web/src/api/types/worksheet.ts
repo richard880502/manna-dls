@@ -60,8 +60,8 @@ export type WsWordStep =
   | "share"
   | "rate_again";
 
-/** Where a sentence comes from: the past exams, Tatoeba or GUM. */
-export type ExampleSource = "exam" | "tatoeba" | "gum";
+/** Where a sentence comes from: the past exams, Tatoeba, GUM, Global Voices or Gutenberg. */
+export type ExampleSource = "exam" | "tatoeba" | "gum" | "global_voices" | "gutenberg";
 
 /**
  * 例句: what the client says of a pick; the server finds the sentence again and fills in the rest.

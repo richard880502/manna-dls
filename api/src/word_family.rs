@@ -185,6 +185,19 @@ impl Table {
         out
     }
 
+    /// Every word that may be [`Table::joined`] to `a`, and `a` itself; some are not.
+    fn near(&self, a: u32) -> Vec<u32> {
+        let mut out = vec![a];
+        for line in self.lines_of(a) {
+            out.extend(self.families.iter().filter(|f| f.1 == line).map(|f| f.0));
+        }
+        for first in self.links(a) {
+            out.push(first.other);
+            out.extend(self.links(first.other).iter().map(|second| second.other));
+        }
+        out
+    }
+
     /// Same line of the hand-written list, or at most two steps apart in the table.
     fn joined(&self, a: u32, b: u32) -> bool {
         if self.lines_of(a).any(|x| self.lines_of(b).any(|y| x == y)) {
@@ -220,6 +233,20 @@ pub fn related(a: &str, b: &str) -> bool {
     first
         .iter()
         .any(|&x| second.iter().any(|&y| x == y || TABLE.joined(x, y)))
+}
+
+/// The table's numbers of the words `word` may be a form of. Words are [`related`] only when a
+/// number here of one is a [`kin`] of the other.
+pub fn forms(word: &str) -> Vec<u32> {
+    single_word(word).map_or_else(Vec::new, |w| TABLE.forms(&w))
+}
+
+/// The numbers a relative of `word` may have among its [`forms`].
+pub fn kin(word: &str) -> Vec<u32> {
+    forms(word)
+        .into_iter()
+        .flat_map(|f| TABLE.near(f))
+        .collect()
 }
 
 /// (prefix, base, suffix): one of the two affixes is set.

@@ -540,8 +540,8 @@ export interface PatternRuleResult {
 /** POST /api/example-sentences：words 和 pattern 擇一 */
 export type ExampleSentenceRequest = { words: string[] } | { pattern: string };
 
-/** 歷屆試題 (exam)、日常短句 (daily)、文章 (articles). */
-export type ExampleShelf = "exam" | "daily" | "articles";
+/** 歷屆試題 (exam)、日常短句 (daily)、文章 (articles)、文學 (stories). */
+export type ExampleShelf = "exam" | "daily" | "articles" | "stories";
 
 export interface ExampleHit
   extends Pick<RealExample, "source" | "material_id" | "key" | "text" | "kind" | "blank" | "label" | "no" | "credit"> {
@@ -566,7 +566,7 @@ export interface ShelfHits {
 export interface ExampleGroup {
   /** 句型是 null（只有一組） */
   word: string | null;
-  /** 固定三個，依 exam、daily、articles */
+  /** 固定四個，依 exam、daily、articles、stories（舊草稿可能只有三個） */
   shelves: ShelfHits[];
 }
 

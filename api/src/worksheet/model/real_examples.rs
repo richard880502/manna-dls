@@ -2,6 +2,7 @@
 //! question of an exam paper, or a sentence of a corpus, with where it is from. The client names
 //! them; only the server fills in the source (`worksheet::examples`).
 
+use serde::de::value::{Error as NameError, StrDeserializer};
 use serde::{Deserialize, Serialize};
 
 use super::Item;
@@ -29,6 +30,30 @@ pub enum RealSource {
     Exam,
     Tatoeba,
     Gum,
+    GlobalVoices,
+    Gutenberg,
+}
+
+impl RealSource {
+    /// A sentence of a bundled corpus, not of an exam paper.
+    pub fn is_corpus(self) -> bool {
+        self != RealSource::Exam
+    }
+
+    /// What a dataset is called on the wire, in the data file and at the front of a key.
+    pub fn name(self) -> &'static str {
+        match self {
+            RealSource::Exam => "exam",
+            RealSource::Tatoeba => "tatoeba",
+            RealSource::Gum => "gum",
+            RealSource::GlobalVoices => "global_voices",
+            RealSource::Gutenberg => "gutenberg",
+        }
+    }
+
+    pub fn named(name: &str) -> Option<RealSource> {
+        RealSource::deserialize(StrDeserializer::<NameError>::new(name)).ok()
+    }
 }
 
 /// Where a corpus sentence is from, and under which licence it may be shared.
@@ -124,7 +149,7 @@ impl RealExample {
 
     /// The source a sheet prints, if it prints one: the one place that decides it.
     pub fn printed_source(&self) -> Option<&str> {
-        (self.source == RealSource::Exam || self.note).then_some(self.label.as_str())
+        (!self.source.is_corpus() || self.note).then_some(self.label.as_str())
     }
 
     /// What stands directly after the sentence on a sheet.

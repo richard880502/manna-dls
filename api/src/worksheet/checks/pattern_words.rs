@@ -346,10 +346,15 @@ const FUNCTION_WORDS: [&str; 30] = [
     "with", "there", "here",
 ];
 
+/// Whether the forms of `word` are a list of their own, not made by inflecting it.
+pub(crate) fn is_closed_word(word: &str) -> bool {
+    matches!(word, "a" | "an" | "have" | "had" | "would" | "will") || BE.contains(&word)
+}
+
 /// Whether `token` is the fixed word `word` in a search: the word, one of its own forms, but
 /// not a word it only looks like (「founded」 is not 「found」, the past of 「find」).
 pub(crate) fn is_fixed_word(token: &str, word: &str) -> bool {
-    if matches!(word, "a" | "an" | "have" | "had" | "would" | "will") || BE.contains(&word) {
+    if is_closed_word(word) {
         return is_word(token, word);
     }
     if token == word {
