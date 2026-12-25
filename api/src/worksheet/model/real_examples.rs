@@ -31,6 +31,7 @@ pub enum RealSource {
     Tatoeba,
     Gum,
     GlobalVoices,
+    Voa,
     Gutenberg,
 }
 
@@ -47,6 +48,7 @@ impl RealSource {
             RealSource::Tatoeba => "tatoeba",
             RealSource::Gum => "gum",
             RealSource::GlobalVoices => "global_voices",
+            RealSource::Voa => "voa",
             RealSource::Gutenberg => "gutenberg",
         }
     }
@@ -66,7 +68,7 @@ pub struct Credit {
     pub url: String,
     pub licence: String,
     pub licence_url: Option<String>,
-    /// The licence asks for the author's name.
+    /// The licence or the site asks for the source to be named.
     pub attribution: bool,
 }
 

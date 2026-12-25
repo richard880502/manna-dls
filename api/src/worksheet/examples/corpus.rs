@@ -1,5 +1,5 @@
-//! The bundled corpora: Tatoeba (短句), GUM and Global Voices (文章) and Gutenberg (文學), read
-//! once into memory with an index of their words. The file is made by
+//! The bundled corpora: Tatoeba (短句), GUM, Global Voices and VOA Learning English (文章) and
+//! Gutenberg (文學), read once into memory with an index of their words. The file is made by
 //! `research/example-corpora/build.py`, which says its lines.
 
 use std::collections::{HashMap, HashSet};
@@ -101,6 +101,7 @@ fn site_of(url: &str) -> String {
     match host {
         "en.wikinews.org" => "Wikinews",
         "globalvoices.org" => "Global Voices",
+        "learningenglish.voanews.com" => "VOA Learning English",
         "openstax.org" => "OpenStax",
         other => other,
     }
@@ -141,9 +142,10 @@ impl Document {
     fn label(&self) -> String {
         let site = site_of(&self.url);
         let author = (self.author != site).then(|| short_authors(&self.author));
-        // Global Voices asks for a link to the post.
+        // Global Voices and VOA ask for a link to the post.
         let site = match self.source {
             RealSource::GlobalVoices => format!("{site} (globalvoices.org/?p={})", self.name),
+            RealSource::Voa => format!("{site} (learningenglish.voanews.com/a/{}.html)", self.name),
             _ => site,
         };
         let licence = if self.licence == PUBLIC_DOMAIN {
@@ -334,7 +336,8 @@ impl Corpus {
             author,
             url,
             licence_url: licence_url(&licence).map(str::to_string),
-            attribution: licence != PUBLIC_DOMAIN,
+            // VOA's text is in the public domain, but its site asks for credit.
+            attribution: licence != PUBLIC_DOMAIN || self.source(n) == RealSource::Voa,
             licence,
         }
     }

@@ -41,7 +41,7 @@ impl Shelf {
         match source {
             RealSource::Exam => Shelf::Exam,
             RealSource::Tatoeba => Shelf::Daily,
-            RealSource::Gum | RealSource::GlobalVoices => Shelf::Articles,
+            RealSource::Gum | RealSource::GlobalVoices | RealSource::Voa => Shelf::Articles,
             RealSource::Gutenberg => Shelf::Stories,
         }
     }

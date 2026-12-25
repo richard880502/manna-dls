@@ -509,9 +509,10 @@ async fn the_corpus_shelves_say_where_each_sentence_is_from() {
         for h in hits(&v, 0, name) {
             assert_eq!(joined(h), h["text"].as_str().unwrap());
             assert_eq!(h["material_id"], 0);
+            // VOA is in the public domain, but asks for credit.
             assert_eq!(
                 h["credit"]["attribution"],
-                json!(h["credit"]["licence"] != "Public domain")
+                json!(h["credit"]["licence"] != "Public domain" || h["source"] == "voa")
             );
         }
     }
@@ -551,7 +552,7 @@ async fn the_corpus_shelves_say_where_each_sentence_is_from() {
 
     // A sentence of a document: its title, its place and what stands around it.
     for (name, sources) in [
-        ("articles", &["gum", "global_voices"][..]),
+        ("articles", &["gum", "global_voices", "voa"][..]),
         ("stories", &["gutenberg"][..]),
     ] {
         let listed = hits(&v, 0, name);

@@ -1188,7 +1188,7 @@ interface WsJob { step: /* …既有… */ | "pattern"; }
 |---|---|---|
 | `exam` | 歷屆試題 | `exam`：平台教材裡的學測／統測英文試卷 |
 | `daily` | 日常短句 | `tatoeba`（Tatoeba） |
-| `articles` | 文章 | `gum`（GUM）、`global_voices`（Global Voices） |
+| `articles` | 文章 | `gum`（GUM）、`global_voices`（Global Voices）、`voa`（VOA Learning English） |
 | `stories` | 文學 | `gutenberg`（Gutenberg 的公有領域英文書） |
 
 歷屆試題以外的句子隨程式打包（`api/data/example_sentences.tsv.gz`），授權、來源和挑選方式見 [`research/example-corpora/README.md`](../../research/example-corpora/README.md)。伺服器啟動時在背景讀進記憶體並建字的索引（程式：`worksheet/examples/corpus.rs`）；資料庫只存隱藏了哪些句子。
@@ -1196,21 +1196,21 @@ interface WsJob { step: /* …既有… */ | "pattern"; }
 ## 型別
 
 ```ts
-type Source = "exam" | "tatoeba" | "gum" | "global_voices" | "gutenberg";
+type Source = "exam" | "tatoeba" | "gum" | "global_voices" | "voa" | "gutenberg";
 type Shelf = "exam" | "daily" | "articles" | "stories";
 interface Credit {
-  site: string;                     // 「Tatoeba」「Wikinews」「OpenStax」「Global Voices」，其他是網址的主機名稱（去掉 www.）
+  site: string;                     // 「Tatoeba」「Wikinews」「OpenStax」「Global Voices」「VOA Learning English」，其他是網址的主機名稱（去掉 www.）
   title: string | null;             // Tatoeba 是 null
   author: string;
   url: string;
   licence: string;                  // "CC BY 2.0 FR"｜"CC BY 2.5"｜"CC BY 3.0"｜"CC BY 4.0"｜"Public domain"
   licence_url: string | null;       // 公有領域是 null
-  attribution: boolean;             // 授權要求寫出作者
+  attribution: boolean;             // 授權或網站要求寫出處
 }
 interface RealExample {
   source: Source;
   material_id: number;              // exam：那份試卷；其他 0
-  key: string;                      // exam：""；`tatoeba:<id>`、`<source>:<文件>:<行>`（gum 的文件是 `GUM_news_clock`，global_voices 是文章編號，gutenberg 是電子書編號）
+  key: string;                      // exam：""；`tatoeba:<id>`、`<source>:<文件>:<行>`（gum 的文件是 `GUM_news_clock`，global_voices、voa 是文章編號，gutenberg 是電子書編號）
   text: string;                     // 原文
   kind: "sentence" | "question";    // question：整題含選項（只有 exam）
   blank: boolean;                   // 句子裡有要填的空格（只有 exam）
@@ -1230,6 +1230,7 @@ interface WorksheetSettings { /* … */ real_examples?: RealExample[]; }   // �
 - GUM：`作者, “標題”, 網站, CC BY 4.0`；作者就是網站名（Wikinews）時不寫作者；超過兩位（依逗號與「 and 」分）寫 `第一位 et al.`；公有領域寫 `public domain`。
 - Gutenberg：格式同 GUM，例如 `Lewis Carroll, “Alice's Adventures in Wonderland”, gutenberg.org, public domain`（網站故意寫網址，Project Gutenberg 這個名稱是商標）。
 - Global Voices：網站要求附短網址，`作者, “標題”, Global Voices (globalvoices.org/?p=832660), CC BY 3.0`；`credit.url` 仍是資料檔裡的完整網址。
+- VOA Learning English：網站要求註明出處，`“標題”, VOA Learning English (learningenglish.voanews.com/a/7040276.html), public domain`（作者就是網站名，不寫）；雖然是公有領域，`attribution` 仍是 true；`credit.url` 是資料檔裡的完整網址。
 
 用戶端只送 `{ source?, material_id?, key?, text, word?, note? }`（沒有 `source` 就是 `exam`，舊的勾選和舊版用戶端照舊）：`POST /api/prep-sessions` 與 `PATCH` 的 `options.real_examples`、`POST`／`PUT /api/worksheets` 的 `settings.real_examples`（整份取代；沒有這個欄位＝不改）。伺服器用試卷或 `key` 找到一字不差的那一句、確認它符合那個字或句型，自己填出處；用戶端說的出處一律不採用。找不到（含隱藏的句子）→ 400「有例句找不到原文了，請重新找一次。」。
 
@@ -1258,7 +1259,7 @@ interface ExampleHit {
   kind: "sentence" | "question"; blank: boolean;
   label: string; no: string; credit: Credit | null;
   level: number | null;             // 語料：句子裡的字在大考中心詞彙表的最高級（1–6）；沒有詞彙表或一個都查不到是 null
-  before: string | null;            // gum、global_voices、gutenberg：前一句；遇到沒收進檔案的句子就停
+  before: string | null;            // gum、global_voices、voa、gutenberg：前一句；遇到沒收進檔案的句子就停
   after: string | null;
 }
 ```
