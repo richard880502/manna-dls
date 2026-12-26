@@ -1100,7 +1100,9 @@ interface WsJob { step: /* …既有… */ | "words"; }
 
 ## 詞族資料
 
-詞族只採詞典確認的字：**MorphyNet**（英語衍生詞資料），授權 **CC BY-SA 3.0**；隨程式附的檔案 `api/data/word_families.txt.gz` 依同一授權。有匯入大考中心字表時，只留字表裡的字。不教拉丁字根。
+詞族只採詞典確認的字：**MorphyNet**（英語衍生詞資料），授權 **CC BY-SA 3.0**；隨程式附的檔案 `api/data/word_families.txt.gz` 依同一授權。有匯入大考中心字表時，只留字表裡的字。
+
+單字學習單 Part C（#687）每個字各用一個可修改、刪除與復原的鷹架。拆字依據 [Wiktionary 離線資料](../../research/word-parts/README.md)（CC BY-SA 4.0），收錄可核對的拉丁字根。沒有可靠拆法時只列詞族與詞性。預覽與 PDF 以粗框標出字根。舊的純文字鷹架仍依原文顯示。
 
 ---
 

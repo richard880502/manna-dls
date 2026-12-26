@@ -924,3 +924,67 @@ fn the_rule_prints_on_a_last_page_of_its_own() {
     let page_break = xml[..at].rfind("w:type=\"page\"").unwrap();
     assert!(page_break > xml.find("[1] Mrs. Lin").unwrap());
 }
+
+#[test]
+fn word_family_18_supports_span_pages_complete_with_thick_borders() {
+    let mut s = sheet(Audience::Student);
+    s.blocks[0].supports = (0..18)
+        .map(|i| SheetSupport {
+            words: Vec::new(),
+            kind_type: ScaffoldType::Instructional,
+            kind: "word".into(),
+            heading: "Word family".into(),
+            content: format!(
+                "Word: devotion{i}\nPrefix: de- (from)\nRoot: vot (vow)\nSuffix: -ion (makes a noun)\nFamily: devote (v.), devotion (n.)\nSource: Wiktionary{i}"
+            ),
+            layout: None,
+            added: None,
+        })
+        .collect();
+    let fonts = Fonts::new(None).unwrap();
+    let bank = ImageBank::new();
+    let mut l = Layout::new(&fonts, &bank);
+    layout_sheet(&mut l, &s);
+
+    let mut total_cards = 0usize;
+    let mut pages_with_cards = 0usize;
+    for page in &l.pages {
+        let text = page
+            .iter()
+            .filter_map(|op| {
+                if let Op::Text { text, .. } = op {
+                    Some(text.clone())
+                } else {
+                    None
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        let thick = page
+            .iter()
+            .filter(|op| matches!(op, Op::Line{width,..} if *width>=1.9))
+            .count();
+        for i in 0..18 {
+            assert_eq!(
+                text.lines()
+                    .any(|line| line == format!("Word: devotion{i}")),
+                text.lines()
+                    .any(|line| line == format!("Source: Wiktionary{i}"))
+            );
+        }
+        let cards_here = (0..18)
+            .filter(|&i| {
+                text.lines()
+                    .any(|line| line == format!("Word: devotion{i}"))
+            })
+            .count();
+        assert!(thick >= cards_here * 4);
+        total_cards += cards_here;
+        if cards_here > 0 {
+            pages_with_cards += 1;
+        }
+    }
+    assert_eq!(total_cards, 18);
+    assert!(pages_with_cards > 1);
+    assert!(pdf(&s).unwrap().starts_with(b"%PDF-"));
+}

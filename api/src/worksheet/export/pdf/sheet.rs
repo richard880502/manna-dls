@@ -9,6 +9,216 @@ use krilla::page::PageSettings;
 use krilla::paint::{Fill, Stroke};
 use krilla::text::TextDirection;
 use krilla::Document;
+
+// Measure the whole card before choosing a page. Legacy and oversized boxes use plain text.
+fn pdf_family(l: &mut Layout<'_>, s: &SheetSupport, body: Style) -> bool {
+    if s.heading != "Word family" {
+        return false;
+    }
+
+    const GAP: f32 = 14.0;
+    const PAD_X: f32 = 6.0;
+    const PAD_Y: f32 = 4.0;
+    const SPACING: f32 = 6.0;
+    const LABEL_GAP: f32 = 2.0;
+    const HEADER_SIZE: f32 = 12.0;
+    const CELL_SIZE: f32 = 10.0;
+    const FAMILY_SIZE: f32 = 10.0;
+    const SOURCE_SIZE: f32 = 8.0;
+
+    let mut word: Option<&str> = None;
+    let mut prefix: Option<&str> = None;
+    let mut root: Option<&str> = None;
+    let mut suffix: Option<&str> = None;
+    let mut family: Option<&str> = None;
+    let mut source: Option<&str> = None;
+
+    for raw in s.content.lines() {
+        let Some((key, value)) = raw.split_once(':') else {
+            return false;
+        };
+        let value = value.trim();
+        if value.is_empty() {
+            return false;
+        }
+        match key.trim() {
+            "Word" if word.is_none() => word = Some(value),
+            "Prefix" if prefix.is_none() => prefix = Some(value),
+            "Root" if root.is_none() => root = Some(value),
+            "Suffix" if suffix.is_none() => suffix = Some(value),
+            "Family" if family.is_none() => family = Some(value),
+            "Source" if source.is_none() => source = Some(value),
+            _ => return false,
+        }
+    }
+
+    let (Some(word), Some(family), Some(source)) = (word, family, source) else {
+        return false;
+    };
+    if (prefix.is_some() || suffix.is_some()) && root.is_none() {
+        return false;
+    }
+
+    let mut parts: Vec<(&str, bool, &str)> = Vec::new();
+    if let Some(value) = prefix {
+        parts.push(("Prefix", false, value));
+    }
+    if let Some(value) = root {
+        parts.push(("Root", true, value));
+    }
+    if let Some(value) = suffix {
+        parts.push(("Suffix", false, value));
+    }
+
+    let header_lines = l.wrap(
+        &format!("Word: {word}"),
+        Weight::Bold,
+        HEADER_SIZE,
+        CONTENT_W,
+    );
+
+    let cell_w = if parts.is_empty() {
+        0.0
+    } else {
+        (CONTENT_W - GAP * (parts.len() as f32 - 1.0)) / parts.len() as f32
+    };
+    let mut cells: Vec<(&str, bool, Vec<String>)> = Vec::new();
+    if !parts.is_empty() {
+        let inner_w = cell_w - 2.0 * PAD_X;
+        if cell_w <= 0.0 || inner_w <= 0.0 {
+            return false;
+        }
+        for (label, is_root, value) in parts {
+            let lines = l.wrap(value, Weight::Regular, CELL_SIZE, inner_w);
+            cells.push((label, is_root, lines));
+        }
+    }
+
+    let family_lines = l.wrap(
+        &format!("Family: {family}"),
+        Weight::Bold,
+        FAMILY_SIZE,
+        CONTENT_W,
+    );
+    let source_lines = l.wrap(
+        &format!("Source: {source}"),
+        Weight::Regular,
+        SOURCE_SIZE,
+        CONTENT_W,
+    );
+
+    let max_value_lines = cells.iter().map(|cell| cell.2.len()).max().unwrap_or(0);
+    let cell_h = if cells.is_empty() {
+        0.0
+    } else {
+        PAD_Y * 2.0
+            + Layout::line_height(CELL_SIZE)
+            + LABEL_GAP
+            + max_value_lines as f32 * Layout::line_height(CELL_SIZE)
+    };
+
+    let mut total = SPACING * 2.0 + header_lines.len() as f32 * Layout::line_height(HEADER_SIZE);
+    if !cells.is_empty() {
+        total += SPACING + cell_h;
+    }
+    total += SPACING
+        + family_lines.len() as f32 * Layout::line_height(FAMILY_SIZE)
+        + SPACING
+        + source_lines.len() as f32 * Layout::line_height(SOURCE_SIZE);
+    if total <= 0.0 || total > PAGE_ROOM {
+        return false;
+    }
+
+    l.ensure(total);
+    l.y += SPACING;
+
+    let header_style = Style {
+        size: HEADER_SIZE,
+        weight: Weight::Bold,
+        ..body
+    };
+    let label_style = Style {
+        size: CELL_SIZE,
+        weight: Weight::Bold,
+        ..body
+    };
+    let value_style = Style {
+        size: CELL_SIZE,
+        weight: Weight::Regular,
+        ..body
+    };
+    let family_style = Style {
+        size: FAMILY_SIZE,
+        weight: Weight::Bold,
+        ..body
+    };
+    let source_style = Style {
+        size: SOURCE_SIZE,
+        weight: Weight::Regular,
+        ..body
+    };
+
+    for line in &header_lines {
+        l.draw_line(line, MARGIN, header_style);
+        l.y += Layout::line_height(HEADER_SIZE);
+    }
+
+    if !cells.is_empty() {
+        l.y += SPACING;
+        let cell_top = l.y;
+        for (idx, (label, is_root, value_lines)) in cells.iter().enumerate() {
+            let x = MARGIN + idx as f32 * (cell_w + GAP);
+            if idx > 0 {
+                let cx = x - GAP / 2.0;
+                let cy = cell_top + cell_h / 2.0;
+                l.line((cx - 3.0, cy), (cx + 3.0, cy), 0.9, INK);
+                l.line((cx, cy - 3.0), (cx, cy + 3.0), 0.9, INK);
+            }
+            if *is_root {
+                l.line((x, cell_top), (x + cell_w, cell_top), 2.0, INK);
+                l.line(
+                    (x + cell_w, cell_top),
+                    (x + cell_w, cell_top + cell_h),
+                    2.0,
+                    INK,
+                );
+                l.line(
+                    (x + cell_w, cell_top + cell_h),
+                    (x, cell_top + cell_h),
+                    2.0,
+                    INK,
+                );
+                l.line((x, cell_top + cell_h), (x, cell_top), 2.0, INK);
+            } else {
+                l.rect(x, cell_top, cell_w, cell_h);
+            }
+            l.y = cell_top + PAD_Y;
+            l.draw_line(label, x + PAD_X, label_style);
+            l.y += Layout::line_height(CELL_SIZE) + LABEL_GAP;
+            for line in value_lines {
+                l.draw_line(line, x + PAD_X, value_style);
+                l.y += Layout::line_height(CELL_SIZE);
+            }
+        }
+        l.y = cell_top + cell_h + SPACING;
+    } else {
+        l.y += SPACING;
+    }
+
+    for line in &family_lines {
+        l.draw_line(line, MARGIN, family_style);
+        l.y += Layout::line_height(FAMILY_SIZE);
+    }
+    l.y += SPACING;
+    for line in &source_lines {
+        l.draw_line(line, MARGIN, source_style);
+        l.y += Layout::line_height(SOURCE_SIZE);
+    }
+
+    l.y += SPACING;
+    true
+}
+
 /// The height of `text` wrapped to `width` in `size`.
 fn text_height(l: &Layout<'_>, text: &str, weight: Weight, size: f32, width: f32) -> f32 {
     l.wrap(text, weight, size, width).len() as f32 * Layout::line_height(size)
@@ -52,6 +262,9 @@ fn head_height(l: &Layout<'_>, it: &SheetItem, teacher: bool) -> f32 {
 /// - a checklist: its heading, then a box to tick before each line;
 /// - anything else: 「Heading: first line」, then one line per line.
 fn pdf_support(l: &mut Layout<'_>, s: &SheetSupport, body: Style) {
+    if pdf_family(l, s, body) {
+        return;
+    }
     let lh = Layout::line_height(body.size);
     let heading = Style {
         weight: Weight::Bold,

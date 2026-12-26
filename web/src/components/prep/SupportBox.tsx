@@ -1,3 +1,4 @@
+import { WordFamilyCard } from "../worksheet/WordFamilyCard";
 import type { WsSheetSupport } from "../../api/types";
 
 /**
@@ -11,6 +12,9 @@ import type { WsSheetSupport } from "../../api/types";
  */
 export function SupportBox({ support }: { support: WsSheetSupport }) {
   const heading = support.heading ?? support.kind;
+  if (heading === "Word family" && support.content.startsWith("Word: ")) {
+    return <WordFamilyCard content={support.content} />;
+  }
   const layout = support.layout;
 
   return (

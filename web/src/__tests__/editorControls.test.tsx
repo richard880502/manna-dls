@@ -250,6 +250,36 @@ describe("report 1: choosing an answer format changes the sheet", { timeout: 20_
     expect(screen.getByRole("textbox", { name: "欄名 3（題目 3）" })).toHaveValue("What happened next?");
   });
 
+  it("edits and deletes a word-family scaffold persistently", async () => {
+    const content = plain();
+    const b = content.blocks[0]!;
+    b.scaffolds = [{
+      id: "vs-family-s1",
+      type: "instructional",
+      kind: "標示關鍵概念或字彙",
+      heading: "Word family",
+      content: "Word: devotion\nPrefix: de- (from)\nRoot: vot (vow)\nSuffix: -ion (makes a noun)\nFamily: devote (v.), devotion (n.)\nSource: Wiktionary (CC BY-SA 4.0)",
+      steps: [],
+      levels: ["standard"],
+      auto: false,
+      origin: "ai",
+    }];
+    const srv = worksheetServer(editorState(content));
+    const user = userEvent.setup();
+    const view = renderApp("/worksheets/5");
+    const field = await screen.findByDisplayValue("vot (vow)");
+    await user.clear(field);
+    await user.type(field, "vot (promise)");
+    await settleWorksheet();
+    expect(srv.now().content.blocks[0]?.scaffolds[0]?.content).toContain("vot (promise)");
+    view.unmount();
+    renderApp("/worksheets/5");
+    await screen.findByDisplayValue("vot (promise)");
+    await user.click(screen.getByRole("button", { name: "刪除鷹架 標示關鍵概念或字彙" }));
+    await settleWorksheet();
+    expect(srv.now().content.blocks[0]?.scaffolds).toEqual([]);
+  });
+
   it("generates choices, saves the answer, preserves manual A on retry, and tracks then clears the correct answer", async () => {
     const user = userEvent.setup();
     let calls = 0;
