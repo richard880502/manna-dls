@@ -1,17 +1,12 @@
 import type { WsItem, WsLevel } from "../../api/types";
 import type { SheetSelection } from "../../lib/blockRevise";
-import { frameShown, hintLabel, hintLevel } from "../../lib/worksheet";
+import { decideSuggestion, frameShown, hintLabel, hintLevel, waitingSuggestion, type HelpField } from "../../lib/worksheet";
 import { OptionalRow } from "./OptionalRow";
 
 const FRAME_PLACEHOLDER = "例：Hello, everyone. My answer is ___ because ___. Thank you.";
 const HINT_PLACEHOLDER = "給需要的學生的英文提示：去哪裡找、注意什麼";
 
-type Field = "hint" | "frame";
-
-const SUGGESTION = {
-  hint: { key: "suggested_start", name: "怎麼開始" },
-  frame: { key: "suggested_share", name: "怎麼分享" },
-} as const;
+const SUGGESTION_NAME = { hint: "怎麼開始", frame: "怎麼分享" } as const;
 
 /**
  * The question's own hint and sentence frame. On a 差異化學習單 they are the 一般版's 怎麼開始 and
@@ -48,7 +43,7 @@ export function QuestionHelp({
   // The sentence frame is offered under every question where it prints (every question is shared
   // aloud, issue #272).
   const framePrints = frameShown(level, levels);
-  const rowProps = (field: Field) => ({
+  const rowProps = (field: HelpField) => ({
     no,
     disabled,
     polish: { field: "item_support", kind: field, block_id: blockId, item_id: item.id } as const,
@@ -56,15 +51,11 @@ export function QuestionHelp({
     onChange: (text: string) => onChange((it) => ({ ...it, [field]: text })),
   });
 
-  const suggestion = (field: Field) => {
-    const { key, name } = SUGGESTION[field];
-    const text = item[key]?.trim();
-    if (level !== "standard" || !text || (item[field] ?? "").trim() !== "") return null;
-    const decide = (take: boolean) =>
-      onChange((it) => {
-        const { [key]: _gone, ...rest } = it;
-        return take ? { ...rest, [field]: text } : rest;
-      });
+  const suggestion = (field: HelpField) => {
+    const name = SUGGESTION_NAME[field];
+    const text = waitingSuggestion(item, field, level);
+    if (text === null) return null;
+    const decide = (take: boolean) => onChange((it) => decideSuggestion(it, field, take));
     return (
       <p className="ws-suggest" lang="zh-Hant">
         <span>

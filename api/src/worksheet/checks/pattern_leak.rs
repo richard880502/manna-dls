@@ -26,7 +26,7 @@ static NOTATION: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 /// Single words too ordinary to say anything about a pattern on their own.
-const ORDINARY: [&str; 14] = [
+pub(super) const ORDINARY: [&str; 14] = [
     "a", "an", "the", "to", "of", "so", "as", "if", "that", "which", "what", "when", "how", "be",
 ];
 

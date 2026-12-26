@@ -2,6 +2,7 @@
 //! sentence of it (「so … that」, 「not only … but also」), as opposed to the places a sentence
 //! fills (S, V, adj., clause). A pattern named only by grammar terms (「past perfect」) has none.
 
+use super::pattern_leak::ORDINARY;
 use super::sheet_text::{same_word, tokens};
 use crate::vocabulary::{inflection_candidates, irregular_verb_bases};
 use crate::word_family::NOT_INFLECTED;
@@ -349,6 +350,14 @@ const FUNCTION_WORDS: [&str; 30] = [
 /// Whether the forms of `word` are a list of their own, not made by inflecting it.
 pub(crate) fn is_closed_word(word: &str) -> bool {
     matches!(word, "a" | "an" | "have" | "had" | "would" | "will") || BE.contains(&word)
+}
+
+/// Whether a fixed word is so common that a text with it does not show the pattern.
+pub(crate) fn is_everyday_word(word: &str) -> bool {
+    const MORE: [&str; 11] = [
+        "it", "in", "on", "at", "for", "with", "by", "not", "and", "or", "but",
+    ];
+    is_closed_word(word) || ORDINARY.contains(&word) || MORE.contains(&word)
 }
 
 /// Whether `token` is the fixed word `word` in a search: the word, one of its own forms, but

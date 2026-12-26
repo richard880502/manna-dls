@@ -128,8 +128,15 @@ pub(super) const SCAFFOLD_CHECKS: [&str; 8] = [
 /// sentence-frame box have joined it.
 const MAX_STEPS_WITH_DIRECTIONS: usize = 8;
 
+/// Whether what follows a gloss is a word (or a blank, or something in brackets), which needs a
+/// space before it; punctuation does not.
+pub(super) fn word_follows(rest: &str) -> bool {
+    rest.starts_with(|c: char| c.is_alphanumeric() || "_(（“‘".contains(c))
+}
+
 /// `text` without its parenthesised Chinese glosses ("routine (常規)", "routine（常規）"), when
-/// that leaves English only; `None` when there is Chinese elsewhere too.
+/// that leaves English only; `None` when there is Chinese elsewhere too. The words on both sides
+/// of a gloss stay apart (「badges(徽章)are」, #689).
 pub fn without_cjk_glosses(text: &str) -> Option<String> {
     let mut out = String::new();
     let mut rest = text;
@@ -138,15 +145,18 @@ pub fn without_cjk_glosses(text: &str) -> Option<String> {
         let close = after.find([')', '）'])?;
         let inner = &after[after.chars().next()?.len_utf8()..close];
         out.push_str(&rest[..open]);
+        rest = &after[close + after[close..].chars().next()?.len_utf8()..];
         if english_only(inner) {
-            out.push_str(&after[..close + after[close..].chars().next()?.len_utf8()]);
+            out.push_str(&after[..after.len() - rest.len()]);
         } else {
             // Drop the space before the gloss too.
             while out.ends_with(' ') {
                 out.pop();
             }
+            if word_follows(rest) {
+                out.push(' ');
+            }
         }
-        rest = &after[close + after[close..].chars().next()?.len_utf8()..];
     }
     out.push_str(rest);
     let out = out.trim().to_string();

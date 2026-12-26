@@ -446,6 +446,23 @@ async fn a_differentiated_vocabulary_sheet_keeps_the_rating_and_sharing() {
         sheets[1]["blocks"][4]["items"][0]["prompt"]
     );
 
+    // The sentences are the students' own: no frame has the word, or a sentence to fill in.
+    let write = block(&next, "write").unwrap();
+    for (item, word) in write["items"].as_array().unwrap().iter().zip(WORDS) {
+        let tiers = &item["tiers"];
+        let shares = [
+            &tiers[0]["share"],
+            &tiers[1]["share"],
+            &item["suggested_share"],
+        ]
+        .map(|s| s.as_str().unwrap());
+        for share in shares {
+            assert!(share.contains("My sentence is ___"), "{share}");
+            assert!(!share.contains(word), "{share}");
+        }
+        assert!(tiers[0]["start"].as_array().unwrap().len() >= 2, "{item}");
+    }
+
     // A block made again is in every version.
     let old = block(&next, "write").unwrap()["id"].as_str().unwrap();
     app.regenerate_block(&t, id, old).await;
@@ -457,6 +474,41 @@ async fn a_differentiated_vocabulary_sheet_keeps_the_rating_and_sharing() {
             "{level}"
         );
     }
+}
+
+#[tokio::test]
+async fn a_block_split_over_calls_gets_its_steps_from_the_first_one() {
+    let app = test_app!();
+    let t = app.teacher("T-VOC-8", "general").await;
+    let words: Vec<&str> = WORDS.into_iter().chain(["window", "corner"]).collect();
+    let state = made(&app, &t, json!({ "words": words }), "").await;
+    let id = state["id"].as_i64().unwrap();
+    let next = app.differentiate(&t, id).await;
+    let write = block(&next, "write").unwrap()["id"].as_str().unwrap();
+    let calls: Vec<Value> = sqlx::query_scalar(
+        "SELECT output FROM ai_interactions
+          WHERE worksheet_id = $1 AND module = 'worksheet_differentiate' ORDER BY id",
+    )
+    .bind(id)
+    .fetch_all(&app.db)
+    .await
+    .unwrap();
+    let asked = |output: &Value| {
+        let items = output["items"].as_array().unwrap();
+        items
+            .iter()
+            .any(|i| i["id"].as_str().unwrap().starts_with(write))
+    };
+    let with_write: Vec<&Value> = calls.iter().filter(|o| asked(o)).collect();
+    assert_eq!(with_write.len(), 2, "seven questions, five a call");
+    let wrote: Vec<bool> = with_write
+        .iter()
+        .map(|o| {
+            let steps = o["steps"].as_array();
+            steps.is_some_and(|s| s.iter().any(|s| s["block"].as_str() == Some(write)))
+        })
+        .collect();
+    assert_eq!(wrote, [true, false]);
 }
 
 #[tokio::test]

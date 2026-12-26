@@ -26,7 +26,7 @@ pub mod vocab_sheet;
 pub use blocks::{activity_block, exit_block, lift_frames, placeholder, target_of, warmup_block};
 pub(crate) use labels::letter;
 pub use labels::{
-    option_label, printed_answer, printed_option, support_heading, without_heading,
+    choice_of, option_label, printed_answer, printed_option, support_heading, without_heading,
     without_option_label, SUPPORT_FALLBACK, SUPPORT_HEADINGS,
 };
 pub use overlay::{overlay, AddedKind, AddedMark, AddedPart, OverlayCount, OverlaySummary};

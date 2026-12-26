@@ -10,6 +10,7 @@ import type {
   WsSheetBlock,
 } from "../../api/types";
 import { isDiscover } from "../pattern";
+import { withoutOptionLabel } from "./formats";
 import { LEVELS, LEVEL_LABEL } from "./labels";
 
 /** Writing lines under a 簡答題, the same in every version (`ANSWER_LINES` on the server). */
@@ -135,9 +136,14 @@ export function madeTier(item: WsItem, level: WsLevel): WsItemTier | undefined {
   return own || !tiers.some((t) => t.level === "standard") ? tier : undefined;
 }
 
-/** A version's wording of the choices, used only while it still has as many as the question. */
+/**
+ * A version's wording of the choices, used only while it still has as many as the question. A
+ * wording saved with the letter the sheet prints anyway (「(A) pay for」, #689) is shown without it.
+ */
 export function versionOptions(item: WsItem, tier: WsItemTier | undefined): string[] {
-  return tier?.options && tier.options.length === item.options.length ? tier.options : item.options;
+  return tier?.options && tier.options.length === item.options.length
+    ? tier.options.map(withoutOptionLabel)
+    : item.options;
 }
 
 /** The words under one question in one version (mirrors the server's projection). */

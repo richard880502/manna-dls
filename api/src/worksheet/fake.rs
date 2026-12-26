@@ -1702,7 +1702,7 @@ fn kept_item(it: &Value) -> Value {
 ///
 /// | marker                | effect                                                              |
 /// |-----------------------|---------------------------------------------------------------------|
-/// | `FAKE_DIFF_BAD`       | every call: the first question's 基礎版 has a Chinese prompt, one choice, one guiding question and no blank to share (each falls back) |
+/// | `FAKE_DIFF_BAD`       | every call: the first question's 基礎版 has a Chinese prompt, one choice, one guiding question and no blank to share (each falls back), its 進階版 choices keep the letters the prompt shows, and every block's first step names 99 questions (both repaired) |
 /// | `FAKE_BLOCK`          | no question (the call fails)                                        |
 pub fn differentiate(ctx: &Value, has: &dyn Fn(&str) -> bool) -> Value {
     let none = Vec::new();
@@ -1723,39 +1723,53 @@ pub fn differentiate(ctx: &Value, has: &dyn Fn(&str) -> bool) -> Value {
                     .collect()
             };
             let bad = k == 0 && has("FAKE_DIFF_BAD");
+            // The program writes the share frames of these.
+            let own = q["own_sentence"].as_bool().unwrap_or(false);
             json!({
                 "id": q["id"],
                 "basic": {
                     "prompt": if bad { "請回答。".to_string() } else {
-                        format!("Think（想想看）: {prompt}")
+                        // The gloss runs into the next word, as models write it.
+                        format!("Think(想想看)about this: {prompt}")
                     },
                     "options": if bad { vec!["Yes".to_string()] } else { options("Simply,") },
                     "start": if bad { vec!["Who is in the question?"] } else {
                         vec!["Who is in the question?", "What do you already know?"]
                     },
-                    "share_middle": if bad { "I know the answer." } else {
+                    "share_middle": if bad { "I know the answer." } else if own { "" } else {
                         "I think ___ because ___."
                     },
                     "answer": "I can say it in a few words.",
                 },
                 "advanced": {
                     "prompt": format!("Consider this: {prompt}"),
-                    "options": options("Arguably,"),
-                    "share_middle": "Although others may disagree, I would argue that ___ because ___.",
+                    // The letters the prompt prints before the choices, copied.
+                    "options": if bad {
+                        options("Arguably,").iter().enumerate()
+                            .map(|(i, o)| super::assemble::printed_option(o, i)).collect()
+                    } else { options("Arguably,") },
+                    "share_middle": if own { "" } else {
+                        "Although others may disagree, I would argue that ___ because ___."
+                    },
                     "answer": "A reader could argue this from the evidence in the text.",
                 },
                 "standard": {
                     "start": "Think about who is in the question and why.",
-                    "share_middle": "I think ___ because ___, so ___.",
+                    "share_middle": if own { "" } else { "I think ___ because ___, so ___." },
                 },
             })
         })
         .collect();
+    let read = if has("FAKE_DIFF_BAD") {
+        "Read all 99 questions."
+    } else {
+        "Read the question."
+    };
     let steps: Vec<Value> = strings(&ctx["blocks"])
         .iter()
         .map(|b| {
             json!({ "block": b, "lines": [
-                "Read the question.", "Write your answer.", "Share it with your partner."
+                read, "Write your answer.", "Share it with your partner."
             ] })
         })
         .collect();
