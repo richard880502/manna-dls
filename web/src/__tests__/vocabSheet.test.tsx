@@ -1,6 +1,6 @@
 // 單字學習單 (#642): 種類 in 「Manna 幫我設計」, the words card, what is sent, the follow-up, and the
 // settings page of the worksheet.
-import { screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { SaveWorksheetRequest, WordSuggestionResult, WorksheetState, WsBlock, WsWordStep } from "../api/types";
@@ -9,7 +9,8 @@ import { OUTPUT_LABEL } from "../lib/bloom";
 import { KIND_LABEL, NEXT_LABEL, isWorksheetKind } from "../lib/prep";
 import { loadWordCount } from "../lib/storage";
 import { prepSession, prepTurn, mockWorksheetApi } from "../test/fixtures/prep";
-import { editorState, worksheetContent, worksheetState, wsBlock } from "../test/fixtures/worksheet";
+import { editorState, worksheetContent, worksheetState, wsBlock, wsItem } from "../test/fixtures/worksheet";
+import { settleWorksheet } from "../test/fixtures/worksheetServer";
 import { emptySettings } from "../lib/worksheet";
 import { baseRoutes, mockApi, renderApp, respond, signIn } from "../test/mockApi";
 
@@ -511,6 +512,42 @@ describe("加選活動 under a finished sheet", () => {
     renderApp("/worksheets/5");
     await screen.findByRole("article", { name: /學生版/ });
     expect(screen.queryByRole("region", { name: "加選活動" })).not.toBeInTheDocument();
+  });
+});
+
+describe("the phrases of a finished sheet", () => {
+  it("lets the teacher add, change and take out a phrase and a pair", async () => {
+    const WS = "/api/worksheets/5";
+    const list = "waste one's time — Do not waste my time.\ndepend on — We depend on rain.";
+    const gaps = "Which word goes in each gap? Write its letter.\n1. ______ one's time\n2. ______ on";
+    const pairs = wsItem("p-1", gaps, {
+      answer_format: "配對題", options: ["depend", "waste"], answer: "1 → waste, 2 → depend", levels: ["standard"],
+    });
+    const phrases = {
+      id: "p-s1", type: "instructional" as const, kind: "提示", content: list, levels: ["standard" as const],
+      steps: [], auto: true, origin: "ai" as const, heading: "Phrases",
+    };
+    const block = wsBlock("p", { title: "Part D", word_step: "chunks", items: [pairs], scaffolds: [phrases] });
+    const state = editorState(worksheetContent([block], { levels: ["standard"] }), {
+      settings: { ...emptySettings(), output: "vocabulary", words: ["waste", "depend"] },
+    });
+    const api = mockWorksheetApi({
+      ...baseRoutes(), "GET /api/worksheets": [], [`GET ${WS}`]: state, [`PUT ${WS}`]: state,
+    });
+    renderApp("/worksheets/5");
+    const box = (name: string | RegExp) => screen.getByRole("textbox", { name });
+    const write = (field: HTMLElement, value: string) => fireEvent.change(field, { target: { value } });
+    const changed = "depend on — We depend on rain.\nsuffer from — They suffer from cold.";
+    write(await screen.findByRole("textbox", { name: /^提示（/ }), changed);
+    write(box("題目 1"), `${gaps}\n3. ______ from`);
+    fireEvent.click(screen.getByRole("button", { name: "加一個選項（題目 1）" }));
+    write(box("選項 C（題目 1）"), "suffer");
+    fireEvent.click(screen.getByRole("button", { name: "刪除選項 B（題目 1）" }));
+    await settleWorksheet();
+    const made = (api.lastBody("PUT", WS) as SaveWorksheetRequest).content?.blocks[0];
+    expect(made?.scaffolds[0]?.content).toBe(changed);
+    expect(made?.items[0]?.prompt).toBe(`${gaps}\n3. ______ from`);
+    expect(made?.items[0]?.options).toEqual(["depend", "suffer"]);
   });
 });
 

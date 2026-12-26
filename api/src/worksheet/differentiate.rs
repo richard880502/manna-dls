@@ -744,14 +744,14 @@ pub fn with_versions(
 }
 
 /// 「Guess the Meaning」 quotes a sentence, and its choices are words of that sentence (#687):
-/// every version has them as they stand, and only the help differs.
+/// every version has them and the answer as they stand, and only the help differs.
 fn keep_quoted(item: &mut Item) {
     let from_the_sentence = item.options.iter().all(|o| item.prompt.contains(o));
     for t in item.tiers.iter_mut().filter(|t| t.level != Level::Standard) {
         t.prompt.clear();
         if from_the_sentence {
             t.options.clear();
-            t.answer.clear();
+            t.answer = item.answer.clone();
         }
     }
 }
@@ -1286,13 +1286,24 @@ mod tests {
             suggested_share: String::new(),
         }];
         let versions = |c: &Content| with_versions(c.clone(), &made, &HashMap::new(), &[], 1);
-        for t in &versions(&c).blocks[0].items[0].tiers {
-            assert!(t.prompt.is_empty() && t.options.is_empty() && t.answer.is_empty());
+        let mut after = versions(&c);
+        for t in &after.blocks[0].items[0].tiers {
+            assert!(t.prompt.is_empty() && t.options.is_empty());
+            assert_eq!(t.answer, "saves");
         }
         assert_eq!(
-            versions(&c).blocks[0].items[0].tiers[0].start,
+            after.blocks[0].items[0].tiers[0].start,
             ["What does Mia do?"]
         );
+        // The first sheets of this kind were saved without the answer in these versions.
+        for t in &mut after.blocks[0].items[0].tiers {
+            t.answer.clear();
+        }
+        for level in Level::ALL {
+            let sheet = project("T", &after, level, Audience::Teacher);
+            let answer = sheet.blocks[0].items[0].answer.as_deref();
+            assert_eq!(answer, Some("saves"), "{level:?}");
+        }
         // A sheet made before chose among meanings: those are worded for each version.
         c.blocks[0].items[0].options = vec!["careful with money".into(), "rich".into()];
         let old = versions(&c);

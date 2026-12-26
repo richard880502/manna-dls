@@ -63,6 +63,9 @@ fn reply(ctx: &Value, attempt: i32, has: &dyn Fn(&str) -> bool, invalid: bool) -
         // 單字學習單 (see `worksheet::fake::vocab_sheet`).
         Some("vocab_sheet_words") => crate::worksheet::fake::vocab_sheet::words(ctx, has),
         Some("vocab_sheet_extras") => crate::worksheet::fake::vocab_sheet::extras(ctx, has),
+        Some("vocab_sheet_phrase_check") => {
+            crate::worksheet::fake::vocab_sheet::phrase_check(ctx, has)
+        }
         Some("word_suggestions") => crate::worksheet::fake::vocab_sheet::suggestions(ctx),
         Some("exam_word_answers") => crate::worksheet::fake::vocab_sheet::exam_answers(ctx, has),
         // 句型學習單 (see `worksheet::fake::pattern_sheet`).

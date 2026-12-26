@@ -378,7 +378,7 @@ fn pdf_support(l: &mut Layout<'_>, s: &SheetSupport, body: Style) {
                     CONTENT_W,
                 )
                 + heading.after
-                + rest
+                + rest[..lines_kept(&rest)]
                     .iter()
                     .map(|r| text_height(l, r, Weight::Regular, body.size, CONTENT_W - 8.0) + 2.0)
                     .sum::<f32>();

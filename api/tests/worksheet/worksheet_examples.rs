@@ -707,18 +707,15 @@ async fn a_vocabulary_sheet_prints_a_corpus_source_only_when_asked() {
         assert!(sheet.contains(&first) && sheet.contains(&second));
         let notes = format!("{}{}", guess["teacher_notes"], exams["teacher_notes"]);
         let docs = printed(&app, &t, state["id"].as_i64().unwrap()).await;
-        if note {
-            let stored = &state["content"]["chosen"]["settings"]["real_examples"];
-            for i in 0..2 {
-                let label = stored[i]["label"].as_str().unwrap();
-                assert!(sheet.contains(&format!("（{label}）")), "{sheet}");
+        let stored = &state["content"]["chosen"]["settings"]["real_examples"];
+        for i in 0..2 {
+            let label = stored[i]["label"].as_str().unwrap();
+            assert_eq!(sheet.contains(&format!("（{label}）")), note, "{sheet}");
+            assert!(docs.iter().all(|d| d.contains(label) == note));
+            if note {
                 assert!(notes.contains(label), "{notes}");
                 assert!(notes.contains(stored[i]["credit"]["url"].as_str().unwrap()));
             }
-            assert!(docs.iter().all(|d| d.contains("Tatoeba")));
-        } else {
-            assert!(!sheet.contains("Tatoeba"), "{sheet}");
-            assert!(docs.iter().all(|d| !d.contains("Tatoeba")));
         }
         // The exam's source is printed either way.
         assert!(sheet.contains("（114 統測）") && notes.contains("114 統測"));

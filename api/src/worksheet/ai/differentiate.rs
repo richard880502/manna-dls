@@ -98,7 +98,7 @@ fn chunks<'a>(
             .items
             .iter()
             .filter(|i| printed.contains_key(&i.id))
-            .filter(|i| !picks.iter().any(|p| p.quoted_by(i)))
+            .filter(|i| !picks.iter().any(|p| p.quoted_by(i)) && !b.matches_phrases(i))
             .map(|i| (b, i))
             .collect();
         for piece in items.chunks(df::CHUNK_QUESTIONS) {

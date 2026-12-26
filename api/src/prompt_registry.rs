@@ -299,6 +299,14 @@ pub static REGISTRY: &[PromptInfo] = &[
         ],
     },
     PromptInfo {
+        key: "vocab_sheet_phrase_check",
+        name_zh: "單字學習單：檢查片語配對",
+        group: G_WORKSHEET,
+        description: "單字學習單的「Words That Go Together」：找出每個片語空格裡所有能填的字，能填兩個字以上的不拿來配對。",
+        uses_user_template: true,
+        vars: vars![req("gap_list", "每一組可以填的字和挖空的片語")],
+    },
+    PromptInfo {
         key: "vocab_sheet_extras",
         name_zh: "單字學習單：加選活動",
         group: G_WORKSHEET,

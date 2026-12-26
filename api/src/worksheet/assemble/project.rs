@@ -140,7 +140,12 @@ fn project_item(
         .unwrap_or(&i.options);
     // The 一般版 of a 差異化學習單 (and a question added later) prints both, in every version.
     let as_written = tier.is_none() && content.differentiated_from.is_some();
-    let answer = tier.map_or(i.answer.trim(), |t| t.answer.trim());
+    // A version that asks the question as it stands has the question's own answer.
+    let answer = tier
+        .filter(|t| {
+            !(t.answer.trim().is_empty() && t.prompt.trim().is_empty() && t.options.is_empty())
+        })
+        .map_or(i.answer.trim(), |t| t.answer.trim());
     let organizer = i
         .printed_organizer()
         .map(|o| o.project(level, teacher).named_from(&i.prompt));
@@ -150,15 +155,19 @@ fn project_item(
         answer_format: i.format().map(String::from),
         prompt: refs(without_own_number(prompt)),
         options: if uses_choices(i.format().as_ref().map(AnswerFormat::as_str)) {
-            with_full_stops(
+            let options = options
+                .iter()
+                .enumerate()
+                // The sheet letters the choices; a letter stored with one is not printed twice.
+                .map(|(at, o)| refs(without_option_label(o, at).trim()))
+                .filter(|o| !o.is_empty())
+                .collect();
+            // 「take care of」 goes into the middle of a phrase.
+            if i.format() == Some(AnswerFormat::Matching) && prompt.contains("___") {
                 options
-                    .iter()
-                    .enumerate()
-                    // The sheet letters the choices; a letter stored with one is not printed twice.
-                    .map(|(at, o)| refs(without_option_label(o, at).trim()))
-                    .filter(|o| !o.is_empty())
-                    .collect(),
-            )
+            } else {
+                with_full_stops(options)
+            }
         } else {
             Vec::new()
         },

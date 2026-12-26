@@ -4,6 +4,7 @@
 
 use super::pattern_sheet::AI_MARK;
 use super::real_examples::sources_note;
+use super::vocab_phrases::WordPhrases;
 use crate::vocabulary::{self, Lexicon};
 use crate::word_family;
 use crate::worksheet::checks::vocab_sheet::{CleanExtras, CleanWord, WordFacts};
@@ -25,6 +26,7 @@ pub struct SheetWordData {
 pub struct VocabSheet<'a> {
     pub words: &'a [SheetWordData],
     pub extras: &'a CleanExtras,
+    pub phrases: &'a WordPhrases,
     /// The worksheet's id: the order of choices and word boxes is the same every time.
     pub seed: i64,
     pub lex: Option<&'a Lexicon>,
@@ -456,31 +458,6 @@ impl VocabSheet<'_> {
         Some(b)
     }
 
-    fn chunks(&self) -> Option<Block> {
-        let step = WordStep::Chunks;
-        let id = block_id(step);
-        let items: Vec<Item> = self
-            .clean()
-            .filter_map(|(_, c)| c.collocation.as_ref())
-            .enumerate()
-            .map(|(i, phrase)| {
-                item(
-                    id,
-                    i + 1,
-                    AnswerFormat::Short,
-                    format!("Use the whole phrase \"{phrase}\" to write a sentence."),
-                )
-            })
-            .collect();
-        (!items.is_empty()).then(|| {
-            block(
-                step,
-                "These words often go together. Use the whole phrase, not only one word.",
-                items,
-            )
-        })
-    }
-
     fn synonyms(&self) -> Option<Block> {
         let step = WordStep::Synonyms;
         let id = block_id(step);
@@ -579,7 +556,7 @@ impl VocabSheet<'_> {
             WordStep::Rate | WordStep::RateAgain => Some(self.rate(step)),
             WordStep::Guess => Some(self.guess()),
             WordStep::Family => self.family(),
-            WordStep::Chunks => self.chunks(),
+            WordStep::Chunks => self.phrases.block(self.seed),
             WordStep::Synonyms => self.synonyms(),
             WordStep::Sorting => self.sorting(),
             WordStep::MindMap => self.mind_map(),
@@ -726,6 +703,7 @@ mod tests {
         let sheet = VocabSheet {
             words: &words,
             extras: &extras,
+            phrases: &WordPhrases::default(),
             seed: 7,
             lex: None,
             picks: &[],
@@ -770,6 +748,7 @@ mod tests {
         let sheet = VocabSheet {
             words: &words,
             extras: &extras,
+            phrases: &WordPhrases::default(),
             seed: 7,
             lex: None,
             picks: &[],
@@ -815,6 +794,7 @@ mod tests {
             let sheet = VocabSheet {
                 words: &words,
                 extras: &extras,
+                phrases: &WordPhrases::default(),
                 seed,
                 lex: None,
                 picks: &[],
@@ -837,6 +817,7 @@ mod tests {
         let sheet = VocabSheet {
             words: &words,
             extras: &extras,
+            phrases: &WordPhrases::default(),
             seed: 7,
             lex: None,
             picks: &[],
@@ -874,6 +855,7 @@ mod tests {
         let sheet = VocabSheet {
             words: &words,
             extras: &CleanExtras::default(),
+            phrases: &WordPhrases::default(),
             seed: 7,
             lex: None,
             picks: &[],
@@ -891,6 +873,7 @@ mod tests {
         let sheet = VocabSheet {
             words: &words,
             extras: &extras,
+            phrases: &WordPhrases::default(),
             seed: 7,
             lex: None,
             picks: &[],
@@ -915,6 +898,7 @@ mod tests {
         let sheet = VocabSheet {
             words: &words,
             extras: &extras,
+            phrases: &WordPhrases::default(),
             seed: 7,
             lex: None,
             picks: &[],

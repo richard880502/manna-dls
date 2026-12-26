@@ -5,6 +5,7 @@ use crate::worksheet::RealExample;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
+use super::phrases::{is_form_of, is_phrase, COPIED_WORDS};
 use super::sheet_text::{copied_from, english, flat, same_word, tidy};
 pub use super::sheet_text::{find_form, has_any_form};
 use super::vocab_extras::{
@@ -101,6 +102,7 @@ pub struct RawWord {
     pub form_sentence: String,
     pub form_answer: String,
     pub collocation: Option<String>,
+    pub collocation_form: Option<String>,
     pub topic_en: String,
     pub model_sentence: String,
 }
@@ -119,6 +121,13 @@ pub struct Clue {
     pub why: String,
 }
 
+/// A phrase of the material: as it stands there, and in the form a student can use again.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Collocation {
+    pub text: String,
+    pub form: String,
+}
+
 /// One word after the checks: `None` for what did not pass.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct CleanWord {
@@ -132,7 +141,7 @@ pub struct CleanWord {
     pub family: Vec<(String, String)>,
     /// A sentence with one blank and what goes in it.
     pub form: Option<(String, String)>,
-    pub collocation: Option<String>,
+    pub collocation: Option<Collocation>,
     pub topic: Option<String>,
     pub model_sentence: Option<String>,
 }
@@ -149,7 +158,7 @@ impl CleanWord {
 }
 
 /// Function words: never a clue, because they do not show what a word means.
-const FUNCTION_WORDS: &[&str] = &[
+pub(super) const FUNCTION_WORDS: &[&str] = &[
     "a", "about", "above", "after", "against", "all", "am", "an", "and", "any", "are", "as", "at",
     "be", "because", "been", "being", "below", "between", "both", "but", "by", "can", "could",
     "did", "do", "does", "doing", "during", "each", "every", "for", "from", "had", "has", "have",
@@ -186,6 +195,7 @@ pub fn words_schema(words: &[String]) -> Value {
         ("form_sentence", s_max(250)),
         ("form_answer", s_max(40)),
         ("collocation", nullable(s_max(80))),
+        ("collocation_form", nullable(s_max(80))),
         ("topic_en", s_max(120)),
         ("model_sentence", s_max(250)),
     ]);
@@ -372,21 +382,28 @@ fn check_word(
     }
     out.family = family;
 
-    if let Some(phrase) = raw.collocation.as_deref().map(tidy) {
-        let phrase = phrase
-            .trim_end_matches(['.', ',', ';', ':', '!', '?'])
-            .to_string();
-        if !phrase.is_empty() {
-            let count = phrase.split_whitespace().count();
-            if (2..=6).contains(&count)
-                && find_form(&phrase, word).is_some()
-                && paragraphs.iter().any(|p| copied_from(&phrase, p))
-            {
-                out.collocation = Some(phrase);
-            } else {
-                bad("collocation 要是逐字抄自文章、2 到 6 個字、含有這個字的片語；沒有就給 null。");
-            }
+    let bare = |text: &Option<String>| {
+        let text = tidy(text.as_deref().unwrap_or_default());
+        text.trim_end_matches(['.', ',', ';', ':', '!', '?'])
+            .to_string()
+    };
+    let text = bare(&raw.collocation);
+    if !text.is_empty() {
+        let form = bare(&raw.collocation_form);
+        let copied = COPIED_WORDS.contains(&text.split_whitespace().count())
+            && is_phrase(&text, word)
+            && paragraphs.iter().any(|p| copied_from(&text, p));
+        let reusable = is_form_of(&form, &text, word);
+        if !copied {
+            bad("collocation 要是逐字抄自文章、2 到 6 個字、含有這個字的片語，旁邊要有實詞或介系詞；沒有就給 null。");
+        } else if !reusable {
+            bad("collocation_form 的字都要來自 collocation，順序一樣，可以少、不可以多；只有人可以換成 oneself、one's、someone、something。");
         }
+        // The copy is a phrase as it is, only not in its base form.
+        out.collocation = copied.then(|| Collocation {
+            form: if reusable { form } else { text.clone() },
+            text,
+        });
     }
 
     out.topic = english(&raw.topic_en, TOPIC_WORDS)
@@ -630,7 +647,8 @@ mod tests {
             ],
             form_sentence: "It is very _____ to leave the tap on.".into(),
             form_answer: "wasteful".into(),
-            collocation: Some("waste a lot of food".into()),
+            collocation: Some("Waste a lot of food".into()),
+            collocation_form: Some("waste food".into()),
             topic_en: "something you waste at home.".into(),
             model_sentence: "I often waste water.".into(),
             ..RawWord::default()
@@ -667,7 +685,9 @@ mod tests {
             ))
         );
         assert_eq!(w.clue.unwrap().word, "food");
-        assert_eq!(w.collocation.as_deref(), Some("waste a lot of food"));
+        let phrase = w.collocation.unwrap();
+        assert_eq!(phrase.text, "Waste a lot of food");
+        assert_eq!(phrase.form, "waste food");
         assert_eq!(w.topic.as_deref(), Some("something you waste at home"));
         assert!(!w.ai_sentence);
     }

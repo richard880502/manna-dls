@@ -7,6 +7,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 use super::pattern_leak::student_texts;
+use crate::worksheet::assemble::vocab_phrases::shown_examples;
 use crate::worksheet::checks::sheet_text::tokens;
 use crate::worksheet::{source_mark, Block, Content, Output, RealExample, RealSource};
 
@@ -142,13 +143,16 @@ fn invents_a_source(before: &Content, after: &Content, examples: &[RealExample])
         .any(|b| foreign(b) > before.block(&b.id).map_or(0, foreign))
 }
 
-/// [`misquotes`] against the picks the sheet was made with. On the fixed-step sheets, where
-/// every exam source is the server's, a source no pick has is refused too.
+/// [`misquotes`] against the picks the sheet was made with and the corpus sentences its phrases
+/// are shown in. On the fixed-step sheets, where every exam source is the server's, a source no
+/// pick has is refused too.
 pub fn rewrites_a_quote(before: &Content, after: &Content) -> Option<&'static str> {
     let c = before.chosen.as_ref()?;
     let picks = &c.settings.real_examples;
     let fixed_steps = matches!(c.settings.output, Output::Vocabulary | Output::Pattern);
+    let phrases: Vec<RealExample> = before.blocks.iter().flat_map(shown_examples).collect();
     misquotes(before, after, picks)
+        .or_else(|| misquotes(before, after, &phrases))
         .or_else(|| (fixed_steps && invents_a_source(before, after, picks)).then_some(MSG_MISQUOTE))
 }
 
@@ -272,5 +276,36 @@ mod tests {
         let before = content(&format!("He was so tired that he slept.{mark}"), &[]);
         let changed = content(&format!("Tom slept.{mark}"), &[]);
         assert_eq!(misquotes(&before, &changed, &picks), Some(MSG_REWORDED));
+    }
+
+    #[test]
+    fn a_phrases_corpus_sentence_keeps_its_words() {
+        use crate::worksheet::{Chosen, Scaffold, Settings, WordStep};
+        let with = |lines: &str| {
+            let mut c = content("", &[]);
+            c.blocks[0].word_step = Some(WordStep::Chunks);
+            c.blocks[0].scaffolds = vec![Scaffold {
+                content: lines.to_string(),
+                ..Scaffold::default()
+            }];
+            c.chosen = Some(Chosen {
+                settings: Settings {
+                    output: Output::Vocabulary,
+                    ..Settings::default()
+                },
+                ..Chosen::default()
+            });
+            c
+        };
+        let line = "depend on — I depend on you.（CK, Tatoeba #1, CC BY 2.0 FR）";
+        let before = with(line);
+        let changed = with(&line.replace("on you", "on him"));
+        assert_eq!(rewrites_a_quote(&before, &changed), Some(MSG_REWORDED));
+        for fine in [
+            "",
+            "depend on somebody — I depend on you.（CK, Tatoeba #1, CC BY 2.0 FR）",
+        ] {
+            assert_eq!(rewrites_a_quote(&before, &with(fine)), None, "{fine}");
+        }
     }
 }

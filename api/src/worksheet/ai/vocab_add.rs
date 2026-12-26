@@ -108,6 +108,7 @@ async fn add(run: &Run, job_id: i64, extras: &[WordExtra]) -> AppResult<()> {
     let sheet = VocabSheet {
         words: &data,
         extras: &got,
+        phrases: &Default::default(),
         seed: run.input.worksheet.id,
         lex: run.lexicon.as_deref(),
         picks: &[],
