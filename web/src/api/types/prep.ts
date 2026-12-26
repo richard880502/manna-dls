@@ -481,7 +481,10 @@ export interface CreatePrepTurnRequest {
 export type WordSuggestionRequest = Pick<
   ObjectiveDraftRequest,
   "material_id" | "material" | "paragraph_ids" | "class_id" | "request"
->;
+> & {
+  /** How many words to pick from the article. */
+  count?: number;
+};
 
 export interface WordSuggestion {
   word: string;

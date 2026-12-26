@@ -42,7 +42,7 @@ pub mod template;
 pub mod vocab_sheet;
 
 pub(crate) use candidates::whole_sentences;
-pub use candidates::{candidates_json, candidates_text, key_word_candidates};
+pub use candidates::{candidates_json, candidates_text, key_word_candidates, MAX_CANDIDATES};
 pub use jobs::{
     ensure_not_running, is_running, jobs, progress, run_steps, running, runs_steps, Job, JobStep,
     RunRef,

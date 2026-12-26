@@ -988,3 +988,26 @@ fn word_family_18_supports_span_pages_complete_with_thick_borders() {
     assert!(pages_with_cards > 1);
     assert!(pdf(&s).unwrap().starts_with(b"%PDF-"));
 }
+
+/// The notes of a 單字學習單 have a line per word (#687): each starts on its own line.
+#[test]
+fn each_line_of_the_teacher_notes_starts_on_its_own_line() {
+    let mut s = sheet(Audience::Teacher);
+    s.blocks[0].teacher_notes = Some("first note\nsecond note\nthird note".into());
+    let xml = document(docx(&s).unwrap());
+    assert!(xml.contains("first note</w:t></w:r><w:r><w:br/></w:r>"));
+    let fonts = Fonts::new(None).unwrap();
+    let bank = ImageBank::new();
+    let mut l = Layout::new(&fonts, &bank);
+    layout_sheet(&mut l, &s);
+    let texts: Vec<&str> = l
+        .pages
+        .iter()
+        .flatten()
+        .filter_map(|op| match op {
+            Op::Text { text, .. } if text.ends_with(" note") => Some(text.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(texts, ["first note", "second note", "third note"]);
+}

@@ -16,10 +16,13 @@ describe("parseWords", () => {
     expect(parseWords(`apple\n${bad}`).error).toBe(`「${bad}」不是英文單字或片語。`);
   });
 
-  it("takes 12 words and four-word phrases, and refuses a thirteenth", () => {
-    const twelve = "abcdefghijkl".split("").map((c) => `word${c}`);
-    expect(parseWords(twelve.join(",")).error).toBeNull();
-    expect(parseWords([...twelve, "more"].join(",")).error).toBe("一份單字學習單最多 12 個字，請分成兩份。");
+  it("takes 13 and 60 words and four-word phrases, and refuses a sixty-first", () => {
+    const sixty = Array.from({ length: 60 }, (_, i) => `w${String.fromCharCode(97 + Math.floor(i / 26), 97 + (i % 26))}`);
+    expect(parseWords(sixty.slice(0, 13).join(",")).error).toBeNull();
+    expect(parseWords(sixty.join(",")).error).toBeNull();
+    expect(parseWords([...sixty, "more"].join(",")).error).toBe(
+      "一份最多 60 個字：每個字都要由 AI 寫題目，再多會做不完。請分成兩份。",
+    );
     expect(parseWords("as a matter of").error).toBeNull();
     expect(parseWords("a".repeat(40)).error).toBeNull();
   });

@@ -18,7 +18,7 @@ use crate::ai::schema::{obj, s_max, strings_max};
 use crate::error::AppResult;
 use crate::generation::{self, Checked};
 use crate::teaching_context::{resolved_profile, track_label};
-use crate::text::{clip_chars, collapse_ws, contains_cjk, one_line, or_none};
+use crate::text::{collapse_ws, one_line, or_none};
 use crate::AppState;
 
 pub const SUGGEST_KEY: &str = "pattern_suggestions";
@@ -27,7 +27,7 @@ const TEMPERATURE: f32 = 0.2;
 const MOST_PATTERNS: usize = 3;
 const MOST_SENTENCES: usize = 3;
 const MOST_ARTICLE: usize = 6;
-const REASON_CHARS: usize = 30;
+const REASON_SCHEMA_CHARS: usize = 120;
 
 const MSG_NONE_FOUND: &str = "這篇文章找不到適合教的句型，請自己填。";
 const MSG_SUGGEST_FAILED: &str = "Manna 這次沒有挑出句型，請自己填，或再試一次。";
@@ -135,13 +135,10 @@ fn evaluate_patterns(raw: &RawPatterns, article: &[String]) -> Checked<Vec<Sugge
             ));
             continue;
         }
-        let reason = collapse_ws(&p.reason_zh);
-        let reason = if contains_cjk(&reason) {
-            clip_chars(&reason, REASON_CHARS)
-        } else {
+        let (reason, ok) = super::word_suggest::reason(&p.reason_zh);
+        if !ok {
             problems.push(format!("{pattern}：reason_zh 要是 30 字以內的繁體中文。"));
-            String::new()
-        };
+        }
         if out.len() < MOST_PATTERNS {
             out.push(SuggestedPattern {
                 pattern,
@@ -245,7 +242,7 @@ pub async fn suggest(
     let entry = obj(vec![
         ("pattern", s_max(PATTERN_CHARS)),
         ("sentences", strings_max(MOST_SENTENCES, 400)),
-        ("reason_zh", s_max(REASON_CHARS)),
+        ("reason_zh", s_max(REASON_SCHEMA_CHARS)),
     ]);
     let spec = Spec {
         key: SUGGEST_KEY,

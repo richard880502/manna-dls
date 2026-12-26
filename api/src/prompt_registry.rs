@@ -317,14 +317,25 @@ pub static REGISTRY: &[PromptInfo] = &[
         key: "word_suggestions",
         name_zh: "單字學習單：從文章挑字",
         group: G_WORKSHEET,
-        description: "按「請 Manna 從文章挑」時，從程式找出的候選字裡挑 5 到 8 個值得教的字。",
+        description: "按「請 Manna 從文章挑」時，從程式找出的候選字裡挑出老師要的字數。",
         uses_user_template: true,
         vars: vars![
+            req("count", "要挑的字數"),
             req("candidates", "候選字"),
             req("passage_numbered", "教材（每段有編號）"),
             opt("school_track", "年段／學制"),
             auto("class_profile", "班級特性"),
             opt("teacher_request", "老師的要求"),
+        ],
+    },
+    PromptInfo {
+        key: "exam_word_answers",
+        name_zh: "考卷詞彙題：逐題作答",
+        group: G_WORKSHEET,
+        description: "把教材裡的詞彙題逐題作答，選出每個題目的正確選項。",
+        uses_user_template: true,
+        vars: vars![
+            req("questions", "詞彙題"),
         ],
     },
     PromptInfo {

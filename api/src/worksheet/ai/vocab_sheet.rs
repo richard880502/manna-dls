@@ -14,12 +14,14 @@ use super::{
 use crate::error::{AppError, AppResult};
 use crate::progress::Step;
 use crate::vocabulary;
-use crate::worksheet::assemble::vocab_sheet::{SheetWordData, VocabSheet};
+use crate::worksheet::assemble::vocab_sheet::{quoted, SheetWordData, VocabSheet};
 use crate::worksheet::checks::vocab_sheet::{
     evaluate_extras, evaluate_words, extras_schema, find_form, words_schema, CleanExtras,
     CleanWord, RawExtras, RawWords, WordFacts,
 };
+use crate::worksheet::exam_read::{self, answered_by, is_whole, whole_stem, ExamRead, Filled};
 use crate::worksheet::key_vocab::listed_pos_of;
+use crate::worksheet::material::Material;
 use crate::worksheet::{
     Block, Chosen, Content, ExampleKind, Level, Objective, Output, Settings, WordExtra, WordStep,
     MSG_NEED_WORDS,
@@ -37,7 +39,10 @@ pub const L_EXTRAS: &str = "加上你選的活動";
 const CHUNK: usize = 4;
 const MAX_PARALLEL: usize = 3;
 const WORDS_MAX_TOKENS: u32 = 4000;
+/// For up to 30 words; every word more adds its synonyms and its place in a group.
 const EXTRAS_MAX_TOKENS: u32 = 2500;
+const EXTRAS_WORDS: usize = 30;
+const EXTRAS_WORD_TOKENS: u32 = 60;
 
 const WORDS: StepInfo = StepInfo {
     key: KEY_WORDS,
@@ -85,8 +90,68 @@ fn objective(words: &[String]) -> Objective {
     fixed_sheet::objective(line)
 }
 
+/// An exam paper is read with its vocabulary questions as sentences; the saved material stays
+/// as it is.
+async fn read_exam(run: &mut Run) -> AppResult<ExamRead> {
+    let ws = &run.input.worksheet;
+    let read = exam_read::read(&run.state, ws.teacher_id, Some(ws.id), &ws.material).await?;
+    let Some(read) = read else {
+        return Ok(ExamRead::default());
+    };
+    run.input.worksheet.material = read.material.clone();
+    run.paragraphs = read
+        .material
+        .paragraphs
+        .iter()
+        .map(|p| p.text.clone())
+        .collect();
+    run.passage = run.paragraphs.join("\n");
+    Ok(read)
+}
+
+/// What the teacher should look at before printing a sheet made from an exam paper.
+fn exam_notices(read: &ExamRead, facts: &[&WordFacts]) -> Vec<String> {
+    let mut out = Vec::new();
+    let judged: Vec<String> = facts
+        .iter()
+        .filter(|f| {
+            let own = f.real.is_none().then_some(f.sentence.as_ref()).flatten();
+            own.is_some_and(|s| read.filled.iter().any(|q| q.sentence == *s))
+        })
+        .map(|f| f.word.clone())
+        .collect();
+    if !judged.is_empty() {
+        out.push(format!(
+            "{}的句子取自教材的詞彙題，空格裡的答案由 AI 判斷，請看過再印。",
+            quoted(&judged)
+        ));
+    }
+    if read.unsolved > 0 {
+        out.push(format!(
+            "教材裡有 {} 題詞彙題沒有判斷出正解，沒有拿來當句子。",
+            read.unsolved
+        ));
+    }
+    out
+}
+
+/// The sentence of the article a word is taught with, and its paragraph: the vocabulary question
+/// it answers, else the first sentence that has it.
+fn sentence_of(material: &Material, filled: &[Filled], word: &str) -> Option<(String, String)> {
+    if let Some(q) = answered_by(filled, word) {
+        return Some((q.sentence.clone(), q.paragraph_id.clone()));
+    }
+    material.paragraphs.iter().find_map(|p| {
+        let sentence = whole_sentences(&p.text)
+            .into_iter()
+            .find(|s| is_whole(s) && find_form(s, word).is_some())?;
+        let stem = whole_stem(filled, &p.id, &sentence).map(str::to_string);
+        Some((stem.unwrap_or(sentence), p.id.clone()))
+    })
+}
+
 /// What the code knows of each word: its level in the 大考中心 list and the article's sentence.
-fn facts(run: &Run) -> Vec<WordFacts> {
+fn facts(run: &Run, filled: &[Filled]) -> Vec<WordFacts> {
     let material = &run.input.worksheet.material;
     let lex = run.lexicon.as_deref();
     run.input
@@ -95,12 +160,7 @@ fn facts(run: &Run) -> Vec<WordFacts> {
         .words
         .iter()
         .map(|word| {
-            let found = material.paragraphs.iter().find_map(|p| {
-                whole_sentences(&p.text)
-                    .into_iter()
-                    .find(|s| find_form(s, word).is_some())
-                    .map(|s| (s, p.id.clone()))
-            });
+            let found = sentence_of(material, filled, word);
             let lower = word.to_lowercase();
             // Without it in the article, a picked sentence with the word itself.
             let real = found
@@ -131,7 +191,19 @@ fn facts(run: &Run) -> Vec<WordFacts> {
         .collect()
 }
 
-fn word_list(facts: &[WordFacts]) -> String {
+/// The words of one call, and by name the sheet's others: none of `taught` may be a clue.
+fn word_list(facts: &[WordFacts], taught: &[String]) -> String {
+    let others: Vec<&str> = taught
+        .iter()
+        .map(String::as_str)
+        .filter(|t| !facts.iter().any(|f| f.word == *t))
+        .collect();
+    let others = (!others.is_empty()).then(|| {
+        format!(
+            "（這份學習單其他要教的字，這次不用寫，也不要當 clue_word 或 other_words：{}）",
+            others.join(", ")
+        )
+    });
     facts
         .iter()
         .map(|f| {
@@ -150,6 +222,7 @@ fn word_list(facts: &[WordFacts]) -> String {
                 .unwrap_or_else(|| "文章裡沒有這個字，請寫 context_sentence。".to_string());
             format!("- {}{level}\n  {sentence}", f.word)
         })
+        .chain(others)
         .collect::<Vec<_>>()
         .join("\n")
 }
@@ -164,8 +237,8 @@ struct Words {
 }
 
 /// Call A for every word, four words a call.
-async fn call_words(run: &Run, job_id: i64) -> AppResult<Words> {
-    let all = facts(run);
+async fn call_words(run: &Run, job_id: i64, filled: &[Filled]) -> AppResult<Words> {
+    let all = facts(run, filled);
     let taught: Vec<String> = all.iter().map(|f| f.word.clone()).collect();
     let chunks: Vec<(usize, Vec<WordFacts>)> = all
         .chunks(CHUNK)
@@ -178,7 +251,7 @@ async fn call_words(run: &Run, job_id: i64) -> AppResult<Words> {
             async move {
                 let names: Vec<String> = chunk.iter().map(|f| f.word.clone()).collect();
                 let mut vars = fixed_sheet::base_vars(run);
-                vars.insert("word_list", word_list(&chunk));
+                vars.insert("word_list", word_list(&chunk, taught));
                 let fake_context = json!({
                     "task": KEY_WORDS,
                     "words": chunk.iter()
@@ -265,7 +338,8 @@ async fn call_extras(
             "run_no": run.run_no,
         }),
         supplied_material_id: None,
-        max_tokens: EXTRAS_MAX_TOKENS,
+        max_tokens: EXTRAS_MAX_TOKENS
+            + EXTRAS_WORD_TOKENS * words.len().saturating_sub(EXTRAS_WORDS) as u32,
     };
     run_step(run, &EXTRAS, job_id, call, |raw: &RawExtras| {
         evaluate_extras(raw, &words, &forms, extras)
@@ -278,10 +352,6 @@ fn family_of(data: &[SheetWordData]) -> Vec<String> {
         .filter_map(|w| w.clean.as_ref())
         .flat_map(|c| c.family.iter().map(|(m, _)| m.clone()))
         .collect()
-}
-
-fn quoted(words: &[String]) -> String {
-    words.iter().map(|w| format!("「{w}」")).collect()
 }
 
 /// The extras chosen that came to nothing, by name.
@@ -311,16 +381,18 @@ pub(super) async fn begin_generation(state: &AppState, input: RunInput, opened: 
     begin(state, input, opened, steps, move |mut run, _| async move {
         // No arrangement of the class: the steps are fixed.
         run.class_design = None;
-        generate(&run, job_id).await
+        let exam = read_exam(&mut run).await?;
+        generate(&run, job_id, &exam).await
     })
     .await;
 }
 
-async fn generate(run: &Run, job_id: i64) -> AppResult<()> {
+async fn generate(run: &Run, job_id: i64, exam: &ExamRead) -> AppResult<()> {
     let settings = run.input.worksheet.settings.clone();
     let extra_list = settings.word_extras.clone();
-    let words = call_words(run, job_id).await?;
-    let mut notices = Vec::new();
+    let words = call_words(run, job_id, &exam.filled).await?;
+    let taught: Vec<&WordFacts> = words.data.iter().map(|w| &w.facts).collect();
+    let mut notices = exam_notices(exam, &taught);
     let mut extras = CleanExtras::default();
     if !extra_list.is_empty() {
         match call_extras(run, job_id, &extra_list, &family_of(&words.data)).await? {
@@ -449,19 +521,29 @@ pub(super) async fn begin_block(
     };
     begin(state, input, opened, [step], move |mut run, _| async move {
         run.class_design = None;
-        regenerate(&run, job_id, &block).await
+        // The steps the code writes by itself need no sentence.
+        let fixed = matches!(
+            block.word_step,
+            Some(WordStep::Rate | WordStep::Exams | WordStep::Share | WordStep::RateAgain)
+        );
+        let exam = if fixed {
+            ExamRead::default()
+        } else {
+            read_exam(&mut run).await?
+        };
+        regenerate(&run, job_id, &block, &exam.filled).await
     })
     .await;
 }
 
 /// A step made again that comes to nothing keeps the old block.
-async fn regenerate(run: &Run, job_id: i64, old: &Block) -> AppResult<()> {
+async fn regenerate(run: &Run, job_id: i64, old: &Block, filled: &[Filled]) -> AppResult<()> {
     let Some(step) = old.word_step else {
         return Err(AppError::Internal(anyhow::anyhow!(
             "not a vocabulary block"
         )));
     };
-    let all = facts(run);
+    let all = facts(run, filled);
     let bare = || -> Vec<SheetWordData> {
         all.iter()
             .map(|f| SheetWordData {
@@ -501,7 +583,7 @@ async fn regenerate(run: &Run, job_id: i64, old: &Block) -> AppResult<()> {
             bare()
         }
         WordStep::Guess | WordStep::Family | WordStep::Chunks | WordStep::Write => {
-            let words = call_words(run, job_id).await?;
+            let words = call_words(run, job_id, filled).await?;
             interaction_id = words.interaction_id;
             if let Some(failed) = words.failure {
                 if interaction_id.is_none() {

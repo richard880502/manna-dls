@@ -15,6 +15,7 @@ use sqlx::PgPool;
 use matching::Found;
 use papers::Paper;
 pub use papers::{sync, sync_as, Row};
+pub(in crate::worksheet) use units::{options_of, stem_of, OPTION};
 
 use super::lookup::Lookup;
 use super::query::{self, Query};

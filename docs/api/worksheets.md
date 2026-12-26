@@ -1038,14 +1038,14 @@ interface WsSheetBlock { /* …既有欄位… */
 
 # 單字學習單
 
-老師指定這次要教的字，Manna 做一份步驟固定、**只教這些字**的學習單（#642）。`output = "vocabulary"`，Migration `0123_vocabulary_sheet.sql`。版型不適用。
+老師指定這次要教的字，Manna 做一份步驟固定、**只教這些字**的學習單（#642）。`output = "vocabulary"`，Migration `0123_vocabulary_sheet.sql`、`0132_exam_word_questions.sql`（#687）。版型不適用。
 
 ## 型別
 
 ```ts
 interface WorksheetSettings {
   /* …既有欄位… */
-  words?: string[];                 // 1–12 個英文單字或片語；沒有時 JSON 裡沒有這個欄位
+  words?: string[];                 // 1–60 個英文單字或片語；沒有時 JSON 裡沒有這個欄位
   word_extras?: WordExtra[];        // 加選活動，依固定順序、去重；沒有時沒有這個欄位
 }
 type WordExtra = "synonyms" | "sorting" | "concept_map";   // 同反義、分類、概念圖
@@ -1055,7 +1055,7 @@ interface WsBlock { /* …既有欄位… */ word_step?: WordStep; }   // 只有
 interface WsJob { step: /* …既有… */ | "words"; }
 ```
 
-- `words`：每個最多 40 個字元、4 個詞，只能是英文字母與空格、連字號、撇號（彎引號改直引號）；前後空白去掉、連續空白併成一個、不分大小寫去重（留第一次的寫法）。超過 12 個 →「一份單字學習單最多 12 個字，請分成兩份。」；不合格 →「「x」不是英文單字或片語。」。
+- `words`：每個最多 40 個字元、4 個詞，只能是英文字母與空格、連字號、撇號（彎引號改直引號）；前後空白去掉、連續空白併成一個、不分大小寫去重（留第一次的寫法）。超過 60 個 →「一份最多 60 個字：每個字都要由 AI 寫題目，再多會做不完。請分成兩份。」（#687 起不再限制 12 個；網頁在超過 12 個字時提醒「學習單會比較長，也可以分成兩份。」，不擋）；不合格 →「「x」不是英文單字或片語。」。
 - 沒有 `words` 就產生或重新產生 → 400「請先填這次要教的字。」。
 
 ## 步驟
@@ -1065,7 +1065,7 @@ interface WsJob { step: /* …既有… */ | "words"; }
 | `word_step` | 內容 |
 |---|---|
 | `rate` | 自評表：列是這些字，三個空欄 |
-| `guess` | 每個字一題 3 選 1（程式決定選項順序，同一份學習單固定）；區塊的 `vocabulary` 是這次的字（`vocabulary_at_end = true`，字詞表印在最後，只印英文解釋） |
+| `guess` | 每個字一題（#687）：引用一句話，問「Which word helps you guess what … means here?」，3 選 1 的選項都是那一句裡的字，其中一個是線索，再自己寫意思。答案是線索字；每個線索為什麼有用寫在這一區的 `teacher_notes`（一個字一行，上限 20000 字）。程式決定選項順序，同一份學習單固定。沒有合格的線索字就改成開放題「What does … mean here? Which words helped you?」。以前做好的（選意思）照舊印，重新產生這一區才會換；區塊的 `vocabulary` 是這次的字（`vocabulary_at_end = true`，字詞表印在最後，只印英文解釋） |
 | `family` | 詞族框與字形題；只有詞典確認有詞族的字，都沒有就沒有這一區 |
 | `chunks` | 逐字抄自課文的搭配詞，用整個片語造句；沒有就沒有這一區 |
 | `synonyms`／`sorting`／`concept_map` | 老師加選的活動 |
@@ -1074,7 +1074,7 @@ interface WsJob { step: /* …既有… */ | "words"; }
 | `share` | 和同學口頭分享（沒有書寫行，有分享句型） |
 | `rate_again` | 再自評一次，加一題「最想再練哪個字」 |
 
-自評表、字詞表、造句題和 `settings.words` 一定是同一份清單：某個字或某次呼叫沒有做好，只是那個字在有問題的活動裡缺席，`content.notices` 說缺什麼。課文沒有的字由 Manna 寫例句，並告訴老師。學習目標由程式寫一條。不寫暖身、Exit ticket，不呼叫評審，不配圖。
+自評表、字詞表、造句題和 `settings.words` 一定是同一份清單：某個字或某次呼叫沒有做好，只是那個字在有問題的活動裡缺席，`content.notices` 說缺什麼。課文沒有的字，或課文那一句沒有線索可以猜意思時，由 Manna 寫例句（印「（AI 編寫）」），並告訴老師；老師勾選的真實例句不會被換掉。學習目標由程式寫一條。不寫暖身、Exit ticket，不呼叫評審，不配圖。
 
 ## 產生
 
@@ -1084,9 +1084,18 @@ interface WsJob { step: /* …既有… */ | "words"; }
 
 **差異化學習單**：`rate`、`share`、`rate_again` 三版相同；其他題目照常做三版，基礎版加的中文註解會拿掉。
 
+### 教材是考卷時（#687）
+
+`worksheet::exam_items` 從教材段落找出詞彙題：題幹剛好一個空格（`__` 以上），後面是 (A) 起連續的 3–5 個短選項（1–4 個英文字）。選項可以接在題幹後面、在下一段，或分成好幾段；題號和「( C )」不算題幹。兩個空格的題目、題組的選項、選項庫、閱讀題都不是。
+
+- `exam_word_answers`（鷹架 `SC-EXAM-ANSWERS`，每次最多 20 題）請 AI 選出正解，程式只收題目裡有的選項。請求裡沒有老師或班級的資料，所以挑字時答過的題目，產生學習單時會用到閘道的快取。
+- 教材改成這樣讀：答出來的題目變成填好正解的完整題幹；沒答出來的題目和所有選項都不讀。存起來的教材不變。
+- 挑字和產生學習單都用這個讀法。單字的例句是整題題幹（兩句也一起）；有空格或選項的句子不當例句。
+- 有一批沒有答出來（逾時、AI 沒開）只少了那幾題，其他照做；`message` 或 `content.notices` 說少了幾題。例句取自詞彙題時，`content.notices` 提醒老師答案由 AI 判斷。
+
 ## `POST /api/word-suggestions`
 
-「請 Manna 從文章挑」。請求欄位與錯誤同 `POST /api/objective-drafts` 的 `material_id`／`material`／`paragraph_ids`／`class_id`／`request`（沒有教材 → 400「挑單字需要教材：請上傳檔案、從教材庫選，或貼上課文。」）。
+「請 Manna 從文章挑」。另有 `count?: number`（要挑幾個字，1–30，沒給是 8；超出 → 400「要挑的字數要在 1 到 30 之間。」）。其他請求欄位與錯誤同 `POST /api/objective-drafts` 的 `material_id`／`material`／`paragraph_ids`／`class_id`／`request`（沒有教材 → 400「挑單字需要教材：請上傳檔案、從教材庫選，或貼上課文。」）。
 
 ```ts
 {
@@ -1096,7 +1105,7 @@ interface WsJob { step: /* …既有… */ | "words"; }
 }
 ```
 
-候選字由程式依大考中心字表從課文找（沒有字表時取較長的字），模型只從中挑 5–8 個（prompt `word_suggestions`）。候選不到 5 個：全部列出、不呼叫模型，`reason_zh` 是 `""`。一個都沒有：`words = []`，`message`「這篇文章找不到適合教的字，請自己填。」。用量紀錄 `words_suggested`，不含課文文字。
+候選字由程式依大考中心字表從課文找第 3 級以上的字（沒有字表時取較長的字；最多 30 個，或 `count` 的三倍），模型從中剛好挑 `count` 個（prompt `word_suggestions`）。候選不比 `count` 多：全部列出、不呼叫模型，`reason_zh` 是 `""`；比 `count` 少時 `message` 是「適合的字只找到 6 個，比你要的 10 個少。」。教材有詞彙題時，正解（單字、第 3 級以上）排在最前面，而且一定會挑進來（老師寫了自己的要求時由模型決定）；正解夠 `count` 個就只從正解挑；`message` 另外說「詞彙題的正解由 AI 判斷，請看過句子再勾選。」。`reason_zh` 最多 30 個全形字（英文不算），太長就請模型重寫，還是太長就停在標點，不切斷句子；`POST /api/pattern-suggestions` 的理由也一樣。一個都沒有：`words = []`，`message`「這篇文章找不到適合教的字，請自己填。」。用量紀錄 `words_suggested`，不含課文文字。
 
 ## 詞族資料
 
@@ -1268,7 +1277,7 @@ interface WorksheetSettings { /* … */ real_examples?: RealExample[]; }   // �
 
 ## `POST /api/example-sentences`
 
-取代原本的 `/api/exam-sentences`。請求：`{ "words": [...] }`（1–12 個）或 `{ "pattern": "so … that" }`（≤ 120 字元），只能一種（400「請先填要教的字或句型。」）。
+取代原本的 `/api/exam-sentences`。請求：`{ "words": [...] }`（1–60 個）或 `{ "pattern": "so … that" }`（≤ 120 字元），只能一種（400「請先填要教的字或句型。」）。
 
 ```ts
 interface ExampleResults {

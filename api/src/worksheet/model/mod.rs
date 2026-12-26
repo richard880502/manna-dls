@@ -12,7 +12,8 @@ pub use document::{
     Content, ExampleSource, Gloss, Item, ItemTable, Objective, PatternExample, PatternMemo,
     PatternStep, Practice, Scaffold, SuppliedMaterial, Vocab, VocabLang, WordBank, WordStep,
     GLOSS_DEFINITION_CHARS, GLOSS_MEANING_CHARS, GLOSS_POS_CHARS, GLOSS_WORD_CHARS, MAX_BANK_WORDS,
-    MAX_GLOSSES, MAX_SCAFFOLD_HEADING_CHARS, MAX_TABLE_COLUMNS, MAX_TABLE_ROWS, TABLE_ROWS,
+    MAX_GLOSSES, MAX_NOTES_CHARS, MAX_SCAFFOLD_HEADING_CHARS, MAX_TABLE_COLUMNS, MAX_TABLE_ROWS,
+    TABLE_ROWS,
 };
 pub use kinds::{
     check_counts, normalise_bloom_levels, Bloom, Family, ItemTier, OrganizerKind, Output,

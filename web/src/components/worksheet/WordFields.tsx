@@ -1,6 +1,15 @@
 import { useId } from "react";
 import type { WsWordExtra } from "../../api/types";
-import { EXTRAS, EXTRAS_LABEL, WORDS_HINT, WORDS_LABEL, orderedExtras } from "../../lib/vocab";
+import {
+  EXTRAS,
+  EXTRAS_LABEL,
+  MANY_WORDS,
+  MANY_WORDS_NOTE,
+  WORDS_HINT,
+  WORDS_LABEL,
+  orderedExtras,
+  parseWords,
+} from "../../lib/vocab";
 import { ErrorText } from "../common";
 
 /** 要教的字: the box that is the one truth about the words, with its hint and why they cannot be sent. */
@@ -32,6 +41,11 @@ export function WordsBox({
       <p className="field-hint" id={`${id}-hint`}>
         {WORDS_HINT}
       </p>
+      {!error && parseWords(value).words.length > MANY_WORDS && (
+        <p className="quiet-note" role="status">
+          {MANY_WORDS_NOTE}
+        </p>
+      )}
       <ErrorText message={error} />
     </div>
   );

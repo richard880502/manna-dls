@@ -657,6 +657,11 @@
   align-items: baseline;
 }
 
+/* The notes have a line per word or reason. */
+.ws-notes .ws-answer-row > span:last-child {
+  white-space: pre-line;
+}
+
 .ws-answer .ws-text {
   font-family: var(--font-print);
 }

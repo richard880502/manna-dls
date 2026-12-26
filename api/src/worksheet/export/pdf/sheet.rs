@@ -1091,4 +1091,64 @@ mod tests {
             assert!(moved, "it reached the second page");
         }
     }
+
+    /// A row per word of a long 單字學習單 (#687): the table starts under its question and goes
+    /// on over the pages, each part under the headings, with every word once.
+    #[test]
+    fn a_table_taller_than_a_page_goes_on_over_the_next() {
+        use crate::worksheet::ItemTable;
+        let fonts = Fonts::new(None).unwrap();
+        let bank = ImageBank::new();
+        let words: Vec<String> = (0..60).map(|i| format!("word-{i:02}")).collect();
+        let content = Content {
+            blocks: vec![Block {
+                id: "b1".into(),
+                title: "Before You Start".into(),
+                items: vec![Item {
+                    id: "i1".into(),
+                    levels: vec![Level::Standard],
+                    prompt: "How well do you know each word?".into(),
+                    answer_format: Some("表格整理".into()),
+                    table: Some(ItemTable {
+                        columns: vec!["I can use it".into(), "It is new to me".into()],
+                        rows: 60,
+                        label_heading: "Word".into(),
+                        row_labels: words.clone(),
+                    }),
+                    ..Item::default()
+                }],
+                ..Block::default()
+            }],
+            levels: vec![Level::Standard],
+            ..Content::default()
+        };
+        let sheet = project("T", &content, Level::Standard, Audience::Student);
+        let mut l = Layout::new(&fonts, &bank);
+        layout_sheet(&mut l, &sheet);
+        let texts = |ops: &[Op]| -> Vec<String> {
+            ops.iter()
+                .filter_map(|op| match op {
+                    Op::Text { text, .. } => Some(text.clone()),
+                    _ => None,
+                })
+                .collect()
+        };
+        let pages: Vec<Vec<String>> = l.pages.iter().map(|p| texts(p)).collect();
+        assert_eq!(pages.len(), 3);
+        assert!(pages[0].iter().any(|t| t.contains("How well")));
+        let printed: Vec<&String> = pages
+            .iter()
+            .flatten()
+            .filter(|t| t.starts_with("word-"))
+            .collect();
+        assert_eq!(printed, words.iter().collect::<Vec<_>>());
+        for (page, ops) in pages.iter().zip(&l.pages) {
+            assert!(page.iter().any(|t| t == "I can use it"));
+            let lowest = ops.iter().fold(0.0f32, |low, op| match op {
+                Op::Rect { y, h, .. } => low.max(y + h),
+                _ => low,
+            });
+            assert!(lowest <= PAGE_H - MARGIN, "{lowest}");
+        }
+    }
 }

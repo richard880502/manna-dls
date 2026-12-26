@@ -2,6 +2,7 @@
 //! rating tables, the word table and the sentence task list exactly the teacher's words,
 //! whatever the model delivered; an activity only leaves out what it has nothing for.
 
+use super::pattern_sheet::AI_MARK;
 use super::real_examples::sources_note;
 use crate::vocabulary::{self, Lexicon};
 use crate::word_family;
@@ -182,14 +183,12 @@ impl VocabSheet<'_> {
                     word: w.facts.word.clone(),
                     level: w.facts.level,
                     definition: clean.definition_en.unwrap_or_default(),
-                    context: clean
-                        .sentence
-                        .or_else(|| w.facts.sentence.clone())
-                        .map(|s| match &w.facts.real {
-                            Some(real) => format!("{s}{}", real.mark()),
-                            None => s,
-                        })
-                        .unwrap_or_default(),
+                    context: match (&w.facts.sentence, &w.facts.real, &clean.sentence) {
+                        (Some(s), Some(real), _) => format!("{s}{}", real.mark()),
+                        (Some(s), None, _) => s.clone(),
+                        (None, _, Some(s)) => format!("{s}{AI_MARK}"),
+                        (None, _, None) => String::new(),
+                    },
                     paragraph_id: w.facts.paragraph_id.clone(),
                     pos: if clean.pos.is_empty() {
                         w.facts.listed_pos.clone()
@@ -229,38 +228,40 @@ impl VocabSheet<'_> {
         block(step, instructions, items)
     }
 
-    /// One three-choice question per word that has choices and a sentence. The right choice is
-    /// not always in the same place, and no word's answer stands among another's choices. A
-    /// word with a picked exam sentence always has its question: without choices, an open one.
+    /// One question per word that has a sentence: which word of it helps to guess, or, without
+    /// a clue that passed, an open one. The clue is not always in the same place.
     fn guess(&self) -> Block {
         let id = block_id(WordStep::Guess);
-        let mut answers: Vec<String> = Vec::new();
         let mut questions = Vec::new();
         // The words whose sentence Manna wrote, for the teacher.
-        let mut written = Vec::new();
+        let (mut absent, mut no_clue) = (Vec::new(), Vec::new());
+        // And why each clue helps.
+        let mut reasons = Vec::new();
         for w in self.words {
             let facts = &w.facts;
             let clean = w.clean.as_ref();
-            let real = facts.real.as_ref();
             let Some(sentence) = clean
                 .and_then(|c| c.sentence.as_ref())
-                .or_else(|| real.map(|r| &r.text))
+                .or(facts.sentence.as_ref())
             else {
                 continue;
             };
-            let choices = clean
-                .and_then(|c| c.choices.as_ref())
-                .filter(|(_, right)| !answers.contains(&right.to_lowercase()));
-            if choices.is_none() && real.is_none() {
-                continue;
-            }
-            let ordered = choices.map(|(choices, right)| {
-                answers.push(right.to_lowercase());
-                let order = shuffled(self.seed, &facts.word, choices.clone());
-                (order, right.clone())
+            let ordered = clean.and_then(|c| c.clue.as_ref()).map(|clue| {
+                let mut options = vec![clue.word.clone()];
+                options.extend(clue.others.iter().cloned());
+                (shuffled(self.seed, &facts.word, options), clue.word.clone())
             });
             if clean.is_some_and(|c| c.ai_sentence) {
-                written.push(missing_notice(&facts.word));
+                if facts.sentence.is_some() {
+                    no_clue.push(facts.word.as_str());
+                } else {
+                    absent.push(facts.word.as_str());
+                }
+            }
+            if let Some(clue) = clean.and_then(|c| c.clue.as_ref()) {
+                if !clue.why.is_empty() {
+                    reasons.push(format!("{} → {}: {}.", facts.word, clue.word, clue.why));
+                }
             }
             questions.push((facts, clean, sentence, ordered));
         }
@@ -281,45 +282,56 @@ impl VocabSheet<'_> {
             .into_iter()
             .enumerate()
             .map(|(i, (facts, clean, sentence, ordered))| {
-                if let Some(real) = &facts.real {
-                    sources.push(real);
-                }
-                let mark = facts.real.as_ref().map(RealExample::mark);
-                let mut it = item(
-                    id,
-                    i + 1,
-                    AnswerFormat::Short,
-                    format!(
-                        "\"{sentence}\"{} What does \"{}\" mean here? Which words helped you? ______________",
-                        mark.unwrap_or_default(),
-                        facts.word
-                    ),
-                );
-                if let Some((options, right)) = ordered {
-                    chooses = true;
-                    it.answer_format = Some(AnswerFormat::Choice);
-                    it.options = options;
-                    it.answer = right;
-                    it.evidence = clean.and_then(|c| c.clue.clone()).unwrap_or_default();
-                }
+                sources.extend(&facts.real);
+                let mark = if clean.is_some_and(|c| c.ai_sentence) {
+                    AI_MARK.to_string()
+                } else {
+                    facts
+                        .real
+                        .as_ref()
+                        .map(RealExample::mark)
+                        .unwrap_or_default()
+                };
+                let meaning = clean.and_then(|c| c.definition_en.clone());
+                let word = &facts.word;
+                let (format, ask) = if ordered.is_some() {
+                    let ask = format!(
+                        "Which word helps you guess what \"{word}\" means here? Choose one. \
+                         Then write what \"{word}\" means: ______________"
+                    );
+                    (AnswerFormat::Choice, ask)
+                } else {
+                    let ask = format!("What does \"{word}\" mean here? Which words helped you?");
+                    (AnswerFormat::Short, ask)
+                };
+                let mut it = item(id, i + 1, format, format!("\"{sentence}\"{mark} {ask}"));
+                let Some((options, right)) = ordered else {
+                    it.answer = meaning.unwrap_or_default();
+                    return it;
+                };
+                chooses = true;
+                it.options = options;
+                it.answer = right;
                 it
             })
             .collect();
         let instructions = if items.is_empty() {
             "Read the word list on the last page. Find out what each word means."
         } else if chooses {
-            "Read each sentence. Choose what the word means here, and write the words that helped \
-             you. After you finish this part, check your guesses with the word list on the last page."
+            "Read each sentence. Choose the word that helps you guess, and write what the word \
+             means. After you finish this part, check your guesses with the word list on the last page."
         } else {
             "Read each sentence. Write what the word means here, and write the words that helped \
              you. After you finish this part, check your guesses with the word list on the last page."
         };
         let mut b = block(WordStep::Guess, instructions, items);
         b.vocabulary = self.word_table();
+        let mut notes = sentence_notices(&absent, &no_clue);
         if !sources.is_empty() {
-            written.push(sources_note(&sources));
+            notes.push(sources_note(&sources));
         }
-        b.teacher_notes = written.join("\n");
+        notes.extend(reasons);
+        b.teacher_notes = notes.join("\n");
         b.paragraph_ids = self
             .words
             .iter()
@@ -532,7 +544,7 @@ impl VocabSheet<'_> {
         );
         it.table = Some(ItemTable {
             columns: groups.iter().map(|(n, _)| n.clone()).collect(),
-            rows: rows.clamp(1, 12) as u8,
+            rows: rows.max(1) as u8,
             label_heading: String::new(),
             row_labels: Vec::new(),
         });
@@ -663,56 +675,83 @@ impl VocabSheet<'_> {
         blocks
     }
 
-    /// What the teacher is told: per word, what is missing and can be written by hand.
+    /// What the teacher is told: which sentences are Manna's, and what is missing and can be
+    /// written by hand. Words with the same thing to say share one line.
     pub fn notices(&self) -> Vec<String> {
-        let mut out = Vec::new();
+        let mut absent = Vec::new();
+        let mut written = Vec::new();
+        let mut better = Vec::new();
+        // What is missing, and the words that lack exactly that.
+        let mut lacking: Vec<(Vec<&str>, Vec<&str>)> = Vec::new();
         for w in self.words {
-            let word = &w.facts.word;
-            let clean = w.clean.clone().unwrap_or_default();
-            if w.facts.sentence.is_none() {
-                out.push(if clean.ai_sentence {
-                    missing_notice(word)
-                } else {
-                    format!("文章裡沒有「{word}」。")
-                });
+            let word = w.facts.word.as_str();
+            let ai = w.clean.as_ref().is_some_and(|c| c.ai_sentence);
+            match (&w.facts.sentence, ai) {
+                (None, true) => written.push(word),
+                (None, false) => absent.push(word),
+                (Some(_), true) => better.push(word),
+                (Some(_), false) => {}
             }
             // A call that delivered nothing is told once, with all its words.
-            if w.clean.is_none() {
+            let Some(clean) = &w.clean else { continue };
+            let form = !clean.family.is_empty() && clean.form.is_none();
+            let missing: Vec<&str> = [
+                (clean.definition_en.is_none(), "英文意思"),
+                (clean.meaning_zh.is_none(), "中文意思"),
+                (clean.clue.is_none(), "猜意思題的選項"),
+                (form, "字形練習"),
+                (clean.topic.is_none(), "造句主題"),
+                (clean.model_sentence.is_none(), "示範句"),
+            ]
+            .into_iter()
+            .filter_map(|(lacks, what)| lacks.then_some(what))
+            .collect();
+            if missing.is_empty() {
                 continue;
             }
-            let mut missing = Vec::new();
-            if clean.definition_en.is_none() {
-                missing.push("英文意思");
-            }
-            if clean.meaning_zh.is_none() {
-                missing.push("中文意思");
-            }
-            if clean.choices.is_none() {
-                missing.push("猜意思題");
-            }
-            if !clean.family.is_empty() && clean.form.is_none() {
-                missing.push("字形練習");
-            }
-            if clean.topic.is_none() {
-                missing.push("造句主題");
-            }
-            if clean.model_sentence.is_none() {
-                missing.push("示範句");
-            }
-            if !missing.is_empty() {
-                out.push(format!(
-                    "「{word}」沒有產生{}，可以自己補。",
-                    missing.join("、")
-                ));
+            match lacking.iter_mut().find(|(m, _)| *m == missing) {
+                Some((_, words)) => words.push(word),
+                None => lacking.push((missing, vec![word])),
             }
         }
+        let mut out = Vec::new();
+        if !absent.is_empty() {
+            out.push(format!("文章裡沒有{}。", quoted(&absent)));
+        }
+        out.extend(sentence_notices(&written, &better));
+        out.extend(lacking.iter().map(|(missing, words)| {
+            format!(
+                "{}沒有產生{}，可以自己補。",
+                quoted(words),
+                missing.join("、")
+            )
+        }));
         out
     }
 }
 
-/// Said when the article does not have the word.
-pub fn missing_notice(word: &str) -> String {
-    format!("文章裡沒有「{word}」，例句由 AI 編寫。")
+/// 「waste」「recycle」
+pub fn quoted(words: &[impl AsRef<str>]) -> String {
+    words
+        .iter()
+        .map(|w| format!("「{}」", w.as_ref()))
+        .collect()
+}
+
+/// Why sentences are Manna's: `absent` are not in the article, and the article's own sentence
+/// of `no_clue` shows nothing of what they mean.
+fn sentence_notices(absent: &[&str], no_clue: &[&str]) -> Vec<String> {
+    let mut out = Vec::new();
+    if !absent.is_empty() {
+        out.push(format!("文章裡沒有{}，例句由 AI 編寫。", quoted(absent)));
+    }
+    if !no_clue.is_empty() {
+        out.push(format!(
+            "{}：文章裡的句子沒有線索可以猜意思，猜意思題改用 AI 編寫的句子。",
+            quoted(no_clue)
+        ));
+    }
+    out
 }
 
 /// The sentence task of a word without a topic.
@@ -723,8 +762,11 @@ pub fn fallback_write(word: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::worksheet::checks::vocab_sheet::Clue;
+    use crate::worksheet::{MAX_NOTES_CHARS, MAX_SHEET_WORDS};
 
     fn data(word: &str, n: usize) -> SheetWordData {
+        let letter = char::from(b'a' + (n % 26) as u8);
         SheetWordData {
             facts: WordFacts {
                 word: word.to_string(),
@@ -735,14 +777,11 @@ mod tests {
                 definition_en: Some(format!("meaning {n}")),
                 meaning_zh: Some("意思".to_string()),
                 sentence: Some(format!("We {word} it, sentence {n}.")),
-                choices: Some((
-                    vec![
-                        format!("right {n}"),
-                        format!("wrong {n}a"),
-                        format!("wrong {n}b"),
-                    ],
-                    format!("right {n}"),
-                )),
+                clue: Some(Clue {
+                    word: format!("clue{letter}"),
+                    others: [format!("left{letter}"), format!("right{letter}")],
+                    why: "It shows a cause".to_string(),
+                }),
                 topic: Some("your day".to_string()),
                 model_sentence: Some(format!("I {word}.")),
                 ..CleanWord::default()
@@ -860,5 +899,106 @@ mod tests {
             assert!(places.iter().any(|p| *p != places[0]), "seed {seed}");
             assert_eq!(block, sheet.block(WordStep::Guess).unwrap());
         }
+    }
+
+    #[test]
+    fn clue_question_has_prompt_options_answer_and_reason() {
+        let words = vec![data("waste", 0)];
+        let extras = CleanExtras::default();
+        let sheet = VocabSheet {
+            words: &words,
+            extras: &extras,
+            seed: 7,
+            lex: None,
+            picks: &[],
+        };
+        let block = sheet.block(WordStep::Guess).unwrap();
+        assert_eq!(block.items.len(), 1);
+        let it = &block.items[0];
+        assert_eq!(it.answer_format, Some(AnswerFormat::Choice));
+        assert_eq!(
+            it.prompt,
+            "\"We waste it, sentence 0.\" Which word helps you guess what \"waste\" means here? Choose one. Then write what \"waste\" means: ______________"
+        );
+        assert_eq!(it.answer, "cluea");
+        let mut options = it.options.clone();
+        options.sort();
+        assert_eq!(options, vec!["cluea", "lefta", "righta"]);
+        assert!(it.evidence.is_empty());
+        assert_eq!(block.teacher_notes, "waste → cluea: It shows a cause.");
+        assert!(block
+            .instructions
+            .contains("Choose the word that helps you guess"));
+    }
+
+    /// The longest reasons of the most words fit in the notes, so the teacher can save them.
+    #[test]
+    fn the_reasons_of_sixty_words_can_be_saved() {
+        let words: Vec<SheetWordData> = (0..MAX_SHEET_WORDS)
+            .map(|i| {
+                let mut w = data(&format!("word{i}"), i);
+                let clue = w.clean.as_mut().unwrap().clue.as_mut().unwrap();
+                clue.why = ["international"; 20].join(" ");
+                w
+            })
+            .collect();
+        let sheet = VocabSheet {
+            words: &words,
+            extras: &CleanExtras::default(),
+            seed: 7,
+            lex: None,
+            picks: &[],
+        };
+        let guess = sheet.block(WordStep::Guess).unwrap();
+        assert_eq!(guess.teacher_notes.lines().count(), MAX_SHEET_WORDS);
+        assert!(guess.teacher_notes.chars().count() < MAX_NOTES_CHARS);
+    }
+
+    #[test]
+    fn a_word_without_a_clue_gets_the_open_question() {
+        let mut words = vec![data("waste", 0)];
+        words[0].clean.as_mut().unwrap().clue = None;
+        let extras = CleanExtras::default();
+        let sheet = VocabSheet {
+            words: &words,
+            extras: &extras,
+            seed: 7,
+            lex: None,
+            picks: &[],
+        };
+        let block = sheet.block(WordStep::Guess).unwrap();
+        assert_eq!(block.items.len(), 1);
+        let it = &block.items[0];
+        assert_eq!(it.answer_format, Some(AnswerFormat::Short));
+        assert!(it.options.is_empty());
+        assert_eq!(it.answer, "meaning 0");
+        assert!(it.prompt.contains("What does \"waste\" mean here?"));
+    }
+
+    #[test]
+    fn an_ai_sentence_for_a_word_in_the_article_keeps_the_article_sentence() {
+        let mut words = vec![data("waste", 0)];
+        words[0].facts.sentence = Some("The article sentence about waste.".to_string());
+        let clean = words[0].clean.as_mut().unwrap();
+        clean.sentence = Some("An AI sentence about waste.".to_string());
+        clean.ai_sentence = true;
+        let extras = CleanExtras::default();
+        let sheet = VocabSheet {
+            words: &words,
+            extras: &extras,
+            seed: 7,
+            lex: None,
+            picks: &[],
+        };
+        let block = sheet.block(WordStep::Guess).unwrap();
+        assert!(block.items[0].prompt.contains(AI_MARK));
+        assert!(block.items[0]
+            .prompt
+            .starts_with("\"An AI sentence about waste.\""));
+        assert_eq!(
+            sheet.word_table()[0].context,
+            "The article sentence about waste."
+        );
+        assert_eq!(sheet.notices(), sentence_notices(&[], &["waste"]));
     }
 }

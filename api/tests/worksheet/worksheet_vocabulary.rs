@@ -89,6 +89,63 @@ fn assert_same_words(state: &Value, words: &[&str]) {
     }
 }
 
+/// `n` different words of letters only.
+fn many_words(n: u8) -> Vec<String> {
+    (0..n)
+        .map(|i| {
+            let letter = |k: u8| char::from(b'a' + k);
+            format!("plan{}{}", letter(i / 26), letter(i % 26))
+        })
+        .collect()
+}
+
+/// The vocabulary part of an invented exam paper; the fake provider answers (A) to every
+/// question. Two questions have their options below, one of them on two lines.
+const EXAM: &str = "一、詞彙題
+
+1. Mia wants a ______ answer, so she checks every number twice. (A) precise (B) sleepy (C) purple (D) empty
+
+2. The old bridge was ______ , so nobody could cross it after the storm. (A) damaged (B) polite (C) frozen (D) early
+
+3. Ben felt ______ when he sang. The crowd clapped for his first song.
+
+(A) confident (B) narrow (C) hourly (D) absent
+
+4. The shop will ______ the broken lamp with a new one. (A) replace (B) whisper (C) climb (D) borrow
+
+5. Please ______ the two maps and tell me which one is newer.
+
+(A) compare (B) sneeze
+
+(C) forgive (D) knit
+
+6. Morning fog can ______ in a few minutes when the sun is strong. (A) disappear (B) apologize (C) vote (D) lend
+
+7. The museum is ______ to visitors from Tuesday to Sunday. (A) available (B) jealous (C) thirsty (D) loud
+
+8. Our coach gave us ______ advice before the final match. (A) helpful (B) rotten (C) distant (D) square
+
+9. The new law will ______ old trees in the park. (A) protect (B) advise (C) invite (D) dream
+
+10. Everyone must ______ their shoes before they enter the hall. (A) inspect (B) swallow (C) deny (D) boil
+
+二、閱讀測驗
+
+Many visitors walk through the garden behind the museum. They often ______ and ______ there.";
+
+const ANSWERS: [&str; 10] = [
+    "precise",
+    "damaged",
+    "confident",
+    "replace",
+    "compare",
+    "disappear",
+    "available",
+    "helpful",
+    "protect",
+    "inspect",
+];
+
 fn chinese(text: &str) -> bool {
     text.chars().any(|c| ('\u{4e00}'..='\u{9fff}').contains(&c))
 }
@@ -113,7 +170,9 @@ fn assert_student_sheet(sheet: &Value) {
     student_texts(&sheet["end_words"], &mut texts);
     student_texts(&sheet["objectives"], &mut texts);
     for t in &texts {
-        assert!(!chinese(t), "Chinese on the student sheet: {t}");
+        // Only what says which sentences Manna wrote.
+        let t = t.replace("（AI 編寫）", "");
+        assert!(!chinese(&t), "Chinese on the student sheet: {t}");
         assert!(!t.to_lowercase().contains("copy"), "{t}");
     }
     for b in sheet["blocks"].as_array().unwrap() {
@@ -202,18 +261,40 @@ async fn the_words_become_a_worksheet_with_fixed_steps() {
     for (item, word) in items.iter().zip(WORDS) {
         let prompt = item["prompt"].as_str().unwrap();
         assert!(prompt.contains(&format!("\"{word}\"")), "{prompt}");
-        assert!(prompt.contains("Which words helped you?"), "{prompt}");
-        assert_eq!(item["answer_format"], "選擇題");
-        assert_eq!(item["options"].as_array().unwrap().len(), 3);
-        // The clue is in the sentence.
         assert!(
-            prompt.contains(item["evidence"].as_str().unwrap()),
-            "{item}"
+            prompt.contains(&format!(
+                "Which word helps you guess what \"{word}\" means here?"
+            )),
+            "{prompt}"
         );
+        assert_eq!(item["answer_format"], "選擇題");
+        // Three words of the sentence itself.
+        let options = strings(&item["options"]);
+        assert_eq!(options.len(), 3);
+        for option in &options {
+            assert!(prompt.contains(option.as_str()), "{option}: {prompt}");
+            assert_ne!(option, word);
+        }
     }
+    let written = items[4]["prompt"].as_str().unwrap();
+    assert!(written.contains("\"（AI 編寫）"), "{written}");
+    // Two sentences of the article show nothing of the word: Manna's own in the question, the
+    // article's in the word list.
+    let (written, why) = guess["teacher_notes"]
+        .as_str()
+        .unwrap()
+        .split_once("\numbrella → ")
+        .unwrap();
+    assert!(why.contains("\ntrust → "), "{why}");
     assert_eq!(
-        guess["teacher_notes"],
-        "文章裡沒有「protect」，例句由 AI 編寫。"
+        written,
+        "文章裡沒有「protect」，例句由 AI 編寫。\n\
+         「neighbors」「trust」：文章裡的句子沒有線索可以猜意思，猜意思題改用 AI 編寫的句子。"
+    );
+    assert!(items[1]["prompt"].as_str().unwrap().contains("（AI 編寫）"));
+    assert_eq!(
+        guess["vocabulary"][1]["context"],
+        "Her neighbors laughed at the idea."
     );
     assert!(items[0]["prompt"]
         .as_str()
@@ -312,13 +393,14 @@ async fn a_failing_word_stays_on_the_sheet_and_the_teacher_is_told() {
     assert_same_words(&state, &WORDS);
     let notices = state["content"]["notices"].to_string();
     assert!(notices.contains("「trust」沒有產生"), "{notices}");
-    assert_eq!(
-        block(&state, "guess").unwrap()["items"]
-            .as_array()
-            .unwrap()
-            .len(),
-        4
-    );
+    // Its sentence is still there to guess from, with an open question.
+    let guess = block(&state, "guess").unwrap()["items"].as_array().unwrap();
+    assert_eq!(guess.len(), WORDS.len());
+    assert_eq!(guess[3]["answer_format"], "簡答題");
+    assert!(guess[3]["prompt"]
+        .as_str()
+        .unwrap()
+        .ends_with("What does \"trust\" mean here? Which words helped you?"));
     let write = &block(&state, "write").unwrap()["items"][3]["prompt"];
     assert_eq!(write, "Write your own sentence with \"trust\".");
 
@@ -455,6 +537,14 @@ async fn a_differentiated_vocabulary_sheet_keeps_the_rating_and_sharing() {
         assert_eq!(printed(&sheets[0], at), printed(&sheets[1], at), "{at}");
         assert_eq!(printed(&sheets[2], at), printed(&sheets[1], at), "{at}");
     }
+    // 猜意思 quotes the text and its choices are words of the quote: only the help differs.
+    for at in 0..WORDS.len() {
+        for key in ["prompt", "options"] {
+            let guess = |sheet: usize| sheets[sheet]["blocks"][1]["items"][at][key].clone();
+            assert_eq!(guess(0), guess(1), "{key}");
+            assert_eq!(guess(2), guess(1), "{key}");
+        }
+    }
     assert_ne!(
         sheets[0]["blocks"][4]["items"][0]["prompt"],
         sheets[1]["blocks"][4]["items"][0]["prompt"]
@@ -532,12 +622,12 @@ async fn words_are_checked_and_needed() {
     let (s, v) = start(&app, &t, json!({}), "").await;
     assert_eq!(s, StatusCode::BAD_REQUEST);
     assert_eq!(err_message(&v), "請先填這次要教的字。");
-    let many: Vec<String> = (0..13u8)
-        .map(|i| format!("word{}", char::from(b'a' + i)))
-        .collect();
-    let (s, v) = start(&app, &t, json!({ "words": many }), "").await;
+    let (s, v) = start(&app, &t, json!({ "words": many_words(61) }), "").await;
     assert_eq!(s, StatusCode::BAD_REQUEST);
-    assert_eq!(err_message(&v), "一份單字學習單最多 12 個字，請分成兩份。");
+    assert_eq!(
+        err_message(&v),
+        "一份最多 60 個字：每個字都要由 AI 寫題目，再多會做不完。請分成兩份。"
+    );
     let (s, v) = start(&app, &t, json!({ "words": ["浪費"] }), "").await;
     assert_eq!(s, StatusCode::BAD_REQUEST);
     assert_eq!(err_message(&v), "「浪費」不是英文單字或片語。");
@@ -603,7 +693,7 @@ async fn manna_suggests_words_from_the_text() {
     assert_eq!(s, StatusCode::OK, "{v}");
     assert_eq!(v["status"], "shown");
     let words = v["words"].as_array().unwrap();
-    assert!((5..=8).contains(&words.len()), "{v}");
+    assert_eq!(words.len(), 8, "{v}");
     for w in words {
         let sentence = w["sentence"].as_str().unwrap().to_lowercase();
         assert!(sentence.contains(w["word"].as_str().unwrap()), "{w}");
@@ -611,10 +701,23 @@ async fn manna_suggests_words_from_the_text() {
         assert!(w.get("level").is_some() && w["pos"].is_string(), "{w}");
     }
 
+    // As many as the teacher asks for.
+    for count in [3, 9] {
+        let (_, v) = suggest(json!({ "material": { "text": passage("") }, "count": count })).await;
+        assert_eq!(v["words"].as_array().unwrap().len(), count, "{v}");
+        assert_eq!(v["message"], Value::Null, "{v}");
+    }
+    for count in [0, 31] {
+        let (s, v) = suggest(json!({ "material": { "text": passage("") }, "count": count })).await;
+        assert_eq!(s, StatusCode::BAD_REQUEST, "{v}");
+        assert_eq!(err_message(&v), "要挑的字數要在 1 到 30 之間。");
+    }
+
     // Too few to choose from: all of them, without a call.
     let (_, v) = suggest(json!({ "material": { "text": "The umbrella is wet." } })).await;
     assert_eq!(v["status"], "shown", "{v}");
     assert_eq!(v["words"].as_array().unwrap().len(), 1, "{v}");
+    assert_eq!(v["message"], "適合的字只找到 1 個，比你要的 8 個少。");
     let (_, v) = suggest(json!({ "material": { "text": "It is red. We run." } })).await;
     assert_eq!(v["words"], json!([]), "{v}");
     assert_eq!(v["message"], "這篇文章找不到適合教的字，請自己填。");
@@ -634,5 +737,164 @@ async fn manna_suggests_words_from_the_text() {
             .fetch_one(&app.db)
             .await
             .unwrap();
-    assert_eq!(logged, 4);
+    assert_eq!(logged, 6);
+}
+
+#[tokio::test]
+async fn an_exam_papers_right_answers_are_suggested_with_the_whole_question() {
+    let app = test_app!();
+    let t = app.teacher("T-VOC-7", "general").await;
+    let suggest = |text: String, count: usize, request: &'static str| {
+        let (app, t) = (&app, t.as_str());
+        async move {
+            let body = json!({
+                "material": { "title": "Exam", "text": text }, "count": count, "request": request,
+            });
+            let (s, v) = app.post("/api/word-suggestions", Some(t), body).await;
+            assert_eq!(s, StatusCode::OK, "{v}");
+            assert_eq!(v["status"], "shown", "{v}");
+            v
+        }
+    };
+    let named = |v: &Value| -> Vec<String> {
+        let words = v["words"].as_array().unwrap();
+        words
+            .iter()
+            .map(|w| w["word"].as_str().unwrap().to_string())
+            .collect()
+    };
+    const JUDGED: &str = "詞彙題的正解由 AI 判斷，請看過句子再勾選。";
+
+    // As many as there are questions: exactly their answers.
+    let v = suggest(EXAM.into(), 10, "").await;
+    assert_eq!(named(&v), ANSWERS);
+    assert_eq!(v["message"], JUDGED);
+    for w in v["words"].as_array().unwrap() {
+        let sentence = w["sentence"].as_str().unwrap();
+        assert!(sentence.contains(w["word"].as_str().unwrap()), "{w}");
+        assert!(
+            !sentence.contains("__") && !sentence.contains('('),
+            "{sentence}"
+        );
+        assert!(chinese(w["reason_zh"].as_str().unwrap()), "{w}");
+    }
+    // Both sentences of a question, also with the options below it.
+    assert_eq!(
+        v["words"][2]["sentence"],
+        "Ben felt confident when he sang. The crowd clapped for his first song."
+    );
+    assert_eq!(
+        v["words"][4]["sentence"],
+        "Please compare the two maps and tell me which one is newer."
+    );
+
+    // Fewer: answers only. More: the answers first, then other words of the paper.
+    let v = suggest(EXAM.into(), 5, "").await;
+    assert_eq!(v["words"].as_array().unwrap().len(), 5);
+    assert!(named(&v).iter().all(|w| ANSWERS.contains(&w.as_str())));
+    let v = suggest(EXAM.into(), 12, "").await;
+    let words = named(&v);
+    assert_eq!(words.len(), 12, "{v}");
+    assert_eq!(words[..10], ANSWERS);
+    assert!(!words[10..]
+        .iter()
+        .any(|w| ["purple", "apologize"].contains(&w.as_str())));
+
+    // A paper the AI could not answer: its questions are left out and the teacher is told.
+    let text =
+        "1. FAKE_EXAM_FAIL Mia wants a ______ answer today. (A) precise (B) sleepy (C) purple\n\n\
+                Many visitors walk through the beautiful garden behind the museum.";
+    let v = suggest(text.into(), 2, "").await;
+    assert!(!named(&v).contains(&"precise".to_string()), "{v}");
+    assert_eq!(v["message"], "有 1 題詞彙題沒有判斷出正解，沒有拿來挑字。");
+}
+
+#[tokio::test]
+async fn a_worksheet_from_an_exam_paper_quotes_whole_sentences() {
+    let app = test_app!();
+    let t = app.teacher("T-VOC-8", "general").await;
+    let (s, v) = app
+        .post(
+            "/api/prep-sessions",
+            Some(&t),
+            json!({
+                "kind": "vocabulary",
+                "material": { "title": "Exam", "text": EXAM },
+                "options": { "words": ["precise", "confident", "compare", "garden"] },
+                "request": "",
+            }),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    let session = app.wait_session(&t, v["id"].as_i64().unwrap()).await;
+    let id = last_turn(&session)["worksheet"]["id"].as_i64().unwrap();
+    let state = app.wait_worksheet(&t, id).await;
+    let sentences = |state: &Value| -> Vec<String> {
+        let words = block(state, "guess").unwrap()["vocabulary"].clone();
+        let words = words.as_array().unwrap().clone();
+        words
+            .iter()
+            .map(|w| w["context"].as_str().unwrap().to_string())
+            .collect()
+    };
+    let expected = [
+        "Mia wants a precise answer, so she checks every number twice.",
+        "Ben felt confident when he sang. The crowd clapped for his first song.",
+        "Please compare the two maps and tell me which one is newer.",
+        "Many visitors walk through the garden behind the museum.",
+    ];
+    assert_eq!(sentences(&state), expected);
+    let printed = state["content"]["blocks"].to_string();
+    for left_out in ["sleepy", "narrow", "(B)", "forgive"] {
+        assert!(!printed.contains(left_out), "{left_out}");
+    }
+    let notices = state["content"]["notices"].to_string();
+    assert!(
+        notices.contains(
+            "「precise」「confident」「compare」的句子取自教材的詞彙題，空格裡的答案由 AI 判斷，請看過再印。"
+        ),
+        "{notices}"
+    );
+    // The paper itself is kept as the teacher gave it.
+    assert!(state["material"].to_string().contains("(B) sleepy"));
+
+    // One step made again reads the paper the same way.
+    let guess = block(&state, "guess").unwrap()["id"].as_str().unwrap();
+    let again = app.regenerate_block(&t, id, guess).await;
+    assert_eq!(sentences(&again), expected);
+}
+
+#[tokio::test]
+async fn thirty_words_make_a_whole_worksheet() {
+    let app = test_app!();
+    let t = app.teacher("T-VOC-9", "general").await;
+    let words = many_words(30);
+    let state = made(
+        &app,
+        &t,
+        json!({ "words": words, "word_extras": ["synonyms", "sorting", "concept_map"] }),
+        "",
+    )
+    .await;
+    let names: Vec<&str> = words.iter().map(String::as_str).collect();
+    assert_same_words(&state, &names);
+    assert_eq!(
+        block(&state, "guess").unwrap()["items"]
+            .as_array()
+            .unwrap()
+            .len(),
+        30
+    );
+    let id = state["id"].as_i64().unwrap();
+    // The editor can save it, and it prints.
+    let saved = app
+        .save_worksheet(&t, id, json!({ "content": state["content"] }))
+        .await;
+    assert_same_words(&saved, &names);
+    for format in ["docx", "pdf"] {
+        let r = app
+            .export_worksheet(&t, id, format, "standard", "student")
+            .await;
+        assert!(r.body.len() > 1000);
+    }
 }

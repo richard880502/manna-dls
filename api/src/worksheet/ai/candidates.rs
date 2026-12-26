@@ -9,7 +9,7 @@ use crate::vocabulary;
 use crate::worksheet::checks::Candidate;
 
 /// Most key-word candidates put in front of the model.
-pub(super) const MAX_CANDIDATES: usize = 30;
+pub const MAX_CANDIDATES: usize = 30;
 
 // ---------------------------------------------------------------- key-word candidates (from data)
 
@@ -100,6 +100,7 @@ pub fn key_word_candidates(
     paragraphs: &[String],
     lexicon: Option<&vocabulary::Lexicon>,
     teacher_words: &[String],
+    most: usize,
 ) -> (Vec<Candidate>, Option<f64>) {
     let mut seen: HashSet<String> = HashSet::new();
     let mut found: Vec<Candidate> = Vec::new();
@@ -178,7 +179,7 @@ pub fn key_word_candidates(
         }
     }
     for c in found {
-        if out.len() >= MAX_CANDIDATES {
+        if out.len() >= most {
             break;
         }
         if !out.iter().any(|o| o.word.eq_ignore_ascii_case(&c.word)) {
@@ -291,7 +292,8 @@ mod tests {
             "Her neighbors laughed at the idea. Something unexpected followed in Taipei."
                 .to_string(),
         ];
-        let (c, share) = key_word_candidates(&paragraphs, None, &["laughed".to_string()]);
+        let (c, share) =
+            key_word_candidates(&paragraphs, None, &["laughed".to_string()], MAX_CANDIDATES);
         assert_eq!(share, None);
         assert_eq!(c[0].word, "laughed", "the teacher's word comes first");
         assert!(c.iter().all(|x| x.level.is_none()));

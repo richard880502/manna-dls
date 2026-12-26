@@ -7,6 +7,7 @@ import type { SaveWorksheetRequest, WordSuggestionResult } from "../api/types";
 import { emptyHomeDraft, loadHomeDraft, saveHomeDraft, type HomeDraft } from "../lib/longMaterial";
 import { OUTPUT_LABEL } from "../lib/bloom";
 import { KIND_LABEL, NEXT_LABEL, isWorksheetKind } from "../lib/prep";
+import { loadWordCount } from "../lib/storage";
 import { prepSession, prepTurn, mockWorksheetApi } from "../test/fixtures/prep";
 import { worksheetState } from "../test/fixtures/worksheet";
 import { emptySettings } from "../lib/worksheet";
@@ -58,6 +59,9 @@ function open(draft: Partial<HomeDraft> = {}) {
 
 const card = async (name: string) => within(await screen.findByRole("region", { name }));
 const box = () => screen.getByRole("textbox", { name: "要教的字" });
+/** `n` different words: letters only, as the box takes them. */
+const manyWords = (n: number) =>
+  Array.from({ length: n }, (_, i) => `w${String.fromCharCode(97 + Math.floor(i / 26), 97 + (i % 26))}`).join(",");
 const rowOf = (label: string) => screen.getByRole("button", { name: `改${label}` }).closest("li")!;
 const pick = async (user: User, name: string) => user.click(await screen.findByRole("button", { name }));
 
@@ -88,7 +92,7 @@ describe("這次要做哪一種？", () => {
     await pick(user, "單字學習單");
     expect(await screen.findByRole("heading", { name: WORDS })).toHaveFocus();
     expect(screen.getByText("第 3 題，共 3 題")).toBeInTheDocument();
-    expect(box()).toHaveAccessibleDescription("一行一個，或用逗號分開；最多 12 個");
+    expect(box()).toHaveAccessibleDescription("一行一個，或用逗號分開");
     await user.type(box(), "waste, recycle, reuse, reduce, pollute");
     await pick(user, "好了");
     expect(await screen.findByRole("heading", { name: LAST })).toHaveFocus();
@@ -134,9 +138,12 @@ describe("這次要做哪一種？", () => {
     await pick(user, "好了");
     expect(screen.getByRole("alert")).toHaveTextContent("「浪費」不是英文單字或片語。");
     await user.clear(box());
-    await user.type(box(), "a,b,c,d,e,f,g,h,i,j,k,l,m");
+    await user.click(box());
+    await user.paste(manyWords(61));
     await pick(user, "好了");
-    expect(screen.getByRole("alert")).toHaveTextContent("一份單字學習單最多 12 個字，請分成兩份。");
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "一份最多 60 個字：每個字都要由 AI 寫題目，再多會做不完。請分成兩份。",
+    );
     expect(screen.queryByRole("heading", { name: LAST })).not.toBeInTheDocument();
   });
 });
@@ -148,7 +155,7 @@ describe("請 Manna 從文章挑", () => {
     open({ sheetKind: "vocabulary", words: "apple" });
     await pick(user, "請 Manna 從文章挑");
     const list = within(await screen.findByRole("list", { name: "Manna 挑的字" }));
-    expect(api.lastBody("POST", SUGGEST)).toEqual({ material: { title: "", text: TEXT } });
+    expect(api.lastBody("POST", SUGGEST)).toEqual({ material: { title: "", text: TEXT }, count: 8 });
     const [waste, recycle] = list.getAllByRole("checkbox");
     expect(waste).toHaveAccessibleName("waste");
     expect(waste).not.toBeChecked();
@@ -166,6 +173,41 @@ describe("請 Manna 從文章挑", () => {
     await pick(user, "全部都選");
     expect(box()).toHaveValue("apple\npear\nrecycle\nwaste");
     expect(waste).toBeChecked();
+  });
+
+  it("sends 自己填 17 and remembers it", async () => {
+    const api = mockApi(routes());
+    const user = userEvent.setup();
+    open({ sheetKind: "vocabulary" });
+    await user.selectOptions(await screen.findByRole("combobox", { name: "要挑幾個字？" }), "自己填");
+    await user.type(screen.getByRole("spinbutton", { name: "字數" }), "17");
+    await pick(user, "請 Manna 從文章挑");
+    await screen.findByRole("list", { name: "Manna 挑的字" });
+    expect(api.lastBody("POST", SUGGEST)).toEqual({ material: { title: "", text: TEXT }, count: 17 });
+    expect(loadWordCount()).toBe(17);
+  });
+
+  it.each([0, 31])("refuses 自己填 %s and sends nothing", async (bad) => {
+    const api = mockApi(routes());
+    const user = userEvent.setup();
+    open({ sheetKind: "vocabulary" });
+    await user.selectOptions(await screen.findByRole("combobox", { name: "要挑幾個字？" }), "自己填");
+    await user.type(screen.getByRole("spinbutton", { name: "字數" }), String(bad));
+    await pick(user, "請 Manna 從文章挑");
+    expect(screen.getByRole("alert")).toHaveTextContent("請填 1 到 30 的數字。");
+    expect(api.callsTo("POST", SUGGEST)).toHaveLength(0);
+  });
+
+  it("accepts 13 words and shows the long-sheet note", async () => {
+    mockApi(routes());
+    const user = userEvent.setup();
+    open({ sheetKind: "vocabulary" });
+    await screen.findByRole("heading", { name: WORDS });
+    await user.click(box());
+    await user.paste(manyWords(13));
+    expect(screen.getByRole("status")).toHaveTextContent("學習單會比較長，也可以分成兩份。");
+    await pick(user, "好了");
+    expect(await screen.findByRole("heading", { name: LAST })).toHaveFocus();
   });
 
   it("says Manna is reading, and keeps the list through 改 of another row", async () => {

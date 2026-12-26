@@ -20,7 +20,7 @@ use crate::worksheet::store::{self, Worksheet};
 use crate::worksheet::{student_tasks, ClassDesign, Content, Objective, ANSWER_FORMATS};
 use crate::AppState;
 
-use super::{key_word_candidates, mark_outcome, Close, REQUEST_HEADING};
+use super::{key_word_candidates, mark_outcome, Close, MAX_CANDIDATES, REQUEST_HEADING};
 
 pub(super) const BASE_TEMPERATURE: f32 = 0.2;
 
@@ -148,6 +148,7 @@ impl Run {
             &paragraphs,
             lexicon.as_deref(),
             &input.worksheet.brief.vocabulary,
+            MAX_CANDIDATES,
         );
         let notes = match input.worksheet.material.source.material_id {
             Some(material_id) => {
