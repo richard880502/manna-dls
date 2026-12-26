@@ -22,7 +22,7 @@ pub const MAX_FAMILY: usize = 3;
 pub const DEFINITION_WORDS: usize = 15;
 pub const TOPIC_WORDS: usize = 15;
 pub const MEANING_ZH_CHARS: usize = 20;
-const CHOICE_WORDS: usize = 12;
+const WHY_WORDS: usize = 20;
 const SENTENCE_WORDS: usize = 40;
 
 // ---------------------------------------------------------------- word families (dictionary)
@@ -89,9 +89,10 @@ pub struct RawWord {
     pub definition_en: String,
     pub meaning_zh: String,
     pub context_sentence: String,
-    pub clue_en: String,
-    pub choices: Vec<String>,
-    pub answer: String,
+    pub sentence_has_clue: bool,
+    pub clue_word: String,
+    pub clue_why_en: String,
+    pub other_words: Vec<String>,
     pub family: Vec<RawMember>,
     pub form_sentence: String,
     pub form_answer: String,
@@ -106,6 +107,14 @@ pub struct RawWords {
     pub words: Vec<RawWord>,
 }
 
+/// A clue question: the clue word, two other words from the sentence, and why it helps.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Clue {
+    pub word: String,
+    pub others: [String; 2],
+    pub why: String,
+}
+
 /// One word after the checks: `None` for what did not pass.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct CleanWord {
@@ -115,9 +124,7 @@ pub struct CleanWord {
     /// The article's sentence, else the new one Manna wrote (`ai_sentence`).
     pub sentence: Option<String>,
     pub ai_sentence: bool,
-    pub clue: Option<String>,
-    /// Three meanings and the right one.
-    pub choices: Option<(Vec<String>, String)>,
+    pub clue: Option<Clue>,
     pub family: Vec<(String, String)>,
     /// A sentence with one blank and what goes in it.
     pub form: Option<(String, String)>,
@@ -130,12 +137,26 @@ impl CleanWord {
     fn has_anything(&self) -> bool {
         self.definition_en.is_some()
             || self.meaning_zh.is_some()
-            || self.choices.is_some()
+            || self.clue.is_some()
             || self.collocation.is_some()
             || self.topic.is_some()
             || self.model_sentence.is_some()
     }
 }
+
+/// Function words: never a clue, because they do not show what a word means.
+const FUNCTION_WORDS: &[&str] = &[
+    "a", "about", "above", "after", "against", "all", "am", "an", "and", "any", "are", "as", "at",
+    "be", "because", "been", "being", "below", "between", "both", "but", "by", "can", "could",
+    "did", "do", "does", "doing", "during", "each", "every", "for", "from", "had", "has", "have",
+    "having", "he", "her", "here", "him", "his", "how", "i", "if", "in", "into", "is", "it", "its",
+    "may", "me", "might", "more", "most", "must", "my", "no", "nor", "not", "now", "of", "off",
+    "on", "onto", "or", "our", "ours", "out", "over", "per", "shall", "she", "should", "so",
+    "some", "such", "than", "that", "the", "their", "theirs", "them", "then", "there", "they",
+    "this", "those", "through", "to", "too", "under", "unless", "until", "up", "upon", "us", "via",
+    "very", "was", "we", "were", "what", "when", "where", "which", "while", "who", "whom", "whose",
+    "why", "will", "with", "within", "without", "would", "yet", "you", "your", "yours",
+];
 
 /// Exactly the words asked for, one entry each.
 pub fn words_schema(words: &[String]) -> Value {
@@ -147,12 +168,13 @@ pub fn words_schema(words: &[String]) -> Value {
         ("definition_en", s_max(150)),
         ("meaning_zh", s_max(MEANING_ZH_CHARS)),
         ("context_sentence", s_max(250)),
-        ("clue_en", s_max(120)),
+        ("sentence_has_clue", json!({ "type": "boolean" })),
+        ("clue_word", s_max(40)),
+        ("clue_why_en", s_max(160)),
         (
-            "choices",
-            json!({ "type": "array", "items": s_max(100), "minItems": 3, "maxItems": 3 }),
+            "other_words",
+            json!({ "type": "array", "items": s_max(40), "minItems": 2, "maxItems": 2 }),
         ),
-        ("answer", s_max(100)),
         (
             "family",
             json!({ "type": "array", "items": member, "maxItems": MAX_FAMILY }),
@@ -193,6 +215,83 @@ fn one_blank(text: &str) -> Option<String> {
     (runs == 1).then_some(out)
 }
 
+/// `candidate` as `sentence` spells it: lower case when it stands there so at least once,
+/// else as it stands (a name, NASA, the first word). `None` when it is not a whole word there.
+fn sentence_spelling(sentence: &str, candidate: &str) -> Option<String> {
+    let candidate = candidate.trim().to_lowercase();
+    if candidate.is_empty() || !candidate.bytes().all(|b| b.is_ascii_alphabetic()) {
+        return None;
+    }
+    let mut found = None;
+    for (from, to, token) in super::sheet_text::tokens(sentence) {
+        if token != candidate {
+            continue;
+        }
+        let written = &sentence[from..to];
+        if written == candidate {
+            return Some(candidate);
+        }
+        found.get_or_insert(written);
+    }
+    found.map(str::to_string)
+}
+
+fn check_clue(
+    raw: &RawWord,
+    sentence: &str,
+    forms: &[String],
+    taught: &[String],
+    bad: &mut dyn FnMut(&str),
+) -> Option<Clue> {
+    let candidates: Vec<&str> = std::iter::once(raw.clue_word.as_str())
+        .chain(raw.other_words.iter().map(String::as_str))
+        .collect();
+    if raw.other_words.len() != 2 {
+        bad("other_words 要剛好 2 個字。");
+        return None;
+    }
+    let mut spelled: Vec<String> = Vec::new();
+    for candidate in &candidates {
+        let lower = candidate.trim().to_lowercase();
+        let Some(spelling) = sentence_spelling(sentence, candidate) else {
+            bad("clue_word 和 other_words 要是那一句話裡的單一實詞。");
+            return None;
+        };
+        if FUNCTION_WORDS.contains(&lower.as_str())
+            || spelled.iter().any(|s| s.eq_ignore_ascii_case(&spelling))
+            || taught.iter().any(|t| {
+                same_word(&lower, t) || same_word(t, &lower) || word_family::related(&lower, t)
+            })
+            || forms.iter().any(|f| {
+                same_word(&lower, f) || same_word(f, &lower) || word_family::related(&lower, f)
+            })
+        {
+            bad("clue_word 和 other_words 不可以是功能詞、這個字或它的詞族、或另一個要教的字。");
+            return None;
+        }
+        spelled.push(spelling);
+    }
+    let mut why = tidy(&raw.clue_why_en)
+        .trim_end_matches(['.', ',', ';', '!', '?'])
+        .to_string();
+    if why.is_empty() || contains_cjk(&why) || why.split_whitespace().count() > WHY_WORDS {
+        bad("clue_why_en 要是一句 20 個字以內的英文，說明線索為什麼有用。");
+    }
+    // Only the teacher reads it: a long one is not cut.
+    if contains_cjk(&why) {
+        why.clear();
+    }
+    let mut spelled = spelled.into_iter();
+    Some(Clue {
+        word: spelled.next().unwrap_or_default(),
+        others: [
+            spelled.next().unwrap_or_default(),
+            spelled.next().unwrap_or_default(),
+        ],
+        why,
+    })
+}
+
 fn check_word(
     raw: &RawWord,
     facts: &WordFacts,
@@ -228,49 +327,30 @@ fn check_word(
         bad("meaning_zh 要是 20 個字以內的繁體中文。");
     }
 
+    let written =
+        english(&raw.context_sentence, SENTENCE_WORDS).filter(|s| find_form(s, word).is_some());
     match &facts.sentence {
+        // The article's sentence shows nothing of what the word means: Manna's own, which must
+        // hold its clue. The sentence the teacher picked always stays.
+        Some(s) if !raw.sentence_has_clue && facts.real.is_none() => {
+            let better = written.filter(|c| sentence_spelling(c, &raw.clue_word).is_some());
+            if better.is_none() {
+                bad("課文這一句沒有線索時，context_sentence 要寫一句含有這個字和 clue_word 的英文句子。");
+            }
+            out.ai_sentence = better.is_some();
+            out.sentence = better.or_else(|| Some(s.clone()));
+        }
         Some(s) => out.sentence = Some(s.clone()),
         None => {
-            out.sentence = english(&raw.context_sentence, SENTENCE_WORDS)
-                .filter(|s| find_form(s, word).is_some());
-            out.ai_sentence = out.sentence.is_some();
-            if out.sentence.is_none() {
+            if written.is_none() {
                 bad("文章沒有這個字，context_sentence 要寫一句用到它的英文句子。");
             }
+            out.ai_sentence = written.is_some();
+            out.sentence = written;
         }
     }
     if let Some(sentence) = &out.sentence {
-        let clue = tidy(&raw.clue_en)
-            .trim_end_matches(['.', ',', ';', '!', '?'])
-            .to_string();
-        if copied_from(&clue, sentence) && find_form(&clue, word).is_none() {
-            out.clue = Some(clue);
-        } else {
-            bad("clue_en 要逐字抄自那一句話，而且不是這個字本身。");
-        }
-
-        let choices: Vec<String> = raw
-            .choices
-            .iter()
-            .filter_map(|c| english(c.trim_end_matches(['.', ' ']), CHOICE_WORDS))
-            .collect();
-        let distinct = choices
-            .iter()
-            .enumerate()
-            .all(|(i, c)| !choices[..i].iter().any(|o| flat(o) == flat(c)));
-        let answer = flat(raw.answer.trim_end_matches(['.', ' ']));
-        let right = choices.iter().find(|c| flat(c) == answer).cloned();
-        let gives_away = choices
-            .iter()
-            .any(|c| has_any_form(c, taught) || has_any_form(c, &forms));
-        match right {
-            Some(right) if choices.len() == 3 && distinct && !gives_away => {
-                out.choices = Some((choices, right));
-            }
-            _ => bad(
-                "choices 要剛好 3 個不同的簡短英文意思，answer 是其中一個；選項不可以出現要教的字或詞族。",
-            ),
-        }
+        out.clue = check_clue(raw, sentence, &forms, taught, &mut bad);
     }
 
     if !family.is_empty() {
@@ -320,7 +400,7 @@ fn check_word(
 }
 
 /// One entry for every word of `asked`, in that order. `taught` are all the words of the
-/// sheet: no choice may show one of them.
+/// sheet: no clue may be one of them.
 pub fn evaluate_words(
     raw: &RawWords,
     asked: &[WordFacts],
@@ -349,26 +429,6 @@ pub fn evaluate_words(
             }
         })
         .collect();
-    let mut words = words;
-    let rights: Vec<(usize, String)> = words
-        .iter()
-        .enumerate()
-        .filter_map(|(i, w)| Some((i, flat(&w.choices.as_ref()?.1))))
-        .collect();
-    for (i, word) in words.iter_mut().enumerate() {
-        let gives = word.choices.as_ref().is_some_and(|(choices, _)| {
-            choices
-                .iter()
-                .any(|c| rights.iter().any(|(j, r)| *j != i && flat(c) == *r))
-        });
-        if gives {
-            word.choices = None;
-            problems.push(format!(
-                "{}：choices 不可以用到另一個字的正確答案。",
-                asked[i].word
-            ));
-        }
-    }
     Eval {
         output: words.iter().any(CleanWord::has_anything).then_some(words),
         results: Vec::new(),
@@ -617,9 +677,10 @@ mod tests {
             pos: "v.".into(),
             definition_en: "to use more of something than you need".into(),
             meaning_zh: "浪費".into(),
-            clue_en: "a lot of food".into(),
-            choices: vec!["use badly".into(), "keep safe".into(), "give away".into()],
-            answer: "Use badly.".into(),
+            sentence_has_clue: true,
+            clue_word: "food".into(),
+            clue_why_en: "Food shows what is wasted.".into(),
+            other_words: vec!["day".into(), "school".into()],
             family: vec![
                 RawMember {
                     word: "wasteful".into(),
@@ -672,7 +733,7 @@ mod tests {
                 "wasteful".to_string()
             ))
         );
-        assert_eq!(w.choices.unwrap().1, "use badly");
+        assert_eq!(w.clue.unwrap().word, "food");
         assert_eq!(w.collocation.as_deref(), Some("waste a lot of food"));
         assert_eq!(w.topic.as_deref(), Some("something you waste at home"));
         assert!(!w.ai_sentence);
@@ -683,8 +744,7 @@ mod tests {
         let mut raw = good();
         raw.definition_en = "to be wasteful".into();
         raw.meaning_zh = "waste".into();
-        raw.clue_en = "waste a lot".into();
-        raw.choices[1] = "protect things".into();
+        raw.clue_word = "we".into();
         raw.form_sentence = "Wasting is ______.".into();
         raw.collocation = Some("waste much time".into());
         raw.model_sentence = "I like food.".into();
@@ -692,22 +752,100 @@ mod tests {
         assert_eq!(w.definition_en, None);
         assert_eq!(w.meaning_zh, None);
         assert_eq!(w.clue, None);
-        assert_eq!(w.choices, None);
         assert_eq!(w.form, None);
         assert_eq!(w.collocation, None);
         assert_eq!(w.model_sentence, None);
-        assert_eq!(problems.len(), 7, "{problems:?}");
+        assert_eq!(problems.len(), 6, "{problems:?}");
     }
 
     #[test]
     fn a_word_the_article_lacks_needs_a_new_sentence() {
         let mut raw = good();
         raw.collocation = None;
-        raw.context_sentence = "Do not waste your time.".into();
-        raw.clue_en = "your time".into();
+        raw.context_sentence = "Do not waste your precious time at school.".into();
+        raw.clue_word = "time".into();
+        raw.clue_why_en = "Time shows what is wasted.".into();
+        raw.other_words = vec!["precious".into(), "school".into()];
         let (w, problems) = check(raw, None);
         assert!(problems.is_empty(), "{problems:?}");
         assert!(w.ai_sentence);
+    }
+
+    #[test]
+    fn a_function_word_or_a_word_not_in_the_sentence_is_refused() {
+        let mut raw = good();
+        raw.clue_word = "the".into();
+        let (w, _) = check(raw, Some(SENTENCE));
+        assert_eq!(w.clue, None);
+        let mut raw = good();
+        raw.other_words = vec!["banana".into(), "school".into()];
+        let (w, _) = check(raw, Some(SENTENCE));
+        assert_eq!(w.clue, None);
+    }
+
+    #[test]
+    fn a_family_word_or_a_taught_word_is_refused() {
+        let mut raw = good();
+        raw.clue_word = "wasteful".into();
+        let (w, _) = check(raw, Some(SENTENCE));
+        assert_eq!(w.clue, None);
+        let mut raw = good();
+        raw.other_words = vec!["protect".into(), "school".into()];
+        let (w, _) = check(raw, Some(SENTENCE));
+        assert_eq!(w.clue, None);
+    }
+
+    #[test]
+    fn no_clue_uses_an_ai_sentence_and_no_valid_clue_is_open() {
+        let mut raw = good();
+        raw.sentence_has_clue = false;
+        raw.context_sentence = "Do not waste your precious time at school.".into();
+        raw.clue_word = "time".into();
+        raw.clue_why_en = "Time shows what is wasted.".into();
+        raw.other_words = vec!["precious".into(), "school".into()];
+        let (w, problems) = check(raw, Some(SENTENCE));
+        assert!(problems.is_empty(), "{problems:?}");
+        assert!(w.ai_sentence);
+        assert_eq!(
+            w.sentence.as_deref(),
+            Some("Do not waste your precious time at school.")
+        );
+        assert_eq!(w.clue.unwrap().word, "time");
+        let mut raw = good();
+        raw.sentence_has_clue = false;
+        raw.context_sentence = "Do not waste time.".into();
+        // Without its clue it is no better than the article's sentence, which stays.
+        let (w, problems) = check(raw, Some(SENTENCE));
+        assert!(!w.ai_sentence);
+        assert_eq!(w.sentence.as_deref(), Some(SENTENCE));
+        assert_eq!(problems.len(), 1, "{problems:?}");
+    }
+
+    #[test]
+    fn the_sentence_the_teacher_picked_always_stays() {
+        let mut raw = good();
+        raw.sentence_has_clue = false;
+        raw.context_sentence = "Do not waste your precious time at school.".into();
+        raw.clue_word = "time".into();
+        raw.other_words = vec!["precious".into(), "school".into()];
+        let mut picked = facts("waste", Some(SENTENCE));
+        picked.real = Some(RealExample::default());
+        let taught = ["waste".to_string()];
+        let w = check_word(&raw, &picked, &taught, &[], None, &mut Vec::new());
+        assert_eq!(w.sentence.as_deref(), Some(SENTENCE));
+        assert!(!w.ai_sentence);
+        // Its clue is not in that sentence: an open question.
+        assert_eq!(w.clue, None);
+    }
+
+    #[test]
+    fn a_clue_is_spelled_as_the_sentence_spells_it() {
+        let s = "Water is precious, so NASA sells no water to Mia.";
+        assert_eq!(sentence_spelling(s, "WATER").as_deref(), Some("water"));
+        assert_eq!(sentence_spelling(s, "nasa").as_deref(), Some("NASA"));
+        assert_eq!(sentence_spelling(s, " mia ").as_deref(), Some("Mia"));
+        assert_eq!(sentence_spelling(s, "wat"), None);
+        assert_eq!(sentence_spelling(s, "no water"), None);
     }
 
     #[test]

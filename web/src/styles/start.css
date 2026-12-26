@@ -291,6 +291,25 @@
   gap: var(--space-xs) var(--space-md);
 }
 
+/* 「要挑幾個字？」 and, for 自己填, its number. */
+.word-count-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs) var(--space-md);
+}
+
+.word-count-row label {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+}
+
+.word-count-row select,
+.word-count-row input {
+  width: auto;
+}
+
 /* 逐步設計's form sits on the card: the card frames it, so it needs no rule or room above. */
 .start-card .create-lesson-form {
   margin-top: 0;

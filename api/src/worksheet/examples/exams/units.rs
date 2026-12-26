@@ -18,7 +18,8 @@ const MAX_QUESTION_CHARS: usize = 1_500;
 const MAX_STEM_CHARS: usize = 400;
 
 /// Up to (L): 篇章結構 and option banks go past (E).
-static OPTION: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[(（]\s*([A-L])\s*[)）]").unwrap());
+pub(in crate::worksheet) static OPTION: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"[(（]\s*([A-L])\s*[)）]").unwrap());
 static DIGITS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\d+").unwrap());
 static NUMBER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\s*\d{1,3}\s*[.．、]\s*").unwrap());
 static ANSWERS: LazyLock<Regex> =

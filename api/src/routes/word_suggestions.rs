@@ -9,7 +9,7 @@ use serde_json::json;
 
 use crate::audit::log_usage;
 use crate::auth::AuthTeacher;
-use crate::error::{ApiJson, AppResult};
+use crate::error::{ApiJson, AppError, AppResult};
 use crate::materials::PastedMaterial;
 use crate::prep::own_request;
 use crate::worksheet::material::AskedText;
@@ -18,6 +18,16 @@ use crate::worksheet::word_suggest::{self, Suggestions};
 use crate::AppState;
 
 const MSG_NEEDS_MATERIAL: &str = "挑單字需要教材：請上傳檔案、從教材庫選，或貼上課文。";
+const MSG_COUNT: &str = "要挑的字數要在 1 到 30 之間。";
+const DEFAULT_COUNT: usize = 8;
+
+fn pick_count(count: Option<usize>) -> AppResult<usize> {
+    match count {
+        None => Ok(DEFAULT_COUNT),
+        Some(c) if (1..=30).contains(&c) => Ok(c),
+        Some(_) => Err(AppError::bad_request(MSG_COUNT)),
+    }
+}
 
 #[derive(Debug, Deserialize)]
 pub struct SuggestWords {
@@ -30,6 +40,8 @@ pub struct SuggestWords {
     pub class_id: Option<i64>,
     /// 「教師的要求」; a bare chip or tool label is none.
     pub request: Option<String>,
+    /// How many words to pick (1–30, default 8).
+    pub count: Option<usize>,
 }
 
 pub async fn suggest(
@@ -39,6 +51,7 @@ pub async fn suggest(
 ) -> AppResult<Json<Suggestions>> {
     let db = &state.db;
     let request = own_request(req.request.as_deref())?;
+    let count = pick_count(req.count)?;
     // Not flattened into the request: the error for a wrongly typed field would lose its path.
     let source = AskedText {
         material_id: req.material_id,
@@ -53,7 +66,7 @@ pub async fn suggest(
         material: &material,
         class_id: req.class_id,
     };
-    let (result, interaction_id) = word_suggest::suggest(&state, &asked, request).await?;
+    let (result, interaction_id) = word_suggest::suggest(&state, &asked, request, count).await?;
     let mut entry = source.logged(&material);
     entry["status"] = json!(result.status);
     entry["interaction_id"] = json!(interaction_id);

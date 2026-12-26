@@ -176,8 +176,12 @@ pub async fn run_warmup(
     // Candidates and their levels come from the word list (code); the model only picks. The
     // words of a group set aside are not offered again.
     let lexicon = crate::vocabulary::active(state).await?;
-    let (mut candidates, _hard) =
-        worksheet::ai::key_word_candidates(&passages, lexicon.as_deref(), &teacher_words);
+    let (mut candidates, _hard) = worksheet::ai::key_word_candidates(
+        &passages,
+        lexicon.as_deref(),
+        &teacher_words,
+        worksheet::ai::MAX_CANDIDATES,
+    );
     // Every candidate but the teacher's own words (they come first): what another group could use.
     let all_words: Vec<String> = candidates
         .iter()

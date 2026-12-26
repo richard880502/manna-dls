@@ -3,13 +3,15 @@
 import type { WsWordExtra } from "../api/types";
 
 export const VOCAB_NAME = "單字學習單";
-export const MAX_SHEET_WORDS = 12;
+export const MAX_SHEET_WORDS = 60;
+export const MANY_WORDS = 12;
+export const MANY_WORDS_NOTE = "學習單會比較長，也可以分成兩份。";
 const WORD_MAX_CHARS = 40;
 const WORD_MAX_PARTS = 4;
 
 export const WORDS_LABEL = "要教的字";
-export const WORDS_HINT = "一行一個，或用逗號分開；最多 12 個";
-export const TOO_MANY_WORDS = "一份單字學習單最多 12 個字，請分成兩份。";
+export const WORDS_HINT = "一行一個，或用逗號分開";
+export const TOO_MANY_WORDS = "一份最多 60 個字：每個字都要由 AI 寫題目，再多會做不完。請分成兩份。";
 export const notAWord = (word: string): string => `「${word}」不是英文單字或片語。`;
 /** 開始產生 without any word, on the settings page (the server's words). */
 export const WORDS_REQUIRED = "請先填這次要教的字。";

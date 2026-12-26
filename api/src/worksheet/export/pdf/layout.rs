@@ -55,6 +55,8 @@ pub(crate) const CONTENT_W: f32 = PAGE_W - 2.0 * MARGIN;
 pub(super) const PAGE_ROOM: f32 = PAGE_H - 2.0 * MARGIN - 14.0;
 const TABLE_HEAD_SIZE: f32 = 10.0;
 const TABLE_PAD: f32 = 3.0;
+/// The rows a table taller than a page keeps with its headings and its question.
+const FIRST_ROWS: u8 = 3;
 
 #[derive(Clone, Copy)]
 pub(crate) struct Style {
@@ -317,12 +319,14 @@ impl<'a> Layout<'a> {
         self.y += style.after;
     }
 
-    /// A label in another weight followed by text, wrapped together (e.g. "Answer: …").
+    /// A label in another weight followed by text, wrapped together (e.g. "Answer: …"). Each
+    /// line of the text starts on a line of its own.
     pub(super) fn labelled(&mut self, label: &str, text: &str, style: Style, label_weight: Weight) {
         self.y += style.before;
         let label_w = self.fonts.width(label_weight, label, style.size);
         let width = CONTENT_W - style.indent;
-        let mut lines = self.wrap(text, style.weight, style.size, width - label_w);
+        let (opening, others) = text.split_once('\n').unwrap_or((text, ""));
+        let mut lines = self.wrap(opening, style.weight, style.size, width - label_w);
         if lines.is_empty() {
             lines.push(String::new());
         }
@@ -338,9 +342,11 @@ impl<'a> Layout<'a> {
         );
         self.draw_line(&first, MARGIN + style.indent + label_w, style);
         self.y += Self::line_height(style.size);
-        let rest = lines.join(" ");
-        if !rest.is_empty() {
-            for line in self.wrap(&rest, style.weight, style.size, width) {
+        for rest in [lines.join(" ").as_str(), others] {
+            if rest.is_empty() {
+                continue;
+            }
+            for line in self.wrap(rest, style.weight, style.size, width) {
                 self.ensure(Self::line_height(style.size));
                 self.draw_line(&line, MARGIN + style.indent, style);
                 self.y += Self::line_height(style.size);
@@ -405,19 +411,54 @@ impl<'a> Layout<'a> {
         (heads, lines as f32 * Self::line_height(size) + 2.0 * pad)
     }
 
-    /// The room [`Layout::answer_table`] keeps on one page.
+    /// The room [`Layout::answer_table`] keeps on one page: all of the table, or of one taller
+    /// than a page its headings and first rows.
     pub(super) fn answer_table_height(&self, indent: f32, t: &SheetTable, row_h: f32) -> f32 {
         let head_h = if t.has_headings() {
             self.table_heads(indent, t).1
         } else {
             0.0
         };
-        head_h + row_h * f32::from(t.rows) + 8.0
+        let height = |rows: u8| head_h + row_h * f32::from(rows) + 8.0;
+        let whole = height(t.rows);
+        if whole > PAGE_ROOM {
+            height(t.rows.min(FIRST_ROWS))
+        } else {
+            whole
+        }
     }
 
     /// A 表格整理 table: the headings in bold in the first row (when there are any), then
-    /// `rows` empty rows of `row_h`.
+    /// `rows` empty rows of `row_h`. One taller than a page (a row per word of a 單字學習單,
+    /// #687) goes on over the next pages, each part under the headings.
     pub(super) fn answer_table(&mut self, indent: f32, t: &SheetTable, row_h: f32) {
+        self.ensure(self.answer_table_height(indent, t, row_h));
+        let head_h = if t.has_headings() {
+            self.table_heads(indent, t).1
+        } else {
+            0.0
+        };
+        let mut left = t.clone();
+        loop {
+            let room = PAGE_H - MARGIN - 14.0 - self.y - head_h - 8.0;
+            let fit = ((room / row_h).floor().max(1.0) as u8).min(left.rows);
+            let labels = left.row_labels.len().min(fit.into());
+            let part = SheetTable {
+                rows: fit,
+                row_labels: left.row_labels.drain(..labels).collect(),
+                ..left.clone()
+            };
+            self.table_part(indent, &part, row_h);
+            left.rows -= fit;
+            if left.rows == 0 {
+                return;
+            }
+            self.new_page();
+        }
+    }
+
+    /// The part of a table that stands on this page.
+    fn table_part(&mut self, indent: f32, t: &SheetTable, row_h: f32) {
         let cols = t.columns.len().max(1);
         if !t.has_headings() {
             self.grid(indent, cols, t.rows.into(), row_h, &t.row_labels);
@@ -426,8 +467,6 @@ impl<'a> Layout<'a> {
         let (size, pad) = (TABLE_HEAD_SIZE, TABLE_PAD);
         let cell_w = (CONTENT_W - indent) / cols as f32;
         let (heads, head_h) = self.table_heads(indent, t);
-        // The headings stay with their rows.
-        self.ensure(self.answer_table_height(indent, t, row_h));
         let x = MARGIN + indent;
         let top = self.y + 4.0;
         let style = Style {

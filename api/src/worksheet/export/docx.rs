@@ -78,6 +78,12 @@ pub(super) fn run(text: &str, s: RunStyle) -> String {
     )
 }
 
+/// [`run`], with each line of the text on a line of its own.
+fn run_lines(text: &str, s: RunStyle) -> String {
+    let lines: Vec<String> = text.split('\n').map(|line| run(line, s)).collect();
+    lines.join("<w:r><w:br/></w:r>")
+}
+
 #[derive(Default)]
 pub(super) struct ParaStyle {
     pub(super) style: Option<&'static str>,
@@ -217,7 +223,13 @@ fn table(cols: &[u32], rows: &[Vec<String>], height: Option<u32>, header: bool) 
         let h = height
             .map(|h| format!("<w:trHeight w:val=\"{h}\"/>"))
             .unwrap_or_default();
-        out.push_str(&format!("<w:tr><w:trPr><w:cantSplit/>{h}</w:trPr>"));
+        // A table that goes on over the next page has its headings there too.
+        let head = if header && ri == 0 {
+            "<w:tblHeader/>"
+        } else {
+            ""
+        };
+        out.push_str(&format!("<w:tr><w:trPr><w:cantSplit/>{h}{head}</w:trPr>"));
         for (ci, cell) in row.iter().enumerate() {
             let w = cols.get(ci).copied().unwrap_or(2000);
             let style = if header && ri == 0 {
@@ -875,7 +887,7 @@ fn docx_block(body: &mut String, b: &SheetBlock, teacher: bool, media: &mut Medi
         body.push_str(&para(
             &[
                 run(label::TEACHER_NOTES, RunStyle::BOLD.color(TEACHER_INK)),
-                run(n, RunStyle::default().color(TEACHER_INK)),
+                run_lines(n, RunStyle::default().color(TEACHER_INK)),
             ],
             &ParaStyle::default().before(80),
         ));

@@ -25,6 +25,7 @@ export const DRAFT_PREFIX = "manna:home-draft:";
 export const ORIGIN_PREFIX = "manna:prep-origin:";
 /** The sidebar counts (per teacher id) as this tab last saw them, shown while /api/home is read again. */
 export const NAV_COUNTS_PREFIX = "manna.navCounts:";
+export const WORD_COUNT_KEY = "manna.wordCount";
 export const START_LAST_MODE_KEY = "manna.start.lastMode";
 export const START_LEVEL_KEY = "manna.start.level";
 export const DRAFT_EDIT_PREFIX = "manna.draftReview.edit:";
@@ -158,6 +159,17 @@ export function loadAboutSeen(): boolean {
 
 export function saveAboutSeen(): void {
   if (!writeStored(ABOUT_SEEN_KEY, "1")) memoryAboutSeen = true;
+}
+
+/** How many words Manna picks from the article; 8 when nothing valid was kept. */
+export function loadWordCount(): number {
+  const raw = readStored(WORD_COUNT_KEY);
+  const count = raw === null ? NaN : Number(raw);
+  return Number.isInteger(count) && count >= 1 && count <= 30 ? count : 8;
+}
+
+export function saveWordCount(count: number): void {
+  writeStored(WORD_COUNT_KEY, String(count));
 }
 
 /** What the teacher chose herself: true (folded), false (open), or null (never chose). */

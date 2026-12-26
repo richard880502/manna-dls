@@ -856,8 +856,8 @@ export function GuidedStart({
         setWords={setWords}
         suggestions={suggestions?.key === articleKey ? suggestions : null}
         loading={suggest.loading}
-        onSuggest={() => {
-          if (material) void suggest.ask(materialRequest(material));
+        onSuggest={(count) => {
+          if (material) void suggest.ask({ ...materialRequest(material), count });
         }}
         finder={finder}
         onDone={() => {

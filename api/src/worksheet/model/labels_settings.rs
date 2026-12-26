@@ -364,7 +364,7 @@ impl ScaffoldType {
 // ---------------------------------------------------------------- settings
 
 /// Most words of one 單字學習單 (#642).
-pub const MAX_SHEET_WORDS: usize = 12;
+pub const MAX_SHEET_WORDS: usize = 60;
 /// Longest word or phrase of a 單字學習單, and most words in a phrase.
 pub const SHEET_WORD_CHARS: usize = 40;
 pub const SHEET_PHRASE_WORDS: usize = 4;
@@ -434,7 +434,7 @@ pub fn normalise_words(words: &[String]) -> Result<Vec<String>, String> {
         out.push(word);
         if out.len() > MAX_SHEET_WORDS {
             return Err(format!(
-                "一份單字學習單最多 {MAX_SHEET_WORDS} 個字，請分成兩份。"
+                "一份最多 {MAX_SHEET_WORDS} 個字：每個字都要由 AI 寫題目，再多會做不完。請分成兩份。"
             ));
         }
     }

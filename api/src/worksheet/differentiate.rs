@@ -17,8 +17,8 @@ use super::from_text;
 use super::tiered::student_order_for;
 use super::{
     AnswerFormat, Block, Content, Item, ItemTier, Level, Objective, PatternStep, Scaffold,
-    ScaffoldType, Settings, FMT_CHOICE, FMT_TRUE_FALSE, KIND_EXAMPLE, KIND_FRAMES, KIND_STEPS,
-    KIND_WORD_LIST,
+    ScaffoldType, Settings, WordStep, FMT_CHOICE, FMT_TRUE_FALSE, KIND_EXAMPLE, KIND_FRAMES,
+    KIND_STEPS, KIND_WORD_LIST,
 };
 use crate::ai::schema::{enum_of, obj, s_max, strings_max};
 use crate::lesson_text::ObjectiveType;
@@ -767,6 +767,9 @@ pub fn with_versions(
                 if b.word_step.is_some() {
                     english_only_versions(item);
                 }
+                if b.word_step == Some(WordStep::Guess) {
+                    keep_quoted(item);
+                }
             } else if let Some(made) = b.pattern_step.and_then(|s| fixed_versions(s, item)) {
                 add_versions(item, &made, k);
             }
@@ -840,6 +843,19 @@ pub fn with_versions(
     out
 }
 
+/// 「Guess the Meaning」 quotes a sentence, and its choices are words of that sentence (#687):
+/// every version has them as they stand, and only the help differs.
+fn keep_quoted(item: &mut Item) {
+    let from_the_sentence = item.options.iter().all(|o| item.prompt.contains(o));
+    for t in item.tiers.iter_mut().filter(|t| t.level != Level::Standard) {
+        t.prompt.clear();
+        if from_the_sentence {
+            t.options.clear();
+            t.answer.clear();
+        }
+    }
+}
+
 /// A 單字學習單 is all English, as a gloss could tell a word's meaning: the Chinese glosses a
 /// 基礎版 adds come off again, and a wording with other Chinese is not used.
 fn english_only_versions(item: &mut Item) {
@@ -872,8 +888,7 @@ mod tests {
         fixed_words, in_order, is_everyday_word, is_fixed_word, word_spans,
     };
     use crate::worksheet::{
-        Audience, BlockKind, Bloom, Chosen, Gloss, Origin, PatternApproach, PatternAsk,
-        SupportKind, WordStep,
+        Audience, BlockKind, Bloom, Chosen, Gloss, Origin, PatternApproach, PatternAsk, SupportKind,
     };
 
     fn item(id: &str, levels: &[Level]) -> Item {
@@ -1386,6 +1401,46 @@ mod tests {
         let after = differentiate(&c);
         assert!(after.blocks[0].items.iter().all(|i| i.tiers.is_empty()));
         assert_eq!(after.blocks[0].scaffolds.len(), 3);
+    }
+
+    #[test]
+    fn the_quoted_sentence_and_its_words_are_the_same_in_every_version() {
+        let mut c = one_version();
+        let block = &mut c.blocks[0];
+        block.word_step = Some(WordStep::Guess);
+        block.items.truncate(1);
+        let item = &mut block.items[0];
+        item.prompt = "\"Mia is frugal and saves her pay.\" Which word helps you?".into();
+        item.options = vec!["saves".into(), "pay".into()];
+        item.answer = "saves".into();
+        let id = item.id.clone();
+        let reworded = |options: &[&str]| ItemTier {
+            prompt: "\"Mia is careful with money.\" Which word assists you?".into(),
+            options: options.iter().map(|o| o.to_string()).collect(),
+            answer: options[0].to_string(),
+            start: vec!["What does Mia do?".into()],
+            ..ItemTier::default()
+        };
+        let made = [Made {
+            id,
+            basic: reworded(&["keeps", "money"]),
+            advanced: reworded(&["retains", "salary"]),
+            suggested_start: String::new(),
+            suggested_share: String::new(),
+        }];
+        let versions = |c: &Content| with_versions(c.clone(), &made, &HashMap::new(), &[], 1);
+        for t in &versions(&c).blocks[0].items[0].tiers {
+            assert!(t.prompt.is_empty() && t.options.is_empty() && t.answer.is_empty());
+        }
+        assert_eq!(
+            versions(&c).blocks[0].items[0].tiers[0].start,
+            ["What does Mia do?"]
+        );
+        // A sheet made before chose among meanings: those are worded for each version.
+        c.blocks[0].items[0].options = vec!["careful with money".into(), "rich".into()];
+        let old = versions(&c);
+        assert_eq!(old.blocks[0].items[0].tiers[0].options, ["keeps", "money"]);
+        assert!(old.blocks[0].items[0].tiers[0].prompt.is_empty());
     }
 
     #[test]

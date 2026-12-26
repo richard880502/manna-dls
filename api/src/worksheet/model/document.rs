@@ -488,6 +488,9 @@ impl<'de> Deserialize<'de> for Scaffold {
 
 /// Longest heading a scaffold may print over it.
 pub const MAX_SCAFFOLD_HEADING_CHARS: usize = 80;
+/// The longest teacher notes of a block: a 單字學習單 says there why each word's clue helps, a
+/// line per word (#687).
+pub const MAX_NOTES_CHARS: usize = 20_000;
 
 /// A word bank's words as the comma-separated list its `content` holds.
 fn bank_content(bank: &WordBank) -> String {
@@ -1208,7 +1211,7 @@ impl Content {
             }
             max_chars("區塊標題", &b.title, MAX_FIELD_CHARS)?;
             max_chars("作答指示", &b.instructions, MAX_FIELD_CHARS)?;
-            max_chars("教師備註", &b.teacher_notes, MAX_FIELD_CHARS)?;
+            max_chars("教師備註", &b.teacher_notes, MAX_NOTES_CHARS)?;
             if let Some(m) = &b.supplied_material {
                 max_chars("素材標題", &m.title, MAX_FIELD_CHARS)?;
             }
@@ -1252,10 +1255,16 @@ impl Content {
                     if t.columns.is_empty() || t.columns.len() > MAX_TABLE_COLUMNS {
                         return Err(format!("表格要有 1 到 {MAX_TABLE_COLUMNS} 欄。"));
                     }
-                    if !(1..=MAX_TABLE_ROWS).contains(&t.rows) {
-                        return Err(format!("表格要有 1 到 {MAX_TABLE_ROWS} 列。"));
+                    // A 單字學習單 has a row per word (#687).
+                    let most = if b.word_step.is_some() {
+                        super::MAX_SHEET_WORDS as u8
+                    } else {
+                        MAX_TABLE_ROWS
+                    };
+                    if !(1..=most).contains(&t.rows) {
+                        return Err(format!("表格要有 1 到 {most} 列。"));
                     }
-                    if t.row_labels.len() > usize::from(MAX_TABLE_ROWS)
+                    if t.row_labels.len() > usize::from(most)
                         || t.row_labels.iter().any(|l| l.chars().count() > 200)
                     {
                         return Err("列標籤太多或太長了。".to_string());
