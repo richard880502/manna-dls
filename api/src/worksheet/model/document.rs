@@ -206,6 +206,9 @@ pub struct Item {
     /// place): changing it back to 選擇題 or 配對題 brings them back. Never printed.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub kept_options: Vec<String>,
+    /// Only untouched suggestions can be replaced on a retry.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub suggested_option_indices: Vec<usize>,
     /// 圖像組織: the organizer the sheet draws (printed only while `answer_format` is 圖像組織).
     /// A question without one (made before organizers, or by hand) prints an empty box.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1235,7 +1238,11 @@ impl Content {
                 if let Some(org) = &mut i.organizer {
                     org.validate()?;
                 }
-                if i.options.len() > 12 || i.kept_options.len() > 12 {
+                if i.options.len() > 12
+                    || i.kept_options.len() > 12
+                    || i.suggested_option_indices.len() > 12
+                    || i.suggested_option_indices.iter().any(|&n| n >= 12)
+                {
                     return Err("一題最多 12 個選項。".to_string());
                 }
                 for o in i.options.iter().chain(&i.kept_options) {

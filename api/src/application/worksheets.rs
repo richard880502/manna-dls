@@ -3,6 +3,7 @@
 //! Creation and generation input accept plain commands and a database handle. Editing
 //! and synchronization commands live in submodules. None depend on HTTP extractors or views.
 
+pub(crate) mod choices;
 pub mod editing;
 pub mod from_sop;
 pub(crate) mod polish;

@@ -27,6 +27,7 @@ use regex::Regex;
 pub use crate::checks::Eval;
 
 mod bloom;
+pub(crate) mod choices;
 mod differentiate;
 mod exit;
 mod items;

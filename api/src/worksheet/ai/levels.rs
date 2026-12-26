@@ -614,6 +614,7 @@ fn level_block(id: &str, draft: &LevelDraft, material: &Material, levels: &[Leve
             tiers: Vec::new(),
             table: d.item.item.table.as_ref().map(|t| t.to_item_table()),
             kept_options: Vec::new(),
+            suggested_option_indices: Vec::new(),
             organizer: d.item.item.organizer.clone(),
         })
         .collect();
