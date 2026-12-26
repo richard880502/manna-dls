@@ -8,7 +8,8 @@ use crate::lesson_text::{ExitKind, InfoFunction};
 use crate::validation::{max_chars, unique_ids, MAX_FIELD_CHARS, MAX_ID_CHARS};
 use crate::worksheet::{images, table, task_words, words, Organizer};
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use std::borrow::Cow;
+use std::collections::{BTreeMap, HashSet};
 
 // ---------------------------------------------------------------- document
 
@@ -26,7 +27,8 @@ pub struct Objective {
     pub sop_id: Option<String>,
 }
 
-/// Which language the Key Vocabulary table prints its meanings in (one switch per worksheet).
+/// Which language the Key Vocabulary table prints its meanings in (one choice per worksheet, or
+/// one per version: [`Content::vocabulary_language_for`]).
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum VocabLang {
@@ -35,11 +37,22 @@ pub enum VocabLang {
     En,
     /// Chinese meanings (a word without one keeps its English meaning).
     Zh,
+    /// The English meaning, then the Chinese one (a word without one of them prints the other).
+    Both,
 }
 
 impl VocabLang {
     pub fn is_en(&self) -> bool {
         *self == Self::En
+    }
+
+    /// The choice in the teacher's words.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::En => "英文",
+            Self::Zh => "中文",
+            Self::Both => "中英雙語",
+        }
     }
 }
 
@@ -124,19 +137,22 @@ impl<'de> Deserialize<'de> for Vocab {
 }
 
 /// The meaning printed in `lang` out of the English and the Chinese one (see [`Vocab::meaning`]).
-pub(crate) fn pick_meaning<'a>(en: &'a str, zh: &'a str, lang: VocabLang) -> &'a str {
+pub(crate) fn pick_meaning<'a>(en: &'a str, zh: &'a str, lang: VocabLang) -> Cow<'a, str> {
     let (en, zh) = (en.trim(), zh.trim());
     match lang {
-        VocabLang::Zh if !zh.is_empty() => zh,
-        _ if !en.is_empty() => en,
-        _ => zh,
+        VocabLang::Zh if !zh.is_empty() => zh.into(),
+        // An English field that already has the Chinese in it (typed there by hand) says it once.
+        VocabLang::Both if !en.is_empty() && !en.contains(zh) => format!("{en} {zh}").into(),
+        _ if !en.is_empty() => en.into(),
+        _ => zh.into(),
     }
 }
 
 impl Vocab {
     /// The meaning printed in `lang`: the Chinese one when asked for and written, else the
-    /// English one; and the other way round when the English one is empty.
-    pub fn meaning(&self, lang: VocabLang) -> &str {
+    /// English one; and the other way round when the English one is empty. Both: English, a
+    /// space, Chinese.
+    pub fn meaning(&self, lang: VocabLang) -> Cow<'_, str> {
         pick_meaning(&self.definition, &self.meaning_zh, lang)
     }
 
@@ -986,10 +1002,15 @@ pub struct Content {
     /// instead of inside its block. Off (the tables stay in their blocks) when absent.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub vocabulary_at_end: bool,
-    /// The language of the Key Vocabulary meanings, one switch for the worksheet (English when
-    /// absent).
+    /// The language of the Key Vocabulary meanings, one choice for the worksheet (English when
+    /// absent). What a version prints: [`Content::vocabulary_language_for`].
     #[serde(skip_serializing_if = "VocabLang::is_en")]
     pub vocabulary_language: VocabLang,
+    /// 差異化學習單: the versions with a choice of their own; every other version follows
+    /// `vocabulary_language`. One for a version the worksheet does not have (now) is kept and
+    /// has no effect, so making the versions again keeps the teacher's choices.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub vocabulary_language_by_level: BTreeMap<Level, VocabLang>,
     pub chosen: Option<Chosen>,
     /// 差異化學習單: the version the 基礎版 and 進階版 were made from. While set, a question
     /// without its own version prints the 一般版's hint and frame in every version.
@@ -1024,6 +1045,7 @@ impl Default for Content {
             student_order: Vec::new(),
             vocabulary_at_end: false,
             vocabulary_language: VocabLang::En,
+            vocabulary_language_by_level: BTreeMap::new(),
             chosen: None,
             differentiated_from: None,
             notices: Vec::new(),
@@ -1121,6 +1143,14 @@ impl Content {
         } else {
             self.levels.clone()
         }
+    }
+
+    /// The language version `level` prints its Key Vocabulary meanings in.
+    pub fn vocabulary_language_for(&self, level: Level) -> VocabLang {
+        self.vocabulary_language_by_level
+            .get(&level)
+            .copied()
+            .unwrap_or(self.vocabulary_language)
     }
 
     /// Checks what a client sent and puts labels and levels in canonical order. Labels must come
@@ -1243,6 +1273,9 @@ impl Content {
                 }
                 s.review = kept;
                 if let Some(bank) = &mut s.bank {
+                    if bank.lang == VocabLang::Both {
+                        return Err("字詞表鷹架的字義只能選英文或中文。".to_string());
+                    }
                     bank.words.truncate(MAX_BANK_WORDS);
                     for w in &bank.words {
                         max_chars("字詞", &w.word, 80)?;

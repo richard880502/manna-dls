@@ -14,8 +14,9 @@ pub struct SheetWord {
     /// Part of speech (`n.`, `v.` …); absent when unknown.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub pos: String,
-    /// The meaning to print, in the worksheet's `vocabulary_language` (the Chinese one falls
-    /// back to the English one for a word that has none).
+    /// The meaning to print, in the version's language
+    /// ([`Content::vocabulary_language_for`]; a word without a Chinese meaning keeps its
+    /// English one).
     pub definition: String,
     /// A word of the instructions (the Academic column of Key Vocabulary), SIOP V2.
     #[serde(skip_serializing_if = "std::ops::Not::not")]

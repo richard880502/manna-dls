@@ -1,14 +1,16 @@
 // Key Vocabulary (the word table): Content and Academic side by side with the part of speech, the
-// meanings in English or Chinese (one switch per worksheet, both kept), and the word banks'
+// meanings in English, Chinese or both (one choice per worksheet, or per version on a
+// 差異化學習單; both are always kept), and the word banks'
 // parts of speech with the meanings the teacher ticks (api/src/worksheet/key_vocab.rs).
 import { render, screen, waitFor, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import userEvent, { type UserEvent } from "@testing-library/user-event";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { WorksheetContent, WorksheetState, WsBlock, WsScaffold, WsSheet, WsSheetWord, WsVocab } from "../api/types";
 import { SheetPreview } from "../components/prep/SheetPreview";
 import { worksheetConfig } from "../components/worksheet/useWorksheet";
 import { autosaveConfig } from "../lib/useAutosave";
-import { bankWithText, parseWordList } from "../lib/worksheet";
+import { editorBlockText } from "../lib/blockText";
+import { bankWithText, parseWordList, pickMeaning, projectSheet, vocabLanguage } from "../lib/worksheet";
 import { worksheetContent, worksheetState, wsBlock, wsSheet, umbrellaMaterial } from "../test/fixtures/worksheet";
 import { mockWorksheetApi as mockApi } from "../test/fixtures/prep";
 import { baseRoutes, renderApp, signIn, type MockCall } from "../test/mockApi";
@@ -173,6 +175,10 @@ describe("Key Vocabulary in the editor: the language switch", () => {
   const withWords = (rows: WsVocab[], extra: Partial<WorksheetContent> = {}) =>
     worksheet(contentOf(block("b1", { title: "Warm-up", kind: "warmup", vocabulary: rows }), extra));
 
+  /** 顯示 › 「Key Vocabulary 的字義」. */
+  const meaningChoice = async (user: UserEvent) =>
+    within((await openBarPopover(user, "顯示")).getByRole("group", { name: "Key Vocabulary 的字義" }));
+
   const compare: WsVocab = {
     word: "compare",
     level: null,
@@ -192,14 +198,22 @@ describe("Key Vocabulary in the editor: the language switch", () => {
     expect(english).toHaveValue("a thing that keeps rain off you");
     expect(screen.getByRole("heading", { name: "Key Vocabulary" })).toBeInTheDocument();
 
-    await user.click((await openBarPopover(user, "顯示")).getByRole("checkbox", { name: "Key Vocabulary 的字義用中文" }));
+    const languages = await meaningChoice(user);
+    expect(languages.getAllByRole("radio").map((r) => (r as HTMLInputElement).labels?.[0]?.textContent)).toEqual([
+      "英文",
+      "中文",
+      "中英雙語",
+    ]);
+    expect(languages.getByRole("radio", { name: "英文" })).toBeChecked();
+    await user.click(languages.getByRole("radio", { name: "中文" }));
     expect(await screen.findByRole("textbox", { name: "umbrella 的中文解釋" })).toHaveValue("雨傘");
+    expect(screen.queryByRole("textbox", { name: "umbrella 的解釋" })).not.toBeInTheDocument();
     await waitFor(() => expect(api.callsTo("PUT", WS).length).toBeGreaterThan(0));
     expect(savedContent(api).vocabulary_language).toBe("zh");
     // Nothing was missing: Manna was not asked.
     expect(api.callsTo("POST", `${WS}/vocabulary-meanings`)).toHaveLength(0);
 
-    await user.click((await openBarPopover(user, "顯示")).getByRole("checkbox", { name: "Key Vocabulary 的字義用中文" }));
+    await user.click((await meaningChoice(user)).getByRole("radio", { name: "英文" }));
     expect(await screen.findByRole("textbox", { name: "umbrella 的解釋" })).toHaveValue("a thing that keeps rain off you");
     await waitFor(() => expect(savedContent(api).vocabulary_language).toBe("en"));
     const row = savedContent(api).blocks[0]!.vocabulary[0]!;
@@ -207,16 +221,137 @@ describe("Key Vocabulary in the editor: the language switch", () => {
     expect(row.meaning_zh).toBe("雨傘");
   });
 
-  it("a sheet without Key Vocabulary has its two switches off and says the Word bank is another thing", async () => {
+  it("中英雙語 shows both meanings to edit, saves both and fills what is missing", async () => {
+    const api = mockApi(
+      routes(withWords([umbrella, trust]), {
+        [`POST ${WS}/vocabulary-meanings`]: () => ({
+          ...withWords([umbrella, trust], { vocabulary_language: "both" }),
+          notice: null,
+          filled: 0,
+        }),
+      }),
+    );
+    const user = userEvent.setup();
+    renderApp("/worksheets/11");
+    await screen.findByRole("textbox", { name: "umbrella 的解釋" });
+    // By keyboard: from the checked choice, the arrows move through the three.
+    const languages = await meaningChoice(user);
+    languages.getByRole("radio", { name: "英文" }).focus();
+    await user.keyboard("{ArrowUp}");
+    await waitFor(() => expect(api.callsTo("POST", `${WS}/vocabulary-meanings`)).toHaveLength(1));
+    expect(savedContent(api).vocabulary_language).toBe("both");
+    expect(api.lastBody("POST", `${WS}/vocabulary-meanings`)).toEqual({ tables: true });
+
+    expect(await screen.findByRole("textbox", { name: "umbrella 的解釋" })).toHaveValue("a thing that keeps rain off you");
+    const chinese = screen.getByRole("textbox", { name: "umbrella 的中文解釋" });
+    expect(chinese).toHaveValue("雨傘");
+    expect(screen.getByRole("textbox", { name: "trust 的中文解釋" })).toHaveAttribute(
+      "placeholder",
+      "還沒有中文字義，先只印英文",
+    );
+    // Still one missing: she can ask again.
+    expect((await openBarPopover(user, "顯示")).getByRole("button", { name: "補上中文字義" })).toBeInTheDocument();
+
+    await waitFor(() => expect(chinese).toBeEnabled());
+    await user.clear(chinese);
+    await user.type(chinese, "傘");
+    const english = screen.getByRole("textbox", { name: "umbrella 的解釋" });
+    await user.clear(english);
+    await user.type(english, "it keeps you dry");
+    await waitFor(() =>
+      expect(savedContent(api).blocks[0]!.vocabulary[0]).toMatchObject({
+        definition: "it keeps you dry",
+        meaning_zh: "傘",
+      }),
+    );
+  });
+
+  it("a 差異化學習單 has a choice per version, and the table follows the version shown", async () => {
+    const levels: WorksheetContent["levels"] = ["basic", "standard", "advanced"];
+    const api = mockApi(routes(withWords([umbrella], { levels, vocabulary_language: "zh" })));
+    const user = userEvent.setup();
+    renderApp("/worksheets/11");
+    await screen.findByRole("textbox", { name: "umbrella 的中文解釋" });
+    const languages = await meaningChoice(user);
+    expect(languages.queryByRole("radio")).not.toBeInTheDocument();
+    // They all start from the sheet's own setting.
+    for (const name of ["基礎版", "一般版", "進階版"]) {
+      expect(languages.getByRole("combobox", { name })).toHaveValue("zh");
+    }
+    await user.selectOptions(languages.getByRole("combobox", { name: "基礎版" }), "中英雙語");
+    await user.selectOptions(languages.getByRole("combobox", { name: "進階版" }), "英文");
+    expect(languages.getByRole("combobox", { name: "一般版" })).toHaveValue("zh");
+    await waitFor(() =>
+      expect(savedContent(api).vocabulary_language_by_level).toEqual({ basic: "both", advanced: "en" }),
+    );
+    expect(savedContent(api).vocabulary_language).toBe("zh");
+    expect(api.callsTo("POST", `${WS}/vocabulary-meanings`)).toHaveLength(0);
+
+    // 一般版 is shown: Chinese only.
+    expect(screen.queryByRole("textbox", { name: "umbrella 的解釋" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: /基礎版/ }));
+    expect(await screen.findByRole("textbox", { name: "umbrella 的解釋" })).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "umbrella 的中文解釋" })).toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: /進階版/ }));
+    await waitFor(() => expect(screen.queryByRole("textbox", { name: "umbrella 的中文解釋" })).not.toBeInTheDocument());
+    expect(screen.getByRole("textbox", { name: "umbrella 的解釋" })).toBeInTheDocument();
+  });
+
+  it("asks for the missing Chinese when one version starts to use it", async () => {
+    const levels: WorksheetContent["levels"] = ["basic", "standard"];
+    const api = mockApi(
+      routes(withWords([trust], { levels }), {
+        [`POST ${WS}/vocabulary-meanings`]: () => ({
+          ...withWords([{ ...trust, meaning_zh: "信任" }], { levels, vocabulary_language_by_level: { basic: "both" } }),
+          notice: null,
+          filled: 1,
+        }),
+      }),
+    );
+    const user = userEvent.setup();
+    renderApp("/worksheets/11");
+    await screen.findByRole("textbox", { name: "trust 的解釋" });
+    await user.selectOptions((await meaningChoice(user)).getByRole("combobox", { name: "基礎版" }), "both");
+    await waitFor(() => expect(api.callsTo("POST", `${WS}/vocabulary-meanings`)).toHaveLength(1));
+    expect(savedContent(api).vocabulary_language_by_level).toEqual({ basic: "both" });
+    await user.click(screen.getByRole("tab", { name: /基礎版/ }));
+    expect(await screen.findByRole("textbox", { name: "trust 的中文解釋" })).toHaveValue("信任");
+  });
+
+  it("the choice of a sheet with one version replaces what its versions had before", async () => {
+    const api = mockApi(
+      routes(withWords([umbrella], { vocabulary_language: "zh", vocabulary_language_by_level: { standard: "both", basic: "en" } })),
+    );
+    const user = userEvent.setup();
+    renderApp("/worksheets/11");
+    await screen.findByRole("textbox", { name: "umbrella 的解釋" });
+    const languages = await meaningChoice(user);
+    expect(languages.getByRole("radio", { name: "中英雙語" })).toBeChecked();
+    await user.click(languages.getByRole("radio", { name: "英文" }));
+    await waitFor(() => expect(api.callsTo("PUT", WS).length).toBeGreaterThan(0));
+    expect(savedContent(api).vocabulary_language).toBe("en");
+    expect(savedContent(api)).not.toHaveProperty("vocabulary_language_by_level");
+  });
+
+  it("複製 copies the meanings the version prints", () => {
+    const c = contentOf(block("b1", { title: "Warm-up", vocabulary: [umbrella, trust] }), { vocabulary_language: "both" });
+    const view = projectSheet(c, "standard", "student").blocks[0]!;
+    const both = editorBlockText(view, "standard", vocabLanguage(c, "standard"));
+    expect(both).toContain("umbrella (n.): a thing that keeps rain off you 雨傘");
+    expect(both).toMatch(/trust \(v\.\): to believe someone is honest$/m);
+    expect(editorBlockText(view, "standard", "zh")).toContain("umbrella (n.): 雨傘");
+    expect(editorBlockText(view, "standard")).not.toContain("雨傘");
+  });
+
+  it("a sheet without Key Vocabulary has its two settings off and says the Word bank is another thing", async () => {
     mockApi(routes(withWords([], { vocabulary_at_end: true, vocabulary_language: "zh" })));
     const user = userEvent.setup();
     renderApp("/worksheets/11");
     await screen.findByRole("button", { name: "顯示" });
     const display = await openBarPopover(user, "顯示");
     expect(display.getByRole("checkbox", { name: "顯示學習目標" })).toBeEnabled();
-    for (const name of ["Key Vocabulary 放在學習單最後", "Key Vocabulary 的字義用中文"]) {
-      expect(display.getByRole("checkbox", { name })).toBeDisabled();
-    }
+    expect(display.getByRole("checkbox", { name: "Key Vocabulary 放在學習單最後" })).toBeDisabled();
+    for (const radio of display.getAllByRole("radio")) expect(radio).toBeDisabled();
     expect(display.getByText(/這份學習單沒有 Key Vocabulary.*Word bank 不受影響/)).toBeInTheDocument();
     expect(display.queryByRole("button", { name: "補上中文字義" })).not.toBeInTheDocument();
   });
@@ -234,7 +369,7 @@ describe("Key Vocabulary in the editor: the language switch", () => {
     const user = userEvent.setup();
     renderApp("/worksheets/11");
     await screen.findByRole("textbox", { name: "umbrella 的解釋" });
-    await user.click((await openBarPopover(user, "顯示")).getByRole("checkbox", { name: "Key Vocabulary 的字義用中文" }));
+    await user.click((await meaningChoice(user)).getByRole("radio", { name: "中文" }));
     await waitFor(() => expect(api.callsTo("POST", `${WS}/vocabulary-meanings`)).toHaveLength(1));
     // The switch was saved first, and the request asks for the tables.
     expect(savedContent(api).vocabulary_language).toBe("zh");
@@ -243,7 +378,7 @@ describe("Key Vocabulary in the editor: the language switch", () => {
     // The word without Chinese keeps its English meaning in the field's hint; the switch stays on.
     expect(screen.getByRole("textbox", { name: "trust 的中文解釋" })).toHaveAttribute("placeholder", expect.stringContaining("to believe someone is honest"));
     const display = await openBarPopover(user, "顯示");
-    expect(display.getByRole("checkbox", { name: "Key Vocabulary 的字義用中文" })).toBeChecked();
+    expect(display.getByRole("radio", { name: "中文" })).toBeChecked();
     expect(display.getByRole("button", { name: "補上中文字義" })).toBeInTheDocument();
   });
 
@@ -372,6 +507,15 @@ describe("字詞表鷹架 (Word bank) in the editor", () => {
 });
 
 describe("the word list helpers agree with the server", () => {
+  it("puts both meanings on one line, never doubled and with no gap for a missing one", () => {
+    expect(pickMeaning("a thing for rain", "雨傘", "both")).toBe("a thing for rain 雨傘");
+    expect(pickMeaning(" a thing for rain ", " ", "both")).toBe("a thing for rain");
+    expect(pickMeaning("", "雨傘", "both")).toBe("雨傘");
+    expect(pickMeaning("a thing for rain 雨傘", "雨傘", "both")).toBe("a thing for rain 雨傘");
+    expect(pickMeaning("a thing for rain", undefined, "zh")).toBe("a thing for rain");
+    expect(pickMeaning("a thing for rain", "雨傘", "en")).toBe("a thing for rain");
+  });
+
   it("reads a plain list of words and nothing else", () => {
     expect(parseWordList("Word bank: plain, profound, in the end")).toEqual(["plain", "profound", "in the end"]);
     expect(parseWordList("umbrella")).toEqual(["umbrella"]);

@@ -262,6 +262,7 @@ fn repeats_a_table(support: &SheetSupport, items: &[SheetItem]) -> bool {
 /// [`Audience::Teacher`].
 pub fn project(title: &str, content: &Content, level: Level, audience: Audience) -> Sheet {
     let teacher = audience == Audience::Teacher;
+    let language = content.vocabulary_language_for(level);
     let mut no = 0;
     let mut blocks = Vec::new();
     for b in content.blocks.iter().filter(|b| b.enabled) {
@@ -335,12 +336,10 @@ pub fn project(title: &str, content: &Content, level: Level, audience: Audience)
                     pos: v.pos.trim().to_string(),
                     // A 單字學習單 is all English: no Chinese stands in for a missing
                     // English meaning.
-                    definition: if b.word_step.is_some()
-                        && content.vocabulary_language == VocabLang::En
-                    {
+                    definition: if b.word_step.is_some() && language == VocabLang::En {
                         v.definition.trim().to_string()
                     } else {
-                        v.meaning(content.vocabulary_language).to_string()
+                        v.meaning(language).into_owned()
                     },
                     task_word: v.task_word,
                 })

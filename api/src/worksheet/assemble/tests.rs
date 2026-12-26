@@ -512,6 +512,74 @@ fn word_tables_print_once_at_the_end_when_asked() {
 }
 
 #[test]
+fn each_version_prints_its_own_language_of_meanings() {
+    use crate::worksheet::{VocabLang, WordStep};
+    let row = |word: &str, en: &str, zh: &str| Vocab {
+        word: word.into(),
+        definition: en.into(),
+        meaning_zh: zh.into(),
+        ..Vocab::default()
+    };
+    let mut c = content();
+    c.blocks[0].vocabulary.clear();
+    c.blocks[1].vocabulary = vec![
+        row("amateur", "not doing something as a job", "業餘的"),
+        row("trust", "to believe someone is honest", ""),
+        row("glue", "", "膠水"),
+    ];
+    let printed = |c: &Content, level: Level, audience: Audience| -> Vec<String> {
+        let sheet = project("T", c, level, audience);
+        sheet
+            .blocks
+            .iter()
+            .flat_map(|b| &b.vocabulary)
+            .chain(&sheet.end_words)
+            .map(|w| w.definition.clone())
+            .collect()
+    };
+    let english = [
+        "not doing something as a job",
+        "to believe someone is honest",
+        "膠水",
+    ];
+    let both = [
+        "not doing something as a job 業餘的",
+        "to believe someone is honest",
+        "膠水",
+    ];
+    let chinese = ["業餘的", "to believe someone is honest", "膠水"];
+
+    c.vocabulary_language = VocabLang::Both;
+    for level in Level::ALL {
+        assert_eq!(printed(&c, level, Audience::Student), both);
+        assert_eq!(printed(&c, level, Audience::Teacher), both);
+    }
+    // One choice per version; the version without one follows the worksheet.
+    c.vocabulary_language = VocabLang::Zh;
+    c.vocabulary_language_by_level = [
+        (Level::Basic, VocabLang::Both),
+        (Level::Advanced, VocabLang::En),
+    ]
+    .into();
+    for at_end in [false, true] {
+        c.vocabulary_at_end = at_end;
+        for audience in [Audience::Student, Audience::Teacher] {
+            assert_eq!(printed(&c, Level::Basic, audience), both);
+            assert_eq!(printed(&c, Level::Standard, audience), chinese);
+            assert_eq!(printed(&c, Level::Advanced, audience), english);
+        }
+    }
+    // A 單字學習單 in English never shows Chinese for a missing English meaning; one that also
+    // prints the Chinese does.
+    c.blocks[1].word_step = Some(WordStep::Guess);
+    assert_eq!(
+        printed(&c, Level::Advanced, Audience::Student),
+        [english[0], english[1], ""]
+    );
+    assert_eq!(printed(&c, Level::Basic, Audience::Student), both);
+}
+
+#[test]
 fn blocks_of_failed_steps_are_not_printed_and_letters_close_up() {
     let material = Material::default();
     let mut c = content();

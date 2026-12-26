@@ -642,6 +642,41 @@ fn key_vocabulary_prints_the_chosen_language_and_keeps_english_for_a_word_withou
 }
 
 #[test]
+fn key_vocabulary_prints_both_languages_in_the_docx_and_the_pdf() {
+    use crate::worksheet::VocabLang;
+    let mut content = vocab_content(VocabLang::En, true, true);
+    content
+        .vocabulary_language_by_level
+        .insert(Level::Standard, VocabLang::Both);
+    for audience in [Audience::Student, Audience::Teacher] {
+        let s = vocab_sheet(&content, audience);
+        let xml = document(docx(&s).unwrap());
+        assert!(xml.contains("a thing that keeps rain off you 雨傘"));
+        assert!(xml.contains(">to believe someone is honest<"));
+        assert!(needs_cjk(&s));
+        if !pdf_supports_cjk() {
+            assert!(matches!(pdf(&s), Err(ExportError::NoCjkFont)));
+            continue;
+        }
+        assert!(pdf(&s).unwrap().starts_with(b"%PDF-"));
+        // The meaning wraps in its column, so its lines are read together.
+        let drawn: String = pdf_texts(&s)
+            .into_iter()
+            .map(|(_, _, _, t)| t + " ")
+            .collect();
+        let drawn = drawn.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert!(
+            drawn.contains("a thing that keeps rain off you 雨傘"),
+            "{drawn}"
+        );
+    }
+    // The other versions stay in English.
+    let basic = crate::worksheet::assemble::project("T", &content, Level::Basic, Audience::Student);
+    assert!(!document(docx(&basic).unwrap()).contains("雨傘"));
+    assert!(!needs_cjk(&basic));
+}
+
+#[test]
 fn key_vocabulary_is_one_column_when_one_group_is_empty() {
     use crate::worksheet::VocabLang;
     for (academic, content, shown, hidden) in [

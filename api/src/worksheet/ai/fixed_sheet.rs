@@ -66,6 +66,7 @@ pub(super) async fn save(run: &Run, sheet: Assembled, log: Value) -> AppResult<(
         student_order: latest.content.student_order,
         vocabulary_at_end: sheet.vocabulary_at_end,
         vocabulary_language: latest.content.vocabulary_language,
+        vocabulary_language_by_level: latest.content.vocabulary_language_by_level,
         chosen: Some(sheet.chosen),
         differentiated_from: None,
         notices: sheet.notices,

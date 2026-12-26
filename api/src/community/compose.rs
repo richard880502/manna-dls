@@ -761,6 +761,7 @@ pub(super) fn build(
             student_order: first.content.student_order.clone(),
             vocabulary_at_end: first.content.vocabulary_at_end,
             vocabulary_language: first.content.vocabulary_language,
+            vocabulary_language_by_level: first.content.vocabulary_language_by_level.clone(),
             // Except a 自己找規則 sheet's: without it the rule and the objective would print
             // before the students found them.
             chosen: first

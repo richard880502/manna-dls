@@ -156,6 +156,35 @@
   margin: 0;
 }
 
+/* 英文／中文／中英雙語: in a row; on a 差異化學習單 a line per version with its own select. */
+.ws-vocab-lang {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2xs) var(--space-sm);
+}
+
+.ws-vocab-lang legend {
+  color: var(--color-ink-2);
+  font-size: var(--text-sm);
+}
+
+.ws-vocab-lang label:has(select) {
+  display: flex;
+  width: 100%;
+  white-space: nowrap;
+}
+
+.ws-vocab-lang select {
+  min-height: var(--control-h-sm);
+  font-size: var(--text-sm);
+}
+
+@media (pointer: coarse) {
+  .ws-vocab-lang .check-row {
+    min-height: var(--hit);
+  }
+}
+
 .ws-info-panel {
   right: 0;
   left: auto;
