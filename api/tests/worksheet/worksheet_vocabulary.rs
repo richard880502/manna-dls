@@ -771,6 +771,24 @@ fn unlettered(block: &Value) -> Value {
 }
 
 #[tokio::test]
+async fn literal_examples_and_pending_synonyms_coexist() {
+    let app = test_app!();
+    let t = app.teacher("T-LIT-MIX", "general").await;
+    let state = made(
+        &app,
+        &t,
+        json!({ "words": ["consume", "umbrella"], "word_extras": ["synonyms", "literal"] }),
+        "",
+    )
+    .await;
+    let lit = block(&state, "literal").expect("literal block");
+    assert_eq!(lit["items"].as_array().unwrap().len(), 2);
+    let pending = block(&state, "synonyms").unwrap();
+    assert_eq!(pending["enabled"], json!(false));
+    assert_eq!(pending["synonym_review"].as_array().unwrap().len(), 2);
+}
+
+#[tokio::test]
 async fn literal_activity_teaches_known_words_and_skips_unknown_ones() {
     let app = test_app!();
     let t = app.teacher("T-LIT-A", "general").await;
