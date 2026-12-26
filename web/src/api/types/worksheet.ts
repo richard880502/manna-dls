@@ -275,6 +275,7 @@ export interface WsItem {
   table?: WsItemTable | null;
   /** 改成是非題時收起來的選項（True／False 取代了它們）；改回選擇題或配對題時放回去。不會印出。 */
   kept_options?: string[];
+  suggested_option_indices?: number[];
   /**
    * 圖像組織：題目的圖表（只在 answer_format 是「圖像組織」時印出）。舊題目與手寫的題目沒有這個鍵，
    * 印成一個空白方框。

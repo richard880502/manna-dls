@@ -39,12 +39,14 @@ export const promptPlaceholder = (format: string | null) => (format && PROMPT_PL
  * them. A format that does not keeps them unprinted, and says so; a 是非題 says what it set aside.
  */
 export function ChoicesArea({
+  showAnswers,
   item,
   no,
   disabled,
   onChange,
   wording,
 }: {
+  showAnswers?: boolean;
   item: WsItem;
   no: number;
   disabled: boolean;
@@ -71,7 +73,7 @@ export function ChoicesArea({
               type="button"
               className="text-link is-plain"
               disabled={disabled}
-              onClick={() => onChange((it) => ({ ...it, options: [] }))}
+              onClick={() => onChange((it) => ({ ...it, options: [], suggested_option_indices: [] }))}
             >
               刪掉這些選項
             </button>
@@ -90,7 +92,11 @@ export function ChoicesArea({
       const tiers = it.tiers?.map((t) =>
         t.options?.length === it.options.length ? { ...t, options: without(t.options) } : t,
       );
-      return { ...it, options: without(it.options), ...(tiers ? { tiers } : {}) };
+      return {
+        ...it, options: without(it.options), ...(tiers ? { tiers } : {}),
+        answer: format === "選擇題" && it.answer === it.options[i] ? "" : it.answer,
+        suggested_option_indices: it.suggested_option_indices?.filter((j) => j !== i).map((j) => j > i ? j - 1 : j),
+      };
     });
   return (
     <div className="ws-choices" role="group" aria-label={`選項 ${no}`}>
@@ -99,14 +105,22 @@ export function ChoicesArea({
           // oxlint-disable-next-line react/no-array-index-key -- plain strings, edited in place
           <li key={i}>
             <span className="ws-choice-letter" aria-hidden="true">
-              {optionLabel(i)}
+              {optionLabel(i)}{showAnswers && !wording && format === "選擇題" && o && o === item.answer ? " ✓" : ""}
             </span>
             <SheetText
               label={`選項 ${letter(i)}（題目 ${no}）`}
               value={o}
               placeholder={(wording && item.options[i]) || `選項 ${letter(i)}（英文）`}
               disabled={disabled}
-              onChange={(text) => setOptions(shown.map((x, j) => (j === i ? text : x)))}
+              onChange={(text) => {
+                const options = shown.map((x, j) => (j === i ? text : x));
+                if (wording) return wording.onChange(options);
+                onChange((it) => ({
+                  ...it, options,
+                  answer: format === "選擇題" && o && it.answer === o ? text : it.answer,
+                  suggested_option_indices: it.suggested_option_indices?.filter((j) => j !== i),
+                }));
+              }}
             />
             {!wording && (
               <button

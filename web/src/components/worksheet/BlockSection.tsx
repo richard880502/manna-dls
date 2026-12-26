@@ -325,6 +325,7 @@ export function BlockSection({
       <ol className="ws-items" id={answersId}>
         {shownItems.map((row) => (
           <ItemEditor
+            ws={ws}
             key={row.item.id} row={row} blockId={block.id} level={level} levels={levels}
             locked={locked} editorLocked={editorLocked} showAnswers={showAnswers}
             differentiated={ws.state?.content.differentiated_from !== undefined}
