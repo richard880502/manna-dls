@@ -597,6 +597,10 @@ fn take_turns(content: &mut Content, only: Option<&str>, wanted: bool) -> usize 
     // Of the five frames the warm-up takes none; the places are those of the other versions
     // (`differentiate::with_versions`).
     let (mut slot, mut place) = (0, 0);
+    // Manners advance only for spoken items, seeded by the first spoken item's
+    // original `place`. Counting preceding unchosen blocks too keeps regeneration
+    // stable. meta-models/Muse-Glimmer-1.5-30B
+    let mut next_spoken = None;
     for block in content.blocks.iter_mut().filter(|b| b.enabled) {
         if block.kind == BlockKind::Warmup {
             place += block.items.len();
@@ -609,16 +613,22 @@ fn take_turns(content: &mut Content, only: Option<&str>, wanted: bool) -> usize 
         for item in &mut block.items {
             place += 1;
             slot += 1;
+            let framed = !item.frame.trim().is_empty();
+            let share = share_task(&item.prompt);
+            let task = share
+                .filter(|_| framed || adds)
+                .or_else(|| (exit && framed).then(Default::default));
+            let manners_place = next_spoken.unwrap_or(place);
+            if task.is_some() {
+                next_spoken = Some(manners_place + 1);
+            }
             if !chosen {
                 continue;
             }
             let turn = (slot - 1) % SHARE_FRAMES.len();
-            let framed = !item.frame.trim().is_empty();
-            let task = share_task(&item.prompt)
-                .filter(|_| framed || adds)
-                .or_else(|| (exit && framed).then(Default::default));
             let frame = if let Some(task) = task {
-                manners_beside_share_frames(place).around_task(task, &middle_only(&item.frame))
+                manners_beside_share_frames(manners_place)
+                    .around_task(task, &middle_only(&item.frame))
             } else if only.is_none() && framed && !fits_share_frame(&item.frame, turn) {
                 SHARE_FRAMES[turn].text.to_string()
             } else {
@@ -769,6 +779,63 @@ mod share_frame_tests {
                 ),
             ]
         );
+    }
+
+    #[test]
+    fn take_turns_advances_manners_only_for_spoken_items() {
+        // Regression for spoken items at places 1, 5 and 8: non-spoken items
+        // between them must not advance greetings, thanks or invitations.
+        // meta-models/Muse-Glimmer-1.5-30B
+        let mut content = Content {
+            blocks: vec![block(
+                BlockKind::Activity,
+                true,
+                &["", "", "", "", "", "", "", ""],
+            )],
+            ..Default::default()
+        };
+        content.blocks[0].id = "activity".into();
+        for index in [0, 4, 7] {
+            content.blocks[0].items[index].prompt = "Tell your partner one idea.".into();
+        }
+        for index in [1, 2, 3, 5, 6] {
+            content.blocks[0].items[index].prompt = "Write one sentence.".into();
+        }
+
+        assert_eq!(super::take_turns(&mut content, None, true), 3);
+        for index in [1, 2, 3, 5, 6] {
+            assert!(content.blocks[0].items[index].frame.is_empty());
+        }
+        let spoken: Vec<&str> = [0, 4, 7]
+            .into_iter()
+            .map(|index| content.blocks[0].items[index].frame.as_str())
+            .collect();
+        assert!(spoken.iter().all(|frame| !frame.is_empty()));
+        assert_ne!(spoken[0], spoken[1]);
+        assert_ne!(spoken[0], spoken[2]);
+        assert_ne!(spoken[1], spoken[2]);
+
+        let greetings: Vec<&str> = spoken
+            .iter()
+            .map(|frame| frame.lines().next().unwrap())
+            .collect();
+        assert_ne!(greetings[0], greetings[1]);
+        assert_ne!(greetings[0], greetings[2]);
+        assert_ne!(greetings[1], greetings[2]);
+
+        let thanks: Vec<&str> = spoken
+            .iter()
+            .map(|frame| frame.lines().nth(2).unwrap())
+            .collect();
+        assert_ne!(thanks[0], thanks[1]);
+        assert_ne!(thanks[0], thanks[2]);
+        assert_ne!(thanks[1], thanks[2]);
+
+        let before = content.clone();
+        assert_eq!(super::take_turns(&mut content, None, true), 0);
+        assert_eq!(content.blocks, before.blocks);
+        assert_eq!(super::take_turns(&mut content, Some("activity"), true), 0);
+        assert_eq!(content.blocks, before.blocks);
     }
 
     #[test]
