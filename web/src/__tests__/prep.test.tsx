@@ -667,18 +667,20 @@ describe("首頁的聊天視窗 (一次一個問題)", () => {
 
     await user.click(settings().getByRole("button", { name: "改年級／程度" }));
     expect(await screen.findByRole("heading", { name: "學生是幾年級、程度如何？", level: 2 })).toHaveFocus();
-    await user.selectOptions(screen.getByRole("combobox", { name: "年級" }), "國一");
+    const grades = within(screen.getByRole("combobox", { name: "年級" })).getAllByRole("option");
+    expect(grades.map((o) => o.textContent)).toEqual(["不指定", "高一", "高二", "高三", "高職一", "高職二", "高職三"]);
+    await user.selectOptions(screen.getByRole("combobox", { name: "年級" }), "高職一");
     const levels = within(screen.getByRole("combobox", { name: "程度" })).getAllByRole("option");
     expect(levels.map((o) => o.textContent)).toEqual(["不指定", "A1", "A2", "B1", "B2", "C1", "C2"]);
     await user.selectOptions(screen.getByRole("combobox", { name: "程度" }), "A2");
     await user.click(screen.getByRole("button", { name: "好了" }));
     expect(await screen.findByRole("heading", { name: LAST, level: 2 })).toHaveFocus();
-    expect(within(row()).getByText("國一・CEFR A2")).toBeInTheDocument();
+    expect(within(row()).getByText("高職一・CEFR A2")).toBeInTheDocument();
 
     await user.type(box(), "B1");
     await user.click(screen.getByRole("button", { name: "開始產生" }));
     await waitFor(() => expect(api.callsTo("POST", SESSIONS)).toHaveLength(1));
-    expect(api.lastBody("POST", SESSIONS)).toMatchObject({ request: "學生：國一，英語程度 CEFR A2。\nB1" });
+    expect(api.lastBody("POST", SESSIONS)).toMatchObject({ request: "學生：高職一，英語程度 CEFR A2。\nB1" });
     first.unmount();
 
     // Remembered on this browser: the next visit starts with the same choice.
@@ -686,12 +688,12 @@ describe("首頁的聊天視窗 (一次一個問題)", () => {
     expect(await screen.findByRole("region", { name: ARTICLE })).toBeInTheDocument();
     await attachFromLibrary(user);
     await answerWhen(user);
-    expect(within(row()).getByText("國一・CEFR A2")).toBeInTheDocument();
+    expect(within(row()).getByText("高職一・CEFR A2")).toBeInTheDocument();
   });
 
   it("a 程度 remembered from before CEFR reads as not chosen, and is not sent (#631)", async () => {
     signIn();
-    window.localStorage.setItem("manna.start.level", JSON.stringify({ grade: "國一", level: "中等" }));
+    window.localStorage.setItem("manna.start.level", JSON.stringify({ grade: "高職一", level: "中等" }));
     const api = mockApi({
       ...baseRoutes(),
       "GET /api/materials": library(),
@@ -705,10 +707,32 @@ describe("首頁的聊天視窗 (一次一個問題)", () => {
     await attachFromLibrary(user);
     await answerWhen(user);
     const row = settings().getByText("年級／程度").closest("li") as HTMLElement;
-    expect(within(row).getByText("國一")).toBeInTheDocument();
+    expect(within(row).getByText("高職一")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "開始產生" }));
     await waitFor(() => expect(api.callsTo("POST", SESSIONS)).toHaveLength(1));
-    expect(api.lastBody("POST", SESSIONS)).toMatchObject({ request: "學生：國一。\n學習單" });
+    expect(api.lastBody("POST", SESSIONS)).toMatchObject({ request: "學生：高職一。\n學習單" });
+  });
+
+  it("a 國中 grade remembered from before reads as not chosen, and the level stays (#686)", async () => {
+    signIn();
+    window.localStorage.setItem("manna.start.level", JSON.stringify({ grade: "國一", level: "A2" }));
+    const api = mockApi({
+      ...baseRoutes(),
+      "GET /api/materials": library(),
+      "GET /api/browse/materials": browse(),
+      [`POST ${SESSIONS}`]: session([turn("ask", { status: "running" })]),
+      [`GET ${S7}`]: session([turn("ask", { status: "running" })]),
+    });
+    const user = userEvent.setup();
+    renderApp("/start/worksheet");
+    expect(await screen.findByRole("region", { name: ARTICLE })).toBeInTheDocument();
+    await attachFromLibrary(user);
+    await answerWhen(user);
+    const row = settings().getByText("年級／程度").closest("li") as HTMLElement;
+    expect(within(row).getByText("CEFR A2")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "開始產生" }));
+    await waitFor(() => expect(api.callsTo("POST", SESSIONS)).toHaveLength(1));
+    expect(api.lastBody("POST", SESSIONS)).toMatchObject({ request: "學生的英語程度 CEFR A2。\n學習單" });
   });
 
   it("with a class chosen there is no 年級／程度 row, and nothing about the students is sent (#568)", async () => {

@@ -59,6 +59,21 @@ export function ClassForm({
   const set = <K extends keyof ClassFormValues>(key: K, value: ClassFormValues[K]) =>
     setValues((prev) => ({ ...prev, [key]: value }));
 
+  // Who last set 學校類型: a 高職 grade moves an untouched 普高 to 技高, and only that move is undone.
+  const [trackBy, setTrackBy] = useState<"initial" | "grade" | "teacher">("initial");
+  const setGrade = (grade: string) => {
+    const vocational = grade.startsWith("高職");
+    if (vocational && trackBy !== "teacher" && values.school_track === "general") {
+      setTrackBy("grade");
+      setValues((prev) => ({ ...prev, grade, school_track: "vocational" }));
+    } else if (!vocational && trackBy === "grade") {
+      setTrackBy("initial");
+      setValues((prev) => ({ ...prev, grade, school_track: "general" }));
+    } else {
+      set("grade", grade);
+    }
+  };
+
   async function submit(event: FormEvent) {
     event.preventDefault();
     const name = values.name.trim();
@@ -102,12 +117,12 @@ export function ClassForm({
           <label className="field-label" htmlFor={`${id}-grade`}>
             年級（選填）
           </label>
-          {/* The same grades as the prep page (#597); an older free-text grade stays one of the choices. */}
+          {/* The same grades as the prep page (#597); an older grade (國二, or free text) stays one of the choices. */}
           <select
             id={`${id}-grade`}
             value={values.grade}
             disabled={saving}
-            onChange={(e) => set("grade", e.target.value)}
+            onChange={(e) => setGrade(e.target.value)}
           >
             <option value="">不指定</option>
             {GRADES.map((g) => (
@@ -160,7 +175,7 @@ export function ClassForm({
               onChange={(e) => set("course_label", e.target.value)}
             />
           </div>
-          {/* 學校類型 lists senior-high types only, so a 國 grade does not ask it (#597). */}
+          {/* 學校類型 lists senior-high types only, so an older class's 國 grade does not ask it (#597). */}
           {!values.grade.startsWith("國") && (
             <div>
               <label className="field-label" htmlFor={`${id}-track`}>
@@ -170,7 +185,10 @@ export function ClassForm({
                 id={`${id}-track`}
                 value={values.school_track}
                 disabled={saving}
-                onChange={(e) => set("school_track", e.target.value as SchoolTrack)}
+                onChange={(e) => {
+                  setTrackBy("teacher");
+                  set("school_track", e.target.value as SchoolTrack);
+                }}
               >
                 {(Object.keys(SCHOOL_TRACK_LABELS) as SchoolTrack[]).map((t) => (
                   <option key={t} value={t}>

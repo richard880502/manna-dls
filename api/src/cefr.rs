@@ -72,9 +72,9 @@ mod tests {
     #[test]
     fn reads_the_three_forms_the_page_writes() {
         for (request, level) in [
-            ("學生：國一，英語程度 CEFR A2。", Some(Cefr::A2)),
+            ("學生：高職一，英語程度 CEFR A2。", Some(Cefr::A2)),
             ("學生的英語程度 CEFR C1。\n多一點選擇題", Some(Cefr::C1)),
-            ("學生：國一。", None),
+            ("學生：高職一。", None),
             ("英語程度 CEFR B1", Some(Cefr::B1)),
         ] {
             assert_eq!(stated_level(request), level, "{request}");

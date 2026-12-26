@@ -95,7 +95,7 @@ static LEVEL_RE: LazyLock<Regex> = LazyLock::new(|| {
 });
 static CEFR_OR_GRADE_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"(?i)cefr|(?:^|[^A-Za-z0-9])[abc][12](?:$|[^A-Za-z0-9])|高[一二三](?:程度|學生|生)?|國[一二三]|[七八九十]\s*年級|1[0-2]\s*年級|grade\s*(?:[7-9]|1[0-2])|(?:國小|國中|高中|高職)\s*程度",
+        r"(?i)cefr|(?:^|[^A-Za-z0-9])[abc][12](?:$|[^A-Za-z0-9])|高職?[一二三](?:程度|學生|生)?|國[一二三]|[七八九十]\s*年級|1[0-2]\s*年級|grade\s*(?:[7-9]|1[0-2])|(?:國小|國中|高中|高職)\s*程度",
     )
     .expect("valid regex")
 });
@@ -212,6 +212,9 @@ mod tests {
     fn level_mapping_flags_equating() {
         assert!(level_mapping_violation("大考第三級單字相當於 CEFR B1。").is_some());
         assert!(level_mapping_violation("Level 4 = 高二程度").is_some());
+        for grade in ["高職一", "高職二", "高職三"] {
+            assert!(level_mapping_violation(&format!("Level 4 = {grade}")).is_some());
+        }
         assert!(level_mapping_violation("這些是第五級詞彙，對應B2").is_some());
         assert!(level_mapping_violation("4級單字就是高中程度的字").is_some());
     }

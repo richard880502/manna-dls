@@ -350,17 +350,45 @@ describe("creating a class", () => {
     await waitFor(() => expect(api.lastBody("POST", "/api/classes")).toMatchObject({ name: "高一 7 班", class_profile: "" }));
   });
 
-  it("picking 國二 hides 學校類型; picking 高一 shows it again", async () => {
+  it("年級 lists 高中 and 高職 only; a 高職 grade moves 普高 to 技高 and back, but not a type she picked (#686)", async () => {
     signIn();
     mockApi({ ...routes(), "GET /api/classes": [class3] });
     const user = userEvent.setup();
     renderApp("/classes");
     await user.click(await screen.findByRole("button", { name: "新增班級" }));
     const form = within(await screen.findByRole("dialog", { name: "新增班級" }));
-    await user.selectOptions(form.getByRole("combobox", { name: "年級（選填）" }), "國二");
+    const grade = form.getByRole("combobox", { name: "年級（選填）" });
+    const options = within(grade).getAllByRole("option");
+    expect(options.map((o) => o.textContent)).toEqual(["不指定", "高一", "高二", "高三", "高職一", "高職二", "高職三"]);
+    const track = () => form.getByRole("combobox", { name: "學校類型" });
+
+    await user.selectOptions(grade, "高職一");
+    expect(track()).toHaveValue("vocational");
+    await user.selectOptions(grade, "高一");
+    expect(track()).toHaveValue("general");
+
+    await user.selectOptions(track(), "vocational");
+    await user.selectOptions(grade, "高二");
+    expect(track()).toHaveValue("vocational");
+    await user.selectOptions(track(), "general");
+    await user.selectOptions(grade, "高職二");
+    expect(track()).toHaveValue("general");
+  });
+
+  it("an older class saved with 國二 keeps its grade in the form, with no 學校類型 (#686)", async () => {
+    signIn();
+    const older = { ...class3, grade: "國二" };
+    mockApi({
+      ...routes(),
+      "GET /api/classes": [older],
+      "GET /api/classes/3": classDetail(older, []),
+    });
+    const user = userEvent.setup();
+    renderApp("/classes/3");
+    await user.click(await screen.findByRole("button", { name: "修改班級資料" }));
+    const form = within(screen.getByRole("region", { name: "班級資料" }));
+    expect(form.getByRole("combobox", { name: "年級（選填）" })).toHaveValue("國二");
     expect(form.queryByRole("combobox", { name: "學校類型" })).not.toBeInTheDocument();
-    await user.selectOptions(form.getByRole("combobox", { name: "年級（選填）" }), "高一");
-    expect(form.getByRole("combobox", { name: "學校類型" })).toBeInTheDocument();
   });
 
   it("新增班級 is a dialog: Esc closes it (asking first once something is typed) and focus returns", async () => {

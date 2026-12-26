@@ -146,23 +146,29 @@ export function HomeChat() {
       {tool === null ? (
         <section className="start-card" aria-labelledby={`${ids}-question`}>
           {paper && (
-            <p className="quiet-note">
-              已選：{materialTitle(paper)}｜
-              {rangeValue(carry?.selection ?? null, carry?.selectionLabel, paper.paragraph_count)}{" "}
-              <button type="button" className="text-link is-plain" aria-haspopup="dialog" onClick={() => setChanging(true)}>
-                {SECTION_CHANGE}
-              </button>{" "}
-              <button
-                type="button"
-                className="text-link is-plain"
-                onClick={() => {
-                  setCarry(null);
-                  headingRef.current?.focus();
-                }}
-              >
-                {SECTION_DROP}
-              </button>
-            </p>
+            <div className="start-paper">
+              <p>
+                已選：<strong>{materialTitle(paper)}</strong>｜
+                <strong>
+                  {rangeValue(carry?.selection ?? null, carry?.selectionLabel, paper.paragraph_count)}
+                </strong>
+              </p>
+              <div className="start-paper-actions">
+                <button type="button" className="secondary-button" aria-haspopup="dialog" onClick={() => setChanging(true)}>
+                  {SECTION_CHANGE}
+                </button>
+                <button
+                  type="button"
+                  className="secondary-button"
+                  onClick={() => {
+                    setCarry(null);
+                    headingRef.current?.focus();
+                  }}
+                >
+                  {SECTION_DROP}
+                </button>
+              </div>
+            </div>
           )}
           <h2 id={`${ids}-question`} ref={headingRef} tabIndex={-1}>
             {HOME_Q}
