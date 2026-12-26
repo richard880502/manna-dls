@@ -9,13 +9,15 @@
 //!   the DOCX, where Word shapes with text in them would not stay editable or in place.
 //! * Web (mind map): the centre in the middle, the branches above and below it. The PDF joins
 //!   them with lines; the DOCX is a 3 × 5 table whose connector rows hold arrows (↖ ↑ ↗ / ↙ ↓ ↘).
+//! * Relations (concept map): one row a relation, a box, an arrow with the linking phrase on it
+//!   and a box; relations from the same idea share its box.
 //!
 //! A blank cell is room to write (a writing line, or the empty table cell); a pre-filled one
 //! prints its text; in the teacher version a blank cell prints its answer in the teacher's ink.
 
 use super::{
     para, run, Layout, Op, ParaStyle, RunStyle, Style, Weight, CONTENT_W, DOCX_WIDTH, GOLD, INK,
-    MARGIN, MUTED_INK, RULE, TEACHER_INK,
+    MARGIN, MUTED_INK, PAGE_ROOM, RULE, TEACHER_INK,
 };
 use crate::worksheet::organizer::{
     web_rows, web_slots, SheetOrgCell, SheetOrganizer, CHAIN_PER_ROW,
@@ -40,6 +42,10 @@ struct Td {
     borders: bool,
     shade: Option<&'static str>,
     centre: bool,
+    /// Only a line under the cell (the arrow of a relation, whose phrase stands on it).
+    rule: bool,
+    /// One cell over several rows: `Some(true)` begins it, `Some(false)` goes on with it.
+    merge: Option<bool>,
 }
 
 impl Td {
@@ -50,6 +56,8 @@ impl Td {
             borders: true,
             shade: None,
             centre: false,
+            rule: false,
+            merge: None,
         }
     }
 
@@ -60,6 +68,8 @@ impl Td {
             borders: false,
             shade: None,
             centre: true,
+            rule: false,
+            merge: None,
         }
     }
 }
@@ -91,7 +101,7 @@ fn org_table(rows: &[(Option<u32>, Vec<Td>)]) -> String {
         out.push_str("</w:trPr>");
         for c in cells {
             let side = |s: &str| {
-                if c.borders {
+                if c.borders || (c.rule && s == "bottom") {
                     format!("<w:{s} w:val=\"single\" w:sz=\"8\" w:space=\"0\" w:color=\"{BORDER_INK}\"/>")
                 } else {
                     format!("<w:{s} w:val=\"nil\"/>")
@@ -110,13 +120,18 @@ fn org_table(rows: &[(Option<u32>, Vec<Td>)]) -> String {
             } else {
                 ""
             };
+            let merge = match c.merge {
+                Some(true) => "<w:vMerge w:val=\"restart\"/>",
+                Some(false) => "<w:vMerge/>",
+                None => "",
+            };
             let body = if c.body.is_empty() {
                 para(&[], &ParaStyle::default())
             } else {
                 c.body.clone()
             };
             out.push_str(&format!(
-                "<w:tc><w:tcPr><w:tcW w:w=\"{}\" w:type=\"dxa\"/><w:tcBorders>{borders}</w:tcBorders>{shade}{valign}</w:tcPr>{body}</w:tc>",
+                "<w:tc><w:tcPr><w:tcW w:w=\"{}\" w:type=\"dxa\"/>{merge}<w:tcBorders>{borders}</w:tcBorders>{shade}{valign}</w:tcPr>{body}</w:tc>",
                 c.width
             ));
         }
@@ -185,6 +200,92 @@ fn arrow_para(arrow: &str) -> String {
         &[run(arrow, RunStyle::BOLD.color(MUTED_INK).size(28))],
         &ParaStyle::default().centre(),
     )
+}
+
+/// The linking phrase over the arrow of a relation; empty: room to write one.
+fn link_para(c: &SheetOrgCell) -> String {
+    let (text, style) = match &c.answer {
+        _ if !c.given.is_empty() => (c.given.as_str(), small(false)),
+        Some(a) => (a.as_str(), RunStyle::ITALIC.color(TEACHER_INK).size(20)),
+        None => (" ", small(false)),
+    };
+    para(
+        &[run(text, style)],
+        &ParaStyle::default().centre().keep_next(),
+    )
+}
+
+/// The rows of a concept map. A relation takes two, so that the line of its arrow runs halfway
+/// up the boxes beside it; a thin row keeps the relations apart.
+fn relation_rows(o: &SheetOrganizer, width: u32) -> Vec<(Option<u32>, Vec<Td>)> {
+    let left_w = width * 28 / 100;
+    let link_w = width * 31 / 100;
+    let right_w = width - left_w - link_w - DOCX_ARROW_W;
+    let half = Some(DOCX_ROW_H / 2);
+    let mut rows = Vec::new();
+    for (label, relations) in o.relations() {
+        if !rows.is_empty() {
+            let gap = [left_w, link_w, DOCX_ARROW_W, right_w];
+            rows.push((None, gap.map(|w| Td::open(w, String::new())).into()));
+        }
+        for (i, [link, right]) in relations.iter().enumerate() {
+            let left = |first: bool| Td {
+                centre: true,
+                merge: Some(first),
+                ..Td::boxed(
+                    left_w,
+                    if first {
+                        label_para(label, true)
+                    } else {
+                        String::new()
+                    },
+                )
+            };
+            if i > 0 {
+                rows.push((
+                    None,
+                    vec![
+                        left(false),
+                        Td::open(link_w, String::new()),
+                        Td::open(DOCX_ARROW_W, String::new()),
+                        Td::open(right_w, String::new()),
+                    ],
+                ));
+            }
+            let joined = |first: bool, td: Td| Td {
+                merge: Some(first),
+                ..td
+            };
+            rows.push((
+                half,
+                vec![
+                    left(i == 0),
+                    Td {
+                        rule: true,
+                        ..Td::open(link_w, link_para(link))
+                    },
+                    joined(true, Td::open(DOCX_ARROW_W, arrow_para("→"))),
+                    joined(
+                        true,
+                        Td {
+                            centre: true,
+                            ..Td::boxed(right_w, cells_xml(std::slice::from_ref(right), false))
+                        },
+                    ),
+                ],
+            ));
+            rows.push((
+                half,
+                vec![
+                    left(false),
+                    Td::open(link_w, String::new()),
+                    joined(false, Td::open(DOCX_ARROW_W, String::new())),
+                    joined(false, Td::boxed(right_w, String::new())),
+                ],
+            ));
+        }
+    }
+    rows
 }
 
 /// The organizer of an item, after its prompt (and support), in place of answer lines.
@@ -341,6 +442,7 @@ pub(super) fn docx_organizer(out: &mut String, o: &SheetOrganizer) {
             }
             rows
         }
+        Family::Relations => relation_rows(o, width),
     };
     out.push_str(&org_table(&rows));
 }
@@ -353,6 +455,9 @@ const ORG_PAD: f32 = 5.0;
 const WRITE_H: f32 = 18.0;
 const ARROW_GAP: f32 = 22.0;
 const WEB_GAP: f32 = 20.0;
+/// Height of the empty right box of a relation, and the space between two relations.
+const RELATION_H: f32 = 24.0;
+const RELATION_GAP: f32 = 9.0;
 
 fn label_style() -> Style {
     Style {
@@ -499,14 +604,19 @@ impl Layout<'_> {
             Family::Chain => self.pdf_chain(o, x0, width, t),
             Family::Venn => self.pdf_venn(o, x0, width, t),
             Family::Web => self.pdf_web(o, x0, width, t),
+            Family::Relations => self.pdf_relations(o, x0, width, t),
         }
         self.y += 8.0;
     }
 
-    /// How tall an organizer that is never cut prints (a web, a Venn diagram), so its question
-    /// can stay with it; `None` for the ones a page break may divide.
+    /// How tall an organizer that is not cut prints (a web, a Venn diagram, a concept map that
+    /// fits a page), so its question can stay with it; `None` for the ones a page break may
+    /// divide.
     pub(super) fn organizer_height(&self, o: &SheetOrganizer, indent: f32) -> Option<f32> {
-        if !matches!(o.kind.family(), Family::Web | Family::Venn) {
+        if !matches!(
+            o.kind.family(),
+            Family::Web | Family::Venn | Family::Relations
+        ) {
             return None;
         }
         let mut scratch = Layout::new(self.fonts, self.bank);
@@ -767,6 +877,92 @@ impl Layout<'_> {
         }
         self.y = y + total;
     }
+
+    /// A box, an arrow with the linking phrase over it and a box, one relation under the other;
+    /// the relations of one idea share its box and stay on one page.
+    fn pdf_relations(&mut self, o: &SheetOrganizer, x0: f32, width: f32, title: &mut Vec<String>) {
+        let left_w = width * 0.29;
+        let right_w = width * 0.37;
+        let link_w = width - left_w - right_w;
+        let right_x = x0 + left_w + link_w;
+        let lh = Self::line_height(ORG_SIZE);
+        // The phrase stands clear of both boxes and of the arrow's head.
+        let phrase_w = link_w - 22.0;
+        for (label, relations) in o.relations() {
+            let heights: Vec<f32> = relations
+                .iter()
+                .map(|[link, right]| {
+                    let phrase = self.cells_height(std::slice::from_ref(link), phrase_w, lh);
+                    let box_h = self.cells_height(
+                        std::slice::from_ref(right),
+                        right_w - 2.0 * ORG_PAD,
+                        RELATION_H,
+                    );
+                    (box_h + 2.0 * ORG_PAD).max(phrase * 2.0 + 4.0)
+                })
+                .collect();
+            let label_h =
+                self.box_height(label, &[], left_w) + RELATION_GAP * (relations.len() as f32 - 1.0);
+            let whole = heights.iter().sum::<f32>() + RELATION_GAP * (relations.len() as f32 - 1.0);
+            // More than a page holds (long texts of the teacher's own): each with its own box.
+            let parts: Vec<usize> = if whole > PAGE_ROOM - 40.0 {
+                vec![1; relations.len()]
+            } else {
+                vec![relations.len()]
+            };
+            let mut at = 0;
+            for n in parts {
+                let rows = at..at + n;
+                at += n;
+                let h = (heights[rows.clone()].iter().sum::<f32>()
+                    + RELATION_GAP * (n as f32 - 1.0))
+                    .max(label_h);
+                self.unit(h + RELATION_GAP, title, x0);
+                let top = self.y;
+                self.rect(x0, top, left_w, h);
+                let lines = self.org_lines(label, label_style(), left_w - 2.0 * ORG_PAD);
+                let mut ty = top + (h - lines.len() as f32 * lh) / 2.0;
+                for l in &lines {
+                    let lx = x0 + (left_w - self.fonts.width(Weight::Bold, l, ORG_SIZE)) / 2.0;
+                    ty += self.text_block(std::slice::from_ref(l), lx, ty, label_style());
+                }
+                let mut y = top;
+                for i in rows {
+                    let [link, right] = &relations[i];
+                    // One relation beside a taller left box fills its height.
+                    let row_h = if n == 1 { h } else { heights[i] };
+                    let mid = y + row_h / 2.0;
+                    let (text, style) = match &link.answer {
+                        _ if !link.given.is_empty() => (link.given.as_str(), given_style()),
+                        Some(a) => (a.as_str(), answer_style()),
+                        None => ("", given_style()),
+                    };
+                    let lines = self.org_lines(text, style, phrase_w);
+                    let mut ty = mid - lines.len() as f32 * lh - 1.0;
+                    for l in &lines {
+                        let w = self.fonts.width(style.weight, l, ORG_SIZE);
+                        let lx = x0 + left_w + (link_w - w) / 2.0;
+                        ty += self.text_block(std::slice::from_ref(l), lx, ty, style);
+                    }
+                    self.arrow(x0 + left_w, mid, right_x - 1.0, mid);
+                    self.rect(right_x, y, right_w, row_h);
+                    let cell = std::slice::from_ref(right);
+                    let inner = right_w - 2.0 * ORG_PAD;
+                    let text_h = self.cells_height(cell, inner, RELATION_H);
+                    self.draw_cells(
+                        cell,
+                        right_x + ORG_PAD,
+                        y + (row_h - text_h) / 2.0,
+                        inner,
+                        false,
+                        RELATION_H,
+                    );
+                    y += row_h + RELATION_GAP;
+                }
+                self.y = top + h + RELATION_GAP;
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -909,6 +1105,12 @@ mod tests {
                     );
                 }
                 Family::Rows => assert_eq!(rects, org.sections.len() * 2),
+                Family::Relations => {
+                    assert_eq!(rects, org.sections.len() * 2, "two boxes a relation");
+                    // And the line under the sheet's heading.
+                    assert_eq!(lines, org.sections.len() * 3 + 1, "one arrow a relation");
+                    assert_eq!(xml.matches(">→<").count(), org.sections.len());
+                }
             }
             assert!(pdf(&student).unwrap().starts_with(b"%PDF-"));
             // The teacher sees the answers of the cells students fill in, in the teacher's ink.
@@ -922,6 +1124,35 @@ mod tests {
             let (text, ..) = drawn(&teacher);
             assert!(text.contains("Key 1.0"), "{kind:?}:\n{text}");
         }
+    }
+
+    #[test]
+    fn relations_from_one_idea_share_its_box() {
+        let mut c = content(OrganizerKind::ConceptMap, true);
+        let org = c.blocks[0].items[0].organizer.as_mut().unwrap();
+        org.sections[1].label = "Label 0".into();
+        let s = project("T", &c, Level::Standard, Audience::Student);
+        let (text, rects, lines, _) = drawn(&s);
+        assert_eq!((rects, lines), (5, 3 * 3 + 1));
+        assert_eq!(text.matches("Label 0").count(), 1);
+        let xml = document(docx(&s).unwrap());
+        assert_eq!(xml.matches(">Label 0<").count(), 1);
+        // One left box over both relations, and the arrow and right box of all three.
+        assert_eq!(
+            xml.matches("<w:vMerge w:val=\"restart\"/>").count(),
+            2 + 2 * 3
+        );
+        // Texts too long for one page together still print, each relation with its own box.
+        let org = c.blocks[0].items[0].organizer.as_mut().unwrap();
+        org.sections.resize(6, org.sections[0].clone());
+        for s in &mut org.sections {
+            s.label = "Label 0".into();
+            s.cells[1].given = "a long note from the teacher ".repeat(12);
+            s.cells[1].prefilled = Level::ALL.to_vec();
+        }
+        let s = project("T", &c, Level::Standard, Audience::Student);
+        assert_eq!(drawn(&s).0.matches("Label 0").count(), 6);
+        assert!(pdf(&s).unwrap().starts_with(b"%PDF-"));
     }
 
     #[test]

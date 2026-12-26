@@ -1,6 +1,6 @@
 // The words of a 單字學習單 (#642): the rules, and how ticking a suggestion edits the box.
 import { describe, expect, it } from "vitest";
-import { addWord, extrasValue, hasWord, parseWords, removeWord, wordsValue } from "../lib/vocab";
+import { addWord, hasWord, onlyWordQuestions, parseWords, readExtras, removeWord, wordsValue } from "../lib/vocab";
 
 describe("parseWords", () => {
   it("takes one a line or comma separated, in order, without repeats of any case", () => {
@@ -53,7 +53,17 @@ describe("rows", () => {
   it("names the first four words and how many in all", () => {
     expect(wordsValue(["a", "b"])).toBe("a、b");
     expect(wordsValue(["a", "b", "c", "d", "e", "f"])).toBe("a、b、c、d 等 6 個字");
-    expect(extrasValue([])).toBe("不加");
-    expect(extrasValue(["concept_map", "synonyms"])).toBe("同反義、概念圖");
+  });
+
+  it("reads 加選活動 kept before the mind map had its own id", () => {
+    expect(readExtras(["concept_map", "synonyms", "nonsense"])).toEqual(["synonyms", "mind_map"]);
+    expect(readExtras(["relation_map", "mind_map"])).toEqual(["mind_map", "relation_map"]);
+  });
+
+  it("knows a section with vocabulary questions only", () => {
+    for (const label of ["詞彙題（第 1–10 題）", "字彙題（第 1、3 題）", "詞彙題（第 1–5 題）、字彙題（第 6–10 題）"])
+      expect(onlyWordQuestions(label)).toBe(true);
+    for (const label of ["閱讀測驗（第 31–34 題）", "詞彙題（第 1–10 題）、綜合測驗（第 11–20 題）", "", null, undefined])
+      expect(onlyWordQuestions(label)).toBe(false);
   });
 });

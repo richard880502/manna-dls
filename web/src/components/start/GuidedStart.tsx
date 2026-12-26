@@ -1,8 +1,9 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { useNavigate } from "react-router";
 import { api, errorMessage } from "../../api/client";
-import type { ObjectiveDraftKind, Unit, WsPictureAsk, WsWordExtra } from "../../api/types";
-import { VOCAB_NAME, extrasValue, parseWords } from "../../lib/vocab";
+import type { ObjectiveDraftKind, Unit, WsPictureAsk } from "../../api/types";
+import { EXTRAS_LABEL, EXTRAS_OPTIONAL, VOCAB_NAME, onlyWordQuestions, parseWords } from "../../lib/vocab";
+import { ExtraChecks } from "../worksheet/WordFields";
 import { WordsCard, useWordSuggestions } from "./WordsCard";
 import { PatternCard, usePatternSuggestions } from "./PatternCard";
 import { RuleCard, usePatternRule } from "./RuleCard";
@@ -256,8 +257,6 @@ export function GuidedStart({
   const [formatsDraft, setFormatsDraft] = useState<string[]>([]);
   /** The 需要配圖 card's ticks and words, kept apart until 好了 like 題型. */
   const [picturesDraft, setPicturesDraft] = useState<WsPictureAsk[]>([]);
-  /** The 加選活動 card's ticks, kept apart until 好了. */
-  const [extrasDraft, setExtrasDraft] = useState<WsWordExtra[]>([]);
   /** The words box as it was when 改 opened it, so 不改了 can put it back. */
   const wordsBefore = useRef(words);
   /** The pattern card and the rule as they were when 改 opened them, so 不改了 can put them back. */
@@ -960,9 +959,6 @@ export function GuidedStart({
     if (classId === null) {
       rows.push({ key: "level", label: SETTING_LABEL.level, value: levelValue(studentLevel) });
     }
-    if (vocabulary) {
-      rows.push({ key: "extras", label: SETTING_LABEL.extras, value: extrasValue(wordExtras) });
-    }
     if (readingSettings) {
       rows.push({
         key: "count",
@@ -988,7 +984,6 @@ export function GuidedStart({
     setCountError(false);
     setFormatsDraft(formats);
     setPicturesDraft(pictures);
-    setExtrasDraft(wordExtras);
   }
 
   /** An answer on a setting's card: back to the last card, whose heading takes the focus. */
@@ -1011,6 +1006,18 @@ export function GuidedStart({
             onEdit={editSetting}
           />
           <ClassReminder classes={classes} classId={classId} disabled={busy} onPick={() => editSetting("class")} />
+          {vocabulary && (
+            <section className="start-extras">
+              <h3>{EXTRAS_LABEL}</h3>
+              <p className="quiet-note">{EXTRAS_OPTIONAL}</p>
+              <ExtraChecks
+                value={wordExtras}
+                unrelated={selection !== null && onlyWordQuestions(selectionLabel)}
+                disabled={busy}
+                onChange={setWordExtras}
+              />
+            </section>
+          )}
           {ocrBusy && (
             <div className="start-go">
               <p role="alert" id={`${ids}-ocr`}>
@@ -1095,9 +1102,6 @@ export function GuidedStart({
         picturesDraft={picturesDraft}
         setPicturesDraft={setPicturesDraft}
         setPictures={setPictures}
-        extrasDraft={extrasDraft}
-        setExtrasDraft={setExtrasDraft}
-        setWordExtras={setWordExtras}
         units={units}
         setUnitPick={setUnitPick}
       />

@@ -9,6 +9,7 @@ import type {
   WorksheetImages,
   WorksheetSettings,
   WorksheetState,
+  WsWordExtra,
 } from "../../api/types";
 import { useWorksheetWait } from "../../lib/notifications";
 import { useAutosave } from "../../lib/useAutosave";
@@ -42,6 +43,8 @@ export interface WorksheetController {
   /** 差異化學習單: saves first, then has the 基礎版 and 進階版 made from the 一般版. */
   differentiate: () => Promise<boolean>;
   regenerate: (blockId: string) => Promise<void>;
+  /** 加選活動 of a finished 單字學習單: saves first, then has only these made and put in. */
+  addExtras: (extras: WsWordExtra[]) => Promise<boolean>;
   /** Hands a block the teacher's material; false when it could not start (the reason is in `actionError`). */
   supplyMaterial: (blockId: string, body: SuppliedMaterialBody) => Promise<boolean>;
   undo: (blockId: string) => Promise<void>;
@@ -237,6 +240,10 @@ export function useWorksheet(id: number): WorksheetController {
     },
     [act, id],
   );
+  const addExtras = useCallback(
+    (extras: WsWordExtra[]) => act(() => api.addWordExtras(id, extras)),
+    [act, id],
+  );
   const supplyMaterial = useCallback(
     (blockId: string, body: SuppliedMaterialBody) => act(() => api.supplyBlockMaterial(id, blockId, body)),
     [act, id],
@@ -365,6 +372,7 @@ export function useWorksheet(id: number): WorksheetController {
     generate,
     differentiate,
     regenerate,
+    addExtras,
     supplyMaterial,
     undo,
     addPicture,

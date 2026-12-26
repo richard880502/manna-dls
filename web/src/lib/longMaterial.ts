@@ -4,7 +4,7 @@ import { DRAFT_PREFIX, ORIGIN_PREFIX, readJson, writeJson } from "./storage";
 import type { MaterialChoice, PrepSession, Sample, PatternSuggestion, WordSuggestion, WsPatternApproach, WsPictureAsk, WsWordExtra } from "../api/types";
 import { readAsks } from "./pictureAsks";
 import { TIERED_NAME, TOOL_CHIP, type HomeTool, type ReadingMode, type SheetKind, type Tool } from "./create";
-import { VOCAB_NAME, orderedExtras } from "./vocab";
+import { VOCAB_NAME, readExtras } from "./vocab";
 import { cleanPattern, PATTERN_NAME, fullAsk, ruleKey } from "./pattern";
 import { picksFromSession, readPicks, readSearch, type ExampleSearch, type PickedExample } from "./realExamples";
 import type { FixedPresetId } from "./bloom";
@@ -265,7 +265,7 @@ function asDraft(value: unknown): HomeDraft | null {
           : undefined,
     words: typeof v.words === "string" ? v.words : "",
     wordsDone: v.wordsDone === true,
-    wordExtras: Array.isArray(v.wordExtras) ? orderedExtras(v.wordExtras) : [],
+    wordExtras: Array.isArray(v.wordExtras) ? readExtras(v.wordExtras) : [],
     suggestions: v.suggestions && Array.isArray(v.suggestions.words) ? v.suggestions : null,
     pattern: typeof v.pattern === "string" ? v.pattern : "",
     examples: typeof v.examples === "string" ? v.examples : "",
@@ -345,7 +345,7 @@ export function draftFromSession(s: PrepSession): HomeDraft {
               sheetKind: "vocabulary" as const,
               words: (s.options?.words ?? []).join("\n"),
               wordsDone: (s.options?.words ?? []).length > 0,
-              wordExtras: orderedExtras(s.options?.word_extras ?? []),
+              wordExtras: readExtras(s.options?.word_extras ?? []),
             }
           : kind === "pattern"
             ? patternFromSession(s)

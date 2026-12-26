@@ -9,6 +9,10 @@
 //! pre-filled in (`prefilled`: SIOP Q2 教學鷹架, T3: 基礎版 gets the most pre-filled cells). The
 //! types fall into five layouts ([`super::Family`]), drawn the same way in all three outputs.
 //!
+//! A ninth type, the concept map (#687), is not for the model to choose here: the 單字學習單
+//! builds it from checked relations. Each section is one relation: its label is the left idea,
+//! its first cell the linking phrase and its second the right idea.
+//!
 //! Why these eight: they are the organizers SIOP lists for 教學鷹架 (Q2) and 應用活動 (A4) that a
 //! reading worksheet of a Taiwanese high-school English class actually uses: comparing (T-chart,
 //! Venn), ordering (sequence), relations (cause → effect, problem → solution), narrative
@@ -173,6 +177,10 @@ impl Organizer {
             if s.cells.is_empty() {
                 s.cells.push(OrgCell::blank());
             }
+            // A relation is always a phrase and an idea.
+            if kind == OrganizerKind::ConceptMap {
+                s.cells.resize(max_cells, OrgCell::blank());
+            }
         }
         if cut {
             notes.push(format!(
@@ -322,7 +330,7 @@ impl Organizer {
 
 // ---------------------------------------------------------------- the printed organizer
 
-#[derive(Debug, Clone, Serialize, PartialEq)]
+#[derive(Debug, Clone, Default, Serialize, PartialEq)]
 pub struct SheetOrgCell {
     /// Pre-filled text the student sheet prints ("" for an empty cell).
     pub given: String,
@@ -393,6 +401,25 @@ impl SheetOrganizer {
             }
         }
         out.into_iter().filter(|t| !t.is_empty()).collect()
+    }
+
+    /// The relations of a concept map, those that follow each other from the same left idea
+    /// together: that idea, and the phrase and the right idea of each.
+    pub fn relations(&self) -> Vec<(&str, Vec<[SheetOrgCell; 2]>)> {
+        let mut out: Vec<(&str, Vec<[SheetOrgCell; 2]>)> = Vec::new();
+        for s in &self.sections {
+            let cell = |i: usize| s.cells.get(i).cloned().unwrap_or_default();
+            let pair = [cell(0), cell(1)];
+            match out.last_mut() {
+                Some((label, pairs))
+                    if !s.label.is_empty() && label.eq_ignore_ascii_case(&s.label) =>
+                {
+                    pairs.push(pair)
+                }
+                _ => out.push((&s.label, vec![pair])),
+            }
+        }
+        out
     }
 
     /// The rows of a columns layout: the most cells of any section.
@@ -485,7 +512,10 @@ impl From<&Organizer> for RawOrganizer {
 /// centre, then the sections with their cells (the answer before whether it is pre-filled).
 /// Every string and array is capped. `null` for a question of another format.
 pub fn schema() -> Value {
-    let kinds: Vec<&str> = OrganizerKind::ALL.iter().map(|k| k.as_str()).collect();
+    let kinds: Vec<&str> = OrganizerKind::FOR_MODEL
+        .iter()
+        .map(|k| k.as_str())
+        .collect();
     let cell = obj(vec![
         ("answer", s_max(CELL_CHARS)),
         ("prefilled", json!({ "type": "boolean" })),
@@ -529,7 +559,8 @@ pub type Fixes = Vec<(String, &'static str)>;
 /// cell prints its answer, and every version leaves a cell for the students.
 pub fn from_raw(raw: &RawOrganizer) -> (Organizer, Fixes) {
     let mut fixes: Fixes = Vec::new();
-    let kind = match OrganizerKind::parse(&raw.kind) {
+    let offered = |k: &OrganizerKind| OrganizerKind::FOR_MODEL.contains(k);
+    let kind = match OrganizerKind::parse(&raw.kind).filter(offered) {
         Some(k) => k,
         None => {
             let k = fallback_kind(raw);
@@ -537,7 +568,7 @@ pub fn from_raw(raw: &RawOrganizer) -> (Organizer, Fixes) {
                 format!(
                     "organizer.type「{}」不是固定的類型；只能用：{}。",
                     clip_chars(&raw.kind, 30),
-                    OrganizerKind::ALL
+                    OrganizerKind::FOR_MODEL
                         .iter()
                         .map(|k| k.as_str())
                         .collect::<Vec<_>>()
@@ -725,6 +756,32 @@ mod tests {
             "What I Learned"
         );
         assert_eq!(Organizer::new(OrganizerKind::MindMap).center, "Main idea");
+    }
+
+    #[test]
+    fn a_concept_map_keeps_a_phrase_and_an_idea_per_relation() {
+        let mut org = Organizer::new(OrganizerKind::ConceptMap);
+        org.sections[0].cells.truncate(1);
+        org.sections[0].label = "waste".into();
+        org.sections[1].label = "Waste".into();
+        org.fit();
+        assert!(org.sections.iter().all(|s| s.cells.len() == 2));
+        assert_eq!(org.center, "");
+        // The same left idea twice in a row is one box with two relations.
+        let sheet = org.project(Level::Standard, false);
+        let sizes: Vec<(&str, usize)> = sheet
+            .relations()
+            .iter()
+            .map(|(l, p)| (*l, p.len()))
+            .collect();
+        assert_eq!(sizes, [("waste", 2), ("Word 3", 1)]);
+        // The model is not offered it among a question's organizers.
+        let (made, fixes) = from_raw(&RawOrganizer {
+            kind: "concept_map".into(),
+            ..RawOrganizer::default()
+        });
+        assert_ne!(made.kind, OrganizerKind::ConceptMap);
+        assert!(!fixes.is_empty());
     }
 
     #[test]

@@ -9,7 +9,7 @@ use serde_json::Value;
 use sqlx::types::Json;
 use sqlx::{PgPool, Postgres, Transaction};
 
-use super::{Block, Brief, Content, Level, Material, Settings};
+use super::{Block, Brief, Content, Level, Material, Settings, WordExtra};
 use crate::error::{AppError, AppResult};
 
 #[derive(Debug, Clone)]
@@ -549,6 +549,11 @@ pub enum VersionSource {
         interaction_id: i64,
         block_ids: Vec<String>,
     },
+    /// 「加選活動」 on a finished 單字學習單: `block_ids` are the new parts.
+    AddActivities {
+        interaction_id: i64,
+        block_ids: Vec<String>,
+    },
     /// A 備課 turn's revision (`tool_chat` for the chat's tools).
     PrepTurn {
         turn_id: i64,
@@ -634,7 +639,7 @@ impl VersionSource {
             Self::Generate => "generate",
             Self::Differentiate => "differentiate",
             Self::Edit { .. } => "edit",
-            Self::Regenerate { .. } => "regenerate",
+            Self::Regenerate { .. } | Self::AddActivities { .. } => "regenerate",
             Self::PrepTurn { .. }
             | Self::BlockProposal { .. }
             | Self::BlockProposalPictures { .. } => "revise",
@@ -868,6 +873,30 @@ pub async fn update_fields(
     .bind(Json(settings))
     .bind(Json(brief))
     .execute(db)
+    .await?;
+    Ok(())
+}
+
+/// Adds 加選活動 to the settings of a 單字學習單, whose row the caller has locked.
+pub async fn add_word_extras(
+    tx: &mut sqlx::PgConnection,
+    id: i64,
+    extras: &[WordExtra],
+) -> sqlx::Result<()> {
+    let Json(now): Json<Vec<WordExtra>> = sqlx::query_scalar(
+        "SELECT COALESCE(settings->'word_extras', '[]') FROM worksheets WHERE id = $1",
+    )
+    .bind(id)
+    .fetch_one(&mut *tx)
+    .await?;
+    let all = super::normalise_extras(&[now.as_slice(), extras].concat());
+    sqlx::query(
+        "UPDATE worksheets SET settings = jsonb_set(settings, '{word_extras}', $2), updated_at = now()
+          WHERE id = $1",
+    )
+    .bind(id)
+    .bind(Json(all))
+    .execute(tx)
     .await?;
     Ok(())
 }
@@ -1127,6 +1156,14 @@ mod tests {
                 },
                 "regenerate",
                 json!({ "cause": "regenerate", "interaction_id": 7, "block_ids": ["b1"] }),
+            ),
+            (
+                S::AddActivities {
+                    interaction_id: 7,
+                    block_ids: ids(),
+                },
+                "regenerate",
+                json!({ "cause": "add_activities", "interaction_id": 7, "block_ids": ["b1"] }),
             ),
             (
                 S::PrepTurn {

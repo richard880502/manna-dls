@@ -247,6 +247,8 @@
   - 型別
   - 步驟
   - 產生
+    - 加選活動
+    - `POST /api/worksheets/:id/word-extras`
   - `POST /api/word-suggestions`
   - 詞族資料
 - 句型學習單
@@ -262,7 +264,7 @@
   - 印在學習單上
   - 隱藏句子（Migration `0128_hidden_examples.sql`）
 - 圖像組織（Graphic organizers）
-  - 八種類型與版面
+  - 九種類型與版面
   - 資料
   - 投影（`GET …/sheet`、匯出）
   - 模型輸出

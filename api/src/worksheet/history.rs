@@ -375,6 +375,14 @@ pub async fn list(
                 continue;
             }
         }
+        // 加選活動 only gave the other parts a new letter, which is no step of theirs.
+        if !first && source_str(&row.source, "cause") == Some("add_activities") {
+            if let Some(last) = drafts.last_mut() {
+                last.step.block = block.clone();
+            }
+            prev = Some((block, map));
+            continue;
+        }
         let (kind, proposal_id, mut detail) = classify(row, first, &accepted_by_version);
         let proposal = proposal_id.and_then(|id| by_id.get(&id).copied());
         if let Some(p) = proposal {

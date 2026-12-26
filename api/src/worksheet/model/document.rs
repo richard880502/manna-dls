@@ -655,7 +655,10 @@ pub enum WordStep {
     Chunks,
     Synonyms,
     Sorting,
-    ConceptMap,
+    /// Saved as `concept_map` before #687.
+    #[serde(alias = "concept_map")]
+    MindMap,
+    RelationMap,
     /// 例句: the picks the teacher made beyond the words' own sentences.
     Exams,
     Write,

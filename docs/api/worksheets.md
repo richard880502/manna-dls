@@ -1048,15 +1048,16 @@ interface WorksheetSettings {
   words?: string[];                 // 1–60 個英文單字或片語；沒有時 JSON 裡沒有這個欄位
   word_extras?: WordExtra[];        // 加選活動，依固定順序、去重；沒有時沒有這個欄位
 }
-type WordExtra = "synonyms" | "sorting" | "concept_map";   // 同反義、分類、概念圖
+type WordExtra = "synonyms" | "sorting" | "mind_map" | "relation_map";   // 同反義、分類、心智圖、概念圖
 type WordStep = "rate" | "guess" | "family" | "chunks" | "synonyms" | "sorting"
-              | "concept_map" | "write" | "share" | "rate_again";
+              | "mind_map" | "relation_map" | "exams" | "write" | "share" | "rate_again";
 interface WsBlock { /* …既有欄位… */ word_step?: WordStep; }   // 只有單字學習單的區塊有
 interface WsJob { step: /* …既有… */ | "words"; }
 ```
 
 - `words`：每個最多 40 個字元、4 個詞，只能是英文字母與空格、連字號、撇號（彎引號改直引號）；前後空白去掉、連續空白併成一個、不分大小寫去重（留第一次的寫法）。超過 60 個 →「一份最多 60 個字：每個字都要由 AI 寫題目，再多會做不完。請分成兩份。」（#687 起不再限制 12 個；網頁在超過 12 個字時提醒「學習單會比較長，也可以分成兩份。」，不擋）；不合格 →「「x」不是英文單字或片語。」。
 - 沒有 `words` 就產生或重新產生 → 400「請先填這次要教的字。」。
+- **`concept_map` 是心智圖的舊代號**（#687 以前叫「概念圖」）：`word_extras` 與 `word_step` 的 `concept_map` 照樣收，讀成 `mind_map`，下次存檔寫成 `mind_map`；資料庫裡的舊資料不改寫。舊學習單上那一區的標題（「Make a Concept Map」）不動，重新產生那一區時才改成「Make a Mind Map」。新的概念圖代號是 `relation_map`。
 
 ## 步驟
 
@@ -1068,7 +1069,7 @@ interface WsJob { step: /* …既有… */ | "words"; }
 | `guess` | 每個字一題（#687）：引用一句話，問「Which word helps you guess what … means here?」，3 選 1 的選項都是那一句裡的字，其中一個是線索，再自己寫意思。答案是線索字；每個線索為什麼有用寫在這一區的 `teacher_notes`（一個字一行，上限 20000 字）。程式決定選項順序，同一份學習單固定。沒有合格的線索字就改成開放題「What does … mean here? Which words helped you?」。以前做好的（選意思）照舊印，重新產生這一區才會換；區塊的 `vocabulary` 是這次的字（`vocabulary_at_end = true`，字詞表印在最後，只印英文解釋） |
 | `family` | 詞族框與字形題；只有詞典確認有詞族的字，都沒有就沒有這一區 |
 | `chunks` | 逐字抄自課文的搭配詞，用整個片語造句；沒有就沒有這一區 |
-| `synonyms`／`sorting`／`concept_map` | 老師加選的活動 |
+| `synonyms`／`sorting`／`mind_map`／`relation_map` | 老師加選的活動（見下面「加選活動」） |
 | `exams` | 老師勾選、沒有當成例句的真實例句（見「例句：歷屆試題、日常短句、文章、文學」）；沒有就沒有這一區 |
 | `write` | 每個字一題造句（示範句只在教師版） |
 | `share` | 和同學口頭分享（沒有書寫行，有分享句型） |
@@ -1079,6 +1080,40 @@ interface WsJob { step: /* …既有… */ | "words"; }
 ## 產生
 
 工作步驟 `words`（進度「準備每個字的練習」，有加選活動時再加 `word_extras`「加上你選的活動」）。`vocab_sheet_words`：每 4 個字一次呼叫、同時最多 3 個；`vocab_sheet_extras`：有加選活動時一次。檢查在 `worksheet::checks::vocab_sheet`，組裝在 `worksheet::assemble::vocab_sheet`。
+
+### 加選活動（#687，Migration `0133_extra_activities.sql`）
+
+| 代號 | 名稱 | 印在學習單上 |
+|---|---|---|
+| `synonyms` | 同反義 | 找出相似和相反的字 |
+| `sorting` | 分類 | 把字分到意思清楚的類別 |
+| `mind_map` | 心智圖 | 「Make a Mind Map」：主題在中間，整理同一個主題的字（圖像組織 `mind_map`） |
+| `relation_map` | 概念圖 | 「Make a Concept Map」：3–6 條關係，每條是「字 ─連接詞▶ 字或簡短的想法」（圖像組織 `concept_map`）。學生版給左邊的字和一框連接詞，自己選連接詞、填右邊；接著把圖念成完整的句子（不用寫），學生版的示範句和這次的字無關，教師版的答案是第一條關係的句子 |
+
+一次呼叫（`vocab_sheet_extras`）寫出勾選的全部活動。檢查在 `worksheet::checks::vocab_extras`，組裝在 `worksheet::assemble::vocab_extras`：
+
+- **分類**：每個字一類、一句理由，真的說得通時再加另一個可以放的類別。Things、Other、Words、詞性（Nouns、Actions）這種說不出內容的類別名稱，或一半以上的字都有兩類可放 → 再問一次；還是這樣就照用，類別名稱的部分用 `content.notices` 請老師自己改。有字可以放兩類時，學習單多一題「Write one reason for each group.」，教師版列出「Also accepted: …」和理由。
+- **概念圖**：左邊或右邊要有一個要教的字，一個框裡最多一個；連接詞 1–3 個字、不含要教的字；整句 12 個字以內；同樣兩個字只留一條。不合的關係拿掉，剩不到 3 條才再問一次。
+- **共同主題**：勾了心智圖或概念圖時，模型先回答這些字有沒有共同主題（`shares_topic`、`topic`）。沒有就不做這兩張圖，`content.notices` 寫「這些字沒有共同的主題，這次沒有做心智圖。」（概念圖同）；這不算失敗。
+- 某個活動沒做好：`content.notices` 寫「…沒有產生成功，可以在「加選活動」再加一次。」。
+
+介面：「可以開始了」和設定頁直接列出四個活動（都可以不選），每個一句說明。同時勾分類和心智圖時提醒「這兩個活動內容相近，可以只選一個。」；材料是整個詞彙題或字彙題大題時，在兩張圖下面提醒字之間可能沒有共同主題。兩個提醒都不擋。
+
+#### `POST /api/worksheets/:id/word-extras`
+
+做好的單字學習單再加活動（結果頁的「加選活動」→「加入」）。
+
+```ts
+{ extras: WordExtra[] }   // 要加的；已經在學習單上的略過
+```
+
+回 202 與學習單狀態（同重新產生單一區塊，之後輪詢）。
+
+- 只做這幾個活動（同一個 `vocab_sheet_extras` 呼叫，用這份學習單產生時的字），工作步驟是 `words`，`block_id` 是 `add:sorting,relation_map` 這樣的記號。
+- 做好後放到固定順序的位置：緊接在它前面最近的一個步驟後面；老師自己加的區塊不動。所有「Part A · …」的字母重排，其他內容都不改。存成**一個**新版本（`source.cause = "add_activities"`，版本紀錄顯示「加入活動」），可以用版本紀錄還原。活動加進 `settings.word_extras` 與 `content.chosen.settings.word_extras`，之後整份重新產生時也有。用量紀錄 `worksheet_activities_added`。
+- 新區塊每次有自己的 id，刪掉後再加的不接舊的那一區的紀錄。差異化學習單：新的一區三版都有、題目相同。
+- 一個都沒做成：學習單不變，進度的步驟是 `failed`，寫出原因。
+- 400：「只有單字學習單可以加選活動。」「請先勾選要加的活動。」「你選的活動已經在學習單上了。」（關掉的區塊也算在學習單上。）409：「學習單正在產生，等它做完再加活動。」
 
 **重新產生單一區塊**：`rate`、`share`、`rate_again` 由程式重建（不呼叫模型，版本原因是 `edit`，`action = "rebuild_word_step"`）；其他區塊重跑對應的呼叫。用的字是這份學習單產生時的字（`content.chosen.settings.words`），所以各區的字一直一致；設定裡後來改的字，要重新產生整份才會用到。已經做成差異化學習單的，新的一區三版都有、題目相同。
 
@@ -1363,7 +1398,7 @@ interface ExampleHit {
 
 作答方式是「圖像組織」的題目可以帶一張**由程式畫的圖表**（不是 AI 產圖）：模型只選類型、寫標題與每一格的參考答案；伺服器檢查後在編輯器預覽、DOCX、PDF 用同一份投影畫出來。學生拿到空白或部分預填的圖表，教師版印出參考答案。依據：docs/SIOP_DESIGN_RULES.md Q2（教學鷹架：圖表組織）、A4（應用活動：完成圖表組織）、T3（基礎版支持最多）。Migration：`0029_graphic_organizers.sql`。
 
-## 八種類型與版面
+## 九種類型與版面
 
 | `type` | 名稱 | 版面（family） | sections | 每格 cells |
 |---|---|---|---|---|
@@ -1375,8 +1410,9 @@ interface ExampleHit {
 | `problem_solution` | 問題與解決 | chain | 2–4 | ≤ 2 |
 | `story_map` | 故事地圖 | rows：左欄標題、右欄作答（Setting／Characters／Problem／Events／Solution） | 正好 5 | ≤ 4 |
 | `mind_map` | 心智圖 | web：中心詞在中間，分支在上下 | 3–6 | ≤ 3 |
+| `concept_map` | 概念圖 | relations：一列一條關係「方框 ──連接詞──▶ 方框」；相連幾列左邊的字相同時共用一個左框 | 3–6（一條關係一個：`label` 是左邊的字） | 正好 2（連接詞、右邊的字或想法） |
 
-選這八種：它們是 SIOP 教學鷹架與應用活動提到、高中英文閱讀學習單實際會用的圖表（比較、排序、因果、問題解決、記敘結構、讀前讀後、概念網）。魚骨圖、有分支的流程圖、有日期的時間軸、矩陣沒有收：需要自由版面或兩個以上的維度，表格類的需求已有「表格整理」。
+前八種是一般題目由模型選的（`OrganizerKind::FOR_MODEL`）：它們是 SIOP 教學鷹架與應用活動提到、高中英文閱讀學習單實際會用的圖表（比較、排序、因果、問題解決、記敘結構、讀前讀後、概念網）。魚骨圖、有分支的流程圖、有日期的時間軸、矩陣沒有收：需要自由版面或兩個以上的維度，表格類的需求已有「表格整理」。`concept_map`（#687）由單字學習單的概念圖用，不給其他產生器的模型選；老師在編輯器可以換成它。
 
 ## 資料
 
@@ -1386,7 +1422,7 @@ interface WsItem {
   organizer?: WsOrganizer | null;   // 只在 answer_format 是「圖像組織」時印出；舊題目沒有這個鍵 → 印空白方框
 }
 interface WsOrganizer {
-  type: WsOrganizerType;            // 上表八種之一（存檔時不是這八種 → 400）
+  type: WsOrganizerType;            // 上表九種之一（存檔時不是這九種 → 400）
   title: string;                    // 印在圖表上方；"" 不印（≤ 200 字）
   center: string;                   // 只有 mind_map 用（≤ 100 字）
   sections: Array<{                 // ≤ 6
@@ -1437,8 +1473,8 @@ interface WsOrganizer {
 - 有圖表的題目 `lines = 0`（圖表取代作答線）。題目層級的 `answer`（評分重點）照舊印在圖表下方。
 - 沒有 `organizer` 的圖像組織題目（舊學習單）照舊印一個空白方框。
 
-**DOCX**：Word 原生表格（固定欄寬，可以在 Word 裡改）。columns 與 rows 是表格；chain 是「方框｜→｜方框｜→｜方框」的表格，方框標題前加編號；**venn 用三欄表格近似**（A｜Both｜B，欄標題加底色），因為 Word 的圖形加文字在不同版本的 Word 裡位置不穩、也不好編輯；mind_map 是 3 欄的表格，中心格加底色，分支在上下兩列，中間的列放 ↖ ↑ ↗／↙ ↓ ↘ 箭頭。
-**PDF**：真的畫線：columns／rows 是格線（可以在列之間換頁），chain 是方框加箭頭，venn 是兩個橢圓、三區文字，mind_map 是方框與從中心拉出的線。標題和圖表的第一部分一起換頁。
+**DOCX**：Word 原生表格（固定欄寬，可以在 Word 裡改）。columns 與 rows 是表格；chain 是「方框｜→｜方框｜→｜方框」的表格，方框標題前加編號；**venn 用三欄表格近似**（A｜Both｜B，欄標題加底色），因為 Word 的圖形加文字在不同版本的 Word 裡位置不穩、也不好編輯；mind_map 是 3 欄的表格，中心格加底色，分支在上下兩列，中間的列放 ↖ ↑ ↗／↙ ↓ ↘ 箭頭；concept_map 是「方框｜連接詞｜→｜方框」的表格，連接詞下面的框線就是連線，共用的左框是合併儲存格。
+**PDF**：真的畫線：columns／rows 是格線（可以在列之間換頁），chain 是方框加箭頭，venn 是兩個橢圓、三區文字，mind_map 是方框與從中心拉出的線，concept_map 是方框與上面寫著連接詞的箭頭（同一個左框的關係印在同一頁，長到一頁放不下才分開）。標題和圖表的第一部分一起換頁。
 **編輯器與對話頁預覽**：同樣的版面（CSS grid＋SVG）；手機寬度時順序鏈改成直排、箭頭朝下。
 
 ## 模型輸出
@@ -1471,7 +1507,7 @@ organizer: { type: enum(八種), title: ≤80, center: ≤60,
 
 ## 編輯器
 
-- 圖像組織的題目在題目下方畫出圖表，標題、中心詞、每一格的標題與空格都直接在圖上改；「圖表類型」可以換（老師寫的標題留著，還是預設標題的跟著換成新類型的預設，格數依新類型調整）；「加一格」「刪除這一格」「＋空格」「×」在類型的範圍內。
+- 圖像組織的題目在題目下方畫出圖表，標題、中心詞、每一格的標題與空格都直接在圖上改；「圖表類型」可以換（老師寫的標題留著，還是預設標題的跟著換成新類型的預設，格數依新類型調整）；「加一格」「刪除這一格」「＋空格」「×」在類型的範圍內。概念圖的每條關係固定是左邊的字、連接詞、右邊的字或想法，沒有「＋空格」「×」。
 - 學生版的檢視改預填的文字，每一格有「預填」勾選：差異化學習單的題目只改目前的版本，其他題目改全部版本；勾起來時空的預填文字先填入參考答案。教師版的檢視改參考答案。
 - 作答方式換成圖像組織、題目還沒有圖表時，自動建立一張 T 字表（Topic A／Topic B，可以改）。舊的圖像組織題目顯示「這一題印成空白方框。改成圖表」。
 

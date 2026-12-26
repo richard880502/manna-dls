@@ -302,7 +302,7 @@ pub static REGISTRY: &[PromptInfo] = &[
         key: "vocab_sheet_extras",
         name_zh: "單字學習單：加選活動",
         group: G_WORKSHEET,
-        description: "單字學習單加選同反義、分類或概念圖時，一次寫出所有的字。",
+        description: "單字學習單加選同反義、分類、心智圖或概念圖時，一次寫出所有的字；做好之後再加活動也用它。",
         uses_user_template: true,
         vars: vars![
             req("word_list", "要教的字"),

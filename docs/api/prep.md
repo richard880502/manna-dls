@@ -40,7 +40,7 @@ interface PrepSessionOptions {     // 出題選項；沒有設定的鍵不會出
   paragraph_ids?: string[];        // 只選要用的段落（教材庫那份的段落 id）；沒有＝全部（見「長教材」）
   pictures?: WsPictureAsk[];       // 「需要配圖」：帶進對話做的每一份學習單的 settings.pictures（規則與 400 見 worksheets.md）
   words?: string[];                // 單字學習單要教的字（1–12；規則見 worksheets.md「單字學習單」）
-  word_extras?: ("synonyms" | "sorting" | "concept_map")[];   // 單字學習單的加選活動
+  word_extras?: ("synonyms" | "sorting" | "mind_map" | "relation_map")[];   // 單字學習單的加選活動（舊的 "concept_map" 讀成 "mind_map"）
   pattern?: WsPatternAsk;          // 句型學習單的句型與規則（見 worksheets.md「句型學習單」）
   real_examples?: RealExample[];   // 勾選的例句（送 source、material_id 或 key、text、word、note；見 worksheets.md「例句」）
 }

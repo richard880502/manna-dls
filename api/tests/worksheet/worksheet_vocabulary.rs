@@ -438,13 +438,15 @@ async fn the_extras_are_added_in_order_and_a_block_can_be_made_again() {
     let app = test_app!();
     let t = app.teacher("T-VOC-3", "general").await;
     let options = json!({
-        "words": WORDS, "word_extras": ["concept_map", "synonyms", "sorting", "synonyms"],
+        "words": WORDS,
+        // The mind map by the id it had before #687, too.
+        "word_extras": ["relation_map", "concept_map", "synonyms", "sorting", "synonyms"],
     });
     let state = made(&app, &t, options, "").await;
     let id = state["id"].as_i64().unwrap();
     assert_eq!(
         state["settings"]["word_extras"],
-        json!(["synonyms", "sorting", "concept_map"])
+        json!(["synonyms", "sorting", "mind_map", "relation_map"])
     );
     assert_eq!(
         steps(&state),
@@ -455,21 +457,34 @@ async fn the_extras_are_added_in_order_and_a_block_can_be_made_again() {
             "chunks",
             "synonyms",
             "sorting",
-            "concept_map",
+            "mind_map",
+            "relation_map",
             "write",
             "share",
             "rate_again"
         ]
     );
-    assert_eq!(
-        block(&state, "concept_map").unwrap()["items"][0]["organizer"]["type"],
-        "mind_map"
-    );
+    for (step, name, kind) in [
+        ("mind_map", "Make a Mind Map", "mind_map"),
+        ("relation_map", "Make a Concept Map", "concept_map"),
+    ] {
+        let b = block(&state, step).unwrap();
+        assert_eq!(b["items"][0]["organizer"]["type"], kind);
+        assert!(b["title"].as_str().unwrap().ends_with(name), "{b}");
+    }
     assert_student_sheet(&app.sheet(&t, id, "standard", "student").await);
 
     let mut last = state.clone();
     for step in [
-        "rate", "guess", "family", "chunks", "sorting", "write", "share",
+        "rate",
+        "guess",
+        "family",
+        "chunks",
+        "sorting",
+        "mind_map",
+        "relation_map",
+        "write",
+        "share",
     ] {
         let old = block(&last, step).unwrap().clone();
         let next = app
@@ -507,6 +522,325 @@ async fn the_extras_are_added_in_order_and_a_block_can_be_made_again() {
         assert_same_words(&last, &WORDS);
     }
     assert_eq!(last["settings"]["words"], json!(["shop", "rain"]));
+}
+
+fn titles(state: &Value) -> Vec<&str> {
+    state["content"]["blocks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|b| b["title"].as_str().unwrap())
+        .collect()
+}
+
+async fn add(app: &TestApp, t: &str, id: i64, extras: Value) -> (StatusCode, Value) {
+    app.post(
+        &format!("/api/worksheets/{id}/word-extras"),
+        Some(t),
+        json!({ "extras": extras }),
+    )
+    .await
+}
+
+/// 「加入」, and the worksheet when it is done.
+async fn added(app: &TestApp, t: &str, id: i64, extras: Value) -> Value {
+    let (s, v) = add(app, t, id, extras).await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
+    app.wait_worksheet(t, id).await
+}
+
+/// Everything of a part but the letter of its title.
+fn unlettered(block: &Value) -> Value {
+    let mut b = block.clone();
+    let title = b["title"].as_str().unwrap();
+    b["title"] = json!(title.split_once(" · ").map_or(title, |(_, name)| name));
+    b
+}
+
+#[tokio::test]
+async fn activities_are_added_to_a_finished_sheet_and_nothing_else_changes() {
+    let app = test_app!();
+    let t = app.teacher("T-VOC-8", "general").await;
+    let state = made(&app, &t, json!({ "words": WORDS }), "").await;
+    let id = state["id"].as_i64().unwrap();
+
+    // The teacher changes a part and adds one before the activities are asked for.
+    let mut content = state["content"].clone();
+    content["blocks"][1]["instructions"] = json!("Work with a partner.");
+    let mut own = content["blocks"][0].clone();
+    own["id"] = json!("mine");
+    own["title"] = json!("My own part");
+    own.as_object_mut().unwrap().remove("word_step");
+    own["items"] = json!([]);
+    content["blocks"].as_array_mut().unwrap().insert(4, own);
+    let before = app
+        .save_content(&t, id, &content, &state["version_no"])
+        .await;
+    assert_eq!(titles(&before)[4], "My own part");
+
+    let after = added(&app, &t, id, json!(["relation_map", "sorting"])).await;
+    assert_eq!(
+        after["version_no"],
+        before["version_no"].as_i64().unwrap() + 1,
+        "one version"
+    );
+    assert_eq!(
+        titles(&after),
+        [
+            "Part A · Before You Start: How Well Do You Know These Words?",
+            "Part B · Guess the Meaning",
+            "Part C · Word Parts and Word Families",
+            "Part D · Words That Go Together",
+            "Part E · Sort the Words",
+            "Part F · Make a Concept Map",
+            "My own part",
+            "Part H · Write Your Own Sentences",
+            "Part I · Share with a Partner",
+            "Part J · Check Yourself Again",
+        ]
+    );
+    let old: Vec<Value> = before["content"]["blocks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(unlettered)
+        .collect();
+    let kept: Vec<Value> = after["content"]["blocks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|b| !["sorting", "relation_map"].contains(&b["word_step"].as_str().unwrap_or("")))
+        .map(unlettered)
+        .collect();
+    assert_eq!(kept, old);
+    let extras = json!(["sorting", "relation_map"]);
+    assert_eq!(after["settings"]["word_extras"], extras);
+    assert_eq!(
+        after["content"]["chosen"]["settings"]["word_extras"],
+        extras
+    );
+    assert_eq!(after["settings"]["words"], json!(WORDS));
+    assert_same_words(&after, &WORDS);
+    for (level, audience) in [("standard", "student"), ("standard", "teacher")] {
+        for format in ["docx", "pdf"] {
+            app.export_worksheet(&t, id, format, level, audience).await;
+        }
+    }
+    let student = app.sheet(&t, id, "standard", "student").await;
+    assert_student_sheet(&student);
+    let map = &student["blocks"][5];
+    assert_eq!(map["items"][0]["organizer"]["type"], "concept_map");
+    assert!(!map.to_string().contains("a plan for day"), "{map}");
+    let teacher = app.sheet(&t, id, "standard", "teacher").await;
+    assert_eq!(
+        teacher["blocks"][5]["items"][1]["answer"],
+        "Umbrella needs a plan for day 1."
+    );
+    // Only the extras were asked for: no word was written again.
+    let calls: Vec<String> = sqlx::query_scalar(
+        "SELECT module FROM ai_interactions WHERE worksheet_id = $1 AND module LIKE 'vocab_sheet%'
+          ORDER BY id DESC LIMIT 2",
+    )
+    .bind(id)
+    .fetch_all(&app.db)
+    .await
+    .unwrap();
+    assert_eq!(calls, ["vocab_sheet_extras", "vocab_sheet_words"]);
+
+    // Back to the version before: the parts are off the sheet, and can be added again.
+    let (s, v) = app
+        .post(
+            &format!(
+                "/api/worksheets/{id}/versions/{}/restore",
+                before["version_no"]
+            ),
+            Some(&t),
+            json!({ "base_version_no": after["version_no"] }),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let (_, back) = app.get(&format!("/api/worksheets/{id}"), Some(&t)).await;
+    assert_eq!(titles(&back), titles(&before));
+    let again = added(&app, &t, id, json!(["sorting"])).await;
+    assert_ne!(
+        block(&again, "sorting").unwrap()["id"],
+        block(&after, "sorting").unwrap()["id"],
+        "a part added again has a history of its own"
+    );
+
+    // Taken off by hand, and added again.
+    let mut content = again["content"].clone();
+    content["blocks"]
+        .as_array_mut()
+        .unwrap()
+        .retain(|b| b["word_step"] != "sorting");
+    app.save_content(&t, id, &content, &again["version_no"])
+        .await;
+    let again = added(&app, &t, id, json!(["sorting"])).await;
+    assert_eq!(titles(&again)[4], "Part E · Sort the Words");
+}
+
+#[tokio::test]
+async fn activities_are_refused_when_there_is_nothing_to_add() {
+    let app = test_app!();
+    let t = app.teacher("T-VOC-9", "general").await;
+    let options = json!({ "words": WORDS, "word_extras": ["sorting"] });
+    let state = made(&app, &t, options, "").await;
+    let id = state["id"].as_i64().unwrap();
+    for (extras, why) in [
+        (json!([]), "請先勾選要加的活動。"),
+        (json!(["sorting"]), "你選的活動已經在學習單上了。"),
+    ] {
+        let (s, v) = add(&app, &t, id, extras).await;
+        assert_eq!((s, err_message(&v)), (StatusCode::BAD_REQUEST, why));
+    }
+    let other = app.teacher("T-VOC-10", "general").await;
+    let (s, _) = add(&app, &other, id, json!(["mind_map"])).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    // One run at a time: what a second request asks for is not lost silently.
+    app.save_worksheet(&t, id, json!({ "request": "FAKE_SLOW" }))
+        .await;
+    let (s, v) = add(&app, &t, id, json!(["mind_map"])).await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
+    assert_eq!(v["running"], true);
+    let (s, v) = add(&app, &t, id, json!(["relation_map"])).await;
+    assert_eq!(s, StatusCode::CONFLICT, "{v}");
+    assert_eq!(err_message(&v), "學習單正在產生，等它做完再加活動。");
+    // Nor can the teacher's own change be lost: the sheet takes none until the run is done.
+    let (s, v) = app
+        .put(
+            &format!("/api/worksheets/{id}"),
+            Some(&t),
+            json!({ "content": state["content"], "base_version_no": state["version_no"] }),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CONFLICT, "{v}");
+    let done = app.wait_worksheet(&t, id).await;
+    assert!(block(&done, "mind_map").is_some());
+    assert!(block(&done, "relation_map").is_none());
+}
+
+#[tokio::test]
+async fn words_without_a_common_topic_get_no_map_and_the_teacher_is_told() {
+    let app = test_app!();
+    let t = app.teacher("T-VOC-11", "general").await;
+    let all = json!(["sorting", "mind_map", "relation_map"]);
+    let options = json!({ "words": WORDS, "word_extras": all });
+    let state = made(&app, &t, options, "FAKE_NO_TOPIC").await;
+    let id = state["id"].as_i64().unwrap();
+    assert!(block(&state, "sorting").is_some());
+    assert!(block(&state, "mind_map").is_none() && block(&state, "relation_map").is_none());
+    let told = |state: &Value| strings(&state["content"]["notices"]);
+    let mind = "這些字沒有共同的主題，這次沒有做心智圖。".to_string();
+    let concept = "這些字沒有共同的主題，這次沒有做概念圖。".to_string();
+    assert!(told(&state).contains(&mind) && told(&state).contains(&concept));
+    // The run did what it could: nothing failed.
+    let steps = state["progress"]["steps"].as_array().unwrap();
+    assert!(steps.iter().all(|s| s["status"] != "failed"), "{steps:?}");
+
+    // Asked for again with the same words: the sheet stays as it is, and the step says why.
+    let (s, _) = add(&app, &t, id, json!(["mind_map"])).await;
+    assert_eq!(s, StatusCode::ACCEPTED);
+    let same = app.wait_worksheet(&t, id).await;
+    assert_eq!(same["version_no"], state["version_no"]);
+    let step = same["progress"]["steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["key"] == "word_extras")
+        .unwrap();
+    assert_eq!(step["status"], "failed", "{step}");
+    assert!(step.to_string().contains(&mind), "{step}");
+
+    // Once it is made, what was said about it is gone; the other map's note stays.
+    app.save_worksheet(&t, id, json!({ "request": "" })).await;
+    let next = added(&app, &t, id, json!(["mind_map"])).await;
+    assert!(block(&next, "mind_map").is_some());
+    assert!(!told(&next).contains(&mind) && told(&next).contains(&concept));
+}
+
+#[tokio::test]
+async fn a_sorting_with_two_defensible_groups_asks_for_reasons() {
+    let app = test_app!();
+    let t = app.teacher("T-VOC-12", "general").await;
+    let options = json!({ "words": WORDS, "word_extras": ["sorting"] });
+    let state = made(&app, &t, options.clone(), "FAKE_TWO_GROUPS").await;
+    let items = &block(&state, "sorting").unwrap()["items"];
+    assert_eq!(items[1]["prompt"], "Write one reason for each group.");
+    let key = items[0]["answer"].as_str().unwrap();
+    assert!(
+        key.ends_with("Also accepted: umbrella in School and work"),
+        "{key}"
+    );
+    // Names that say nothing are asked for again, and told when they stay.
+    let state = made(&app, &t, options, "FAKE_VAGUE_GROUPS").await;
+    let notices = state["content"]["notices"].to_string();
+    assert!(notices.contains("分類裡的「Things」不夠清楚"), "{notices}");
+    let asked: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM ai_interactions WHERE worksheet_id = $1 AND module = 'vocab_sheet_extras'",
+    )
+    .bind(state["id"].as_i64().unwrap())
+    .fetch_one(&app.db)
+    .await
+    .unwrap();
+    assert_eq!(asked, 2, "the first answer and one repair");
+}
+
+#[tokio::test]
+async fn a_sheet_from_before_the_mind_map_had_its_name_still_works() {
+    let app = test_app!();
+    let t = app.teacher("T-VOC-13", "general").await;
+    let options = json!({ "words": WORDS, "word_extras": ["mind_map"] });
+    let state = made(&app, &t, options, "").await;
+    let id = state["id"].as_i64().unwrap();
+    // As it was stored: the old id everywhere, and the old name on the sheet.
+    for sql in [
+        "UPDATE worksheets SET settings = replace(settings::text, 'mind_map', 'concept_map')::jsonb
+          WHERE id = $1",
+        r#"INSERT INTO worksheet_versions (worksheet_id, version_no, content, cause)
+           SELECT worksheet_id, version_no + 1, replace(replace(replace(content::text,
+              '"word_step": "mind_map"', '"word_step": "concept_map"'),
+              '["mind_map"]', '["concept_map"]'), 'Make a Mind Map', 'Make a Concept Map')::jsonb,
+              'edit'
+             FROM worksheet_versions WHERE worksheet_id = $1 ORDER BY version_no DESC LIMIT 1"#,
+    ] {
+        let done = sqlx::query(sql).bind(id).execute(&app.db).await.unwrap();
+        assert!(done.rows_affected() > 0);
+    }
+    let stored: String = sqlx::query_scalar(
+        "SELECT content::text FROM worksheet_versions WHERE worksheet_id = $1
+          ORDER BY version_no DESC LIMIT 1",
+    )
+    .bind(id)
+    .fetch_one(&app.db)
+    .await
+    .unwrap();
+    assert!(stored.contains(r#""word_step": "concept_map""#));
+    assert!(!stored.contains(r#""word_step": "mind_map""#));
+
+    let (_, old) = app.get(&format!("/api/worksheets/{id}"), Some(&t)).await;
+    let map = block(&old, "mind_map").expect("read as the mind map");
+    assert_eq!(map["title"], "Part E · Make a Concept Map");
+    assert_eq!(map["items"][0]["organizer"]["type"], "mind_map");
+    assert_eq!(old["settings"]["word_extras"], json!(["mind_map"]));
+    for format in ["docx", "pdf"] {
+        app.export_worksheet(&t, id, format, "standard", "student")
+            .await;
+    }
+
+    // The new concept map is another activity, beside it.
+    let next = added(&app, &t, id, json!(["relation_map"])).await;
+    assert_eq!(titles(&next)[4], "Part E · Make a Concept Map");
+    assert_eq!(titles(&next)[5], "Part F · Make a Concept Map");
+    assert_eq!(
+        next["settings"]["word_extras"],
+        json!(["mind_map", "relation_map"])
+    );
+    // Made again, the old one is a mind map by name as well.
+    let map_id = map["id"].as_str().unwrap();
+    let again = app.regenerate_block(&t, id, map_id).await;
+    assert_eq!(titles(&again)[4], "Part E · Make a Mind Map");
+    assert_eq!(steps(&again), steps(&next));
 }
 
 #[tokio::test]

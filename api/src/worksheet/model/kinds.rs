@@ -429,6 +429,9 @@ pub enum OrganizerKind {
     StoryMap,
     Kwl,
     MindMap,
+    /// Two ideas joined by a linking phrase, one pair a section: the label is the left idea,
+    /// the first cell the phrase and the second the right idea (#687).
+    ConceptMap,
 }
 
 /// How a type is laid out on paper.
@@ -444,10 +447,26 @@ pub enum Family {
     Web,
     /// Labelled rows (story map).
     Rows,
+    /// Two boxes joined by an arrow with a phrase on it (concept map).
+    Relations,
 }
 
 impl OrganizerKind {
-    pub const ALL: [OrganizerKind; 8] = [
+    pub const ALL: [OrganizerKind; 9] = [
+        OrganizerKind::TChart,
+        OrganizerKind::Venn,
+        OrganizerKind::Sequence,
+        OrganizerKind::CauseEffect,
+        OrganizerKind::ProblemSolution,
+        OrganizerKind::StoryMap,
+        OrganizerKind::Kwl,
+        OrganizerKind::MindMap,
+        OrganizerKind::ConceptMap,
+    ];
+
+    /// The types a model may choose for a question: the eight its prompts describe. A concept
+    /// map is made by the 單字學習單, or chosen by the teacher.
+    pub const FOR_MODEL: [OrganizerKind; 8] = [
         OrganizerKind::TChart,
         OrganizerKind::Venn,
         OrganizerKind::Sequence,
@@ -468,6 +487,7 @@ impl OrganizerKind {
             Self::StoryMap => "story_map",
             Self::Kwl => "kwl",
             Self::MindMap => "mind_map",
+            Self::ConceptMap => "concept_map",
         }
     }
 
@@ -487,6 +507,7 @@ impl OrganizerKind {
             Self::StoryMap => "故事地圖",
             Self::Kwl => "KWL 表",
             Self::MindMap => "心智圖",
+            Self::ConceptMap => "概念圖",
         }
     }
 
@@ -501,6 +522,7 @@ impl OrganizerKind {
             Self::StoryMap => "Story map",
             Self::Kwl => "KWL chart",
             Self::MindMap => "Mind map",
+            Self::ConceptMap => "Concept map",
         }
     }
 
@@ -510,6 +532,7 @@ impl OrganizerKind {
             Self::Sequence | Self::CauseEffect | Self::ProblemSolution => Family::Chain,
             Self::Venn => Family::Venn,
             Self::MindMap => Family::Web,
+            Self::ConceptMap => Family::Relations,
             Self::StoryMap => Family::Rows,
         }
     }
@@ -519,7 +542,7 @@ impl OrganizerKind {
         match self {
             Self::TChart => (2, 2),
             Self::Venn | Self::Kwl => (3, 3),
-            Self::Sequence | Self::MindMap => (3, 6),
+            Self::Sequence | Self::MindMap | Self::ConceptMap => (3, 6),
             Self::CauseEffect => (2, 6),
             Self::ProblemSolution => (2, 4),
             Self::StoryMap => (5, 5),
@@ -533,7 +556,7 @@ impl OrganizerKind {
             Family::Venn => 5,
             Family::Rows => 4,
             Family::Web => 3,
-            Family::Chain => 2,
+            Family::Chain | Family::Relations => 2,
         }
     }
 
@@ -542,7 +565,7 @@ impl OrganizerKind {
         match self {
             Self::TChart | Self::Kwl | Self::Venn => 3,
             Self::StoryMap if index == 3 => 3,
-            Self::MindMap => 2,
+            Self::MindMap | Self::ConceptMap => 2,
             _ => 1,
         }
     }
@@ -564,6 +587,7 @@ impl OrganizerKind {
             Self::ProblemSolution if index + 1 == count && count >= 3 => "Result".to_string(),
             Self::ProblemSolution => "Solution".to_string(),
             Self::MindMap => format!("Idea {}", index + 1),
+            Self::ConceptMap => format!("Word {}", index + 1),
         }
     }
 }

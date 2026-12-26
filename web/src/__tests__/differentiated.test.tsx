@@ -565,6 +565,8 @@ describe("差異化學習單: rules", () => {
   it("版本紀錄 names the run", () => {
     const row = { cause: "differentiate", source: { cause: "differentiate" }, version_no: 2, empty: false };
     expect(versionLabel(row, false)).toBe("差異化學習單");
+    const added = { ...row, cause: "regenerate", source: { cause: "add_activities" } };
+    expect(versionLabel(added, false)).toBe("加入活動");
   });
 });
 

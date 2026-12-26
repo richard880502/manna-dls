@@ -14,7 +14,10 @@ use super::{
 use crate::error::{AppError, AppResult};
 use crate::progress::Step;
 use crate::vocabulary;
-use crate::worksheet::assemble::vocab_sheet::{quoted, SheetWordData, VocabSheet};
+use crate::worksheet::assemble::vocab_extras::{
+    extras_notices, failed_notice, no_topic_notice, without_topic,
+};
+use crate::worksheet::assemble::vocab_sheet::{quoted, step_name, SheetWordData, VocabSheet};
 use crate::worksheet::checks::vocab_sheet::{
     evaluate_extras, evaluate_words, extras_schema, find_form, words_schema, CleanExtras,
     CleanWord, RawExtras, RawWords, WordFacts,
@@ -31,7 +34,7 @@ use crate::AppState;
 pub(super) const KEY_WORDS: &str = "vocab_sheet_words";
 pub(super) const KEY_EXTRAS: &str = "vocab_sheet_extras";
 /// The progress step of the extras.
-const PROGRESS_EXTRAS: &str = "word_extras";
+pub(super) const PROGRESS_EXTRAS: &str = "word_extras";
 pub const L_WORDS: &str = "準備每個字的練習";
 pub const L_EXTRAS: &str = "加上你選的活動";
 
@@ -315,7 +318,7 @@ async fn call_words(run: &Run, job_id: i64, filled: &[Filled]) -> AppResult<Word
 
 /// Call B: the chosen extras, one call for all words. `family`: the words' families, which no
 /// synonym may be.
-async fn call_extras(
+pub(super) async fn call_extras(
     run: &Run,
     job_id: i64,
     extras: &[WordExtra],
@@ -354,17 +357,48 @@ fn family_of(data: &[SheetWordData]) -> Vec<String> {
         .collect()
 }
 
-/// The extras chosen that came to nothing, by name.
-fn missing_extras(extras: &[WordExtra], got: &CleanExtras) -> Vec<&'static str> {
+/// The extras chosen that came to nothing. Words without a common topic have no map, which is
+/// no failure.
+fn missing_extras(extras: &[WordExtra], got: &CleanExtras) -> Vec<WordExtra> {
     extras
         .iter()
+        .copied()
         .filter(|e| match e {
             WordExtra::Synonyms => got.synonyms.is_none(),
             WordExtra::Sorting => got.sorting.is_none(),
-            WordExtra::ConceptMap => got.concept_map.is_none(),
+            WordExtra::MindMap => got.mind_map.is_none() && !got.no_topic,
+            WordExtra::RelationMap => got.relation_map.is_none() && !got.no_topic,
         })
-        .map(|e| e.label())
         .collect()
+}
+
+/// The words the family questions of the sheet offer, which no synonym may be.
+pub(super) fn sheet_family(run: &Run) -> Vec<String> {
+    run.input
+        .content
+        .blocks
+        .iter()
+        .filter(|b| b.word_step == Some(WordStep::Family))
+        .flat_map(|b| b.items.iter().flat_map(|i| i.options.clone()))
+        .collect()
+}
+
+/// The words with what the code knows of them, without a call.
+pub(super) fn bare_words(run: &Run, filled: &[Filled]) -> Vec<SheetWordData> {
+    facts(run, filled)
+        .into_iter()
+        .map(|facts| SheetWordData { facts, clean: None })
+        .collect()
+}
+
+/// Work on one step of the sheet keeps to the words it was made with, and to their picks.
+pub(super) fn keep_sheet_words(input: &mut RunInput) {
+    if let Some(c) = &input.content.chosen {
+        if !c.settings.words.is_empty() {
+            input.worksheet.settings.real_examples = c.settings.real_examples.clone();
+        }
+    }
+    input.worksheet.settings.words = sheet_words(input).to_vec();
 }
 
 // ---------------------------------------------------------------- a whole generation
@@ -397,24 +431,26 @@ async fn generate(run: &Run, job_id: i64, exam: &ExamRead) -> AppResult<()> {
     if !extra_list.is_empty() {
         match call_extras(run, job_id, &extra_list, &family_of(&words.data)).await? {
             Ok((got, _)) => {
-                let missing = missing_extras(&extra_list, &got);
-                if missing.is_empty() {
+                let failed: Vec<String> = missing_extras(&extra_list, &got)
+                    .into_iter()
+                    .map(failed_notice)
+                    .collect();
+                if failed.is_empty() {
                     run.progress.done(PROGRESS_EXTRAS).await;
                 } else {
-                    let message = format!(
-                        "{}沒有產生成功，可以重新產生整份學習單。",
-                        missing.join("、")
-                    );
-                    run.progress.fail(PROGRESS_EXTRAS, &message).await;
-                    notices.push(message);
+                    run.progress.fail(PROGRESS_EXTRAS, &failed.concat()).await;
                 }
+                notices.extend(failed);
+                let unrelated = without_topic(&extra_list, &got);
+                notices.extend(unrelated.into_iter().map(no_topic_notice));
+                notices.extend(extras_notices(&got));
                 extras = got;
             }
             Err(Failed { reason, .. }) => {
                 let message =
-                    format!("加選的活動沒有產生成功（{reason}），可以重新產生整份學習單。");
+                    format!("加選的活動沒有產生成功（{reason}），可以在「加選活動」再加一次。");
                 run.progress.fail(PROGRESS_EXTRAS, &message).await;
-                notices.push(message);
+                notices.extend(extra_list.iter().copied().map(failed_notice));
             }
         }
     }
@@ -503,18 +539,8 @@ pub(super) async fn begin_block(
     opened: Opened,
 ) {
     let job_id = opened.ids[&JobStep::Words];
-    // The picks go with the words the sheet was made with.
-    if let Some(c) = &input.content.chosen {
-        if !c.settings.words.is_empty() {
-            input.worksheet.settings.real_examples = c.settings.real_examples.clone();
-        }
-    }
-    input.worksheet.settings.words = sheet_words(&input).to_vec();
-    let extra = matches!(
-        block.word_step,
-        Some(WordStep::Synonyms | WordStep::Sorting | WordStep::ConceptMap)
-    );
-    let step = if extra {
+    keep_sheet_words(&mut input);
+    let step = if block.word_step.and_then(extra_of).is_some() {
         Step::new(PROGRESS_EXTRAS, L_EXTRAS)
     } else {
         Step::new(JobStep::Words.as_str(), L_WORDS)
@@ -536,6 +562,11 @@ pub(super) async fn begin_block(
     .await;
 }
 
+/// The 加選活動 a step is, if it is one.
+fn extra_of(step: WordStep) -> Option<WordExtra> {
+    WordExtra::ALL.into_iter().find(|e| e.step() == step)
+}
+
 /// A step made again that comes to nothing keeps the old block.
 async fn regenerate(run: &Run, job_id: i64, old: &Block, filled: &[Filled]) -> AppResult<()> {
     let Some(step) = old.word_step else {
@@ -543,44 +574,32 @@ async fn regenerate(run: &Run, job_id: i64, old: &Block, filled: &[Filled]) -> A
             "not a vocabulary block"
         )));
     };
-    let all = facts(run, filled);
-    let bare = || -> Vec<SheetWordData> {
-        all.iter()
-            .map(|f| SheetWordData {
-                facts: f.clone(),
-                clean: None,
-            })
-            .collect()
-    };
     let mut extras = CleanExtras::default();
     let mut interaction_id = None;
     let mut failure = None;
     let mut notices = Vec::new();
     let data = match step {
-        WordStep::Rate | WordStep::Exams | WordStep::Share | WordStep::RateAgain => bare(),
-        WordStep::Synonyms | WordStep::Sorting | WordStep::ConceptMap => {
-            let extra = match step {
-                WordStep::Synonyms => WordExtra::Synonyms,
-                WordStep::Sorting => WordExtra::Sorting,
-                _ => WordExtra::ConceptMap,
-            };
-            // The words the family questions offer may not be synonyms either.
-            let family: Vec<String> = run
-                .input
-                .content
-                .blocks
-                .iter()
-                .filter(|b| b.word_step == Some(WordStep::Family))
-                .flat_map(|b| b.items.iter().flat_map(|i| i.options.clone()))
-                .collect();
-            match call_extras(run, job_id, &[extra], &family).await? {
+        WordStep::Rate | WordStep::Exams | WordStep::Share | WordStep::RateAgain => {
+            bare_words(run, filled)
+        }
+        WordStep::Synonyms | WordStep::Sorting | WordStep::MindMap | WordStep::RelationMap => {
+            let extra: Vec<WordExtra> = extra_of(step).into_iter().collect();
+            match call_extras(run, job_id, &extra, &sheet_family(run)).await? {
+                Ok((got, id)) if got.no_topic => {
+                    failure = Some(Failed {
+                        outcome: "blocked",
+                        interaction_id: Some(id),
+                        reason: "這些字沒有共同的主題".to_string(),
+                    });
+                }
                 Ok((got, id)) => {
+                    notices.extend(extras_notices(&got));
                     extras = got;
                     interaction_id = Some(id);
                 }
                 Err(e) => failure = Some(e),
             }
-            bare()
+            bare_words(run, filled)
         }
         WordStep::Guess | WordStep::Family | WordStep::Chunks | WordStep::Write => {
             let words = call_words(run, job_id, filled).await?;
@@ -606,9 +625,9 @@ async fn regenerate(run: &Run, job_id: i64, old: &Block, filled: &[Filled]) -> A
         lex: run.lexicon.as_deref(),
         picks: &run.input.worksheet.settings.real_examples,
     };
-    let key = match step {
-        WordStep::Synonyms | WordStep::Sorting | WordStep::ConceptMap => PROGRESS_EXTRAS,
-        _ => JobStep::Words.as_str(),
+    let key = match extra_of(step) {
+        Some(_) => PROGRESS_EXTRAS,
+        None => JobStep::Words.as_str(),
     };
     let context = run.context(&[("單字", run.input.worksheet.settings.words.join(", "))]);
     let block = failure.is_none().then(|| sheet.block(step)).flatten();
@@ -637,6 +656,13 @@ fn keep_what_was_there(next: &mut Content, previous: &Block, block: &mut Block) 
     // The guess block's notes say which sentences Manna wrote: the new ones are right.
     if block.word_step != Some(WordStep::Guess) {
         block.teacher_notes = previous.teacher_notes.clone();
+    }
+    // A mind map from when it was called a concept map gets its name with its new words.
+    if block.word_step == Some(WordStep::MindMap) {
+        let old = step_name(WordStep::RelationMap);
+        if let Some(part) = block.title.strip_suffix(old) {
+            block.title = format!("{part}{}", step_name(WordStep::MindMap));
+        }
     }
     // What the new calls left empty keeps what the word table had.
     let table: Vec<_> = next

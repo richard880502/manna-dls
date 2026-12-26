@@ -26,6 +26,7 @@ import {
 import { needsMaterial } from "../../lib/templates";
 import { isDiscover } from "../../lib/pattern";
 import { ErrorText } from "../common";
+import { AddActivities } from "./AddActivities";
 import { BloomDistribution } from "./Bloom";
 import { SheetText } from "./SheetText";
 import { LostNotes, useBlockRevise } from "./BlockRevise";
@@ -348,6 +349,7 @@ export function ResultView({
         </p>
       </article>
 
+      <AddActivities ws={ws} locked={locked} />
       <ExportFilename ws={ws} level={current} />
       <LessonLinkControls ws={ws} />
     </div>

@@ -39,6 +39,7 @@ pub mod revise;
 mod run;
 mod steps;
 pub mod template;
+pub mod vocab_add;
 pub mod vocab_sheet;
 
 pub(crate) use candidates::whole_sentences;
@@ -326,6 +327,8 @@ impl BlockPipeline {
 enum Planned {
     Generation(Pipeline),
     Block(Box<Block>, BlockPipeline),
+    /// 「加選活動」 on a finished 單字學習單 ([`vocab_add`]).
+    Activities(Vec<super::WordExtra>),
 }
 
 /// Opens the run of `planned` and starts its work; `false` when a run was already open.
@@ -336,7 +339,12 @@ async fn start(state: &AppState, input: RunInput, planned: Planned) -> AppResult
         Planned::Generation(pipeline) => (pipeline.steps(), None, queue_run(state, &input)),
         Planned::Block(block, pipeline) => (
             pipeline.steps(block),
-            Some(block.id.as_str()),
+            Some(block.id.clone()),
+            queue_block(state, &input),
+        ),
+        Planned::Activities(extras) => (
+            Pipeline::Words.steps(),
+            Some(vocab_add::job_mark(extras)),
             queue_block(state, &input),
         ),
     };
@@ -350,7 +358,7 @@ async fn start(state: &AppState, input: RunInput, planned: Planned) -> AppResult
         worksheet_id,
         input.worksheet.teacher_id,
         steps,
-        block_id,
+        block_id.as_deref(),
         queue.as_ref(),
     )
     .await?
@@ -361,6 +369,9 @@ async fn start(state: &AppState, input: RunInput, planned: Planned) -> AppResult
     match planned {
         Planned::Generation(pipeline) => pipeline.begin(state, input, opened).await,
         Planned::Block(block, pipeline) => pipeline.begin(state, input, *block, opened).await,
+        Planned::Activities(extras) => {
+            Box::pin(vocab_add::begin_add(state, input, extras, opened)).await
+        }
     }
     Ok(true)
 }
@@ -602,6 +613,23 @@ pub async fn start_block(state: &AppState, input: RunInput, block_id: &str) -> A
     Ok(())
 }
 
+/// Adds 加選活動 to a finished 單字學習單. A run in progress is not joined: what it is asked to
+/// add would be lost.
+pub async fn start_activities(
+    state: &AppState,
+    input: RunInput,
+    extras: &[super::WordExtra],
+) -> AppResult<()> {
+    adapt::ensure_not_adapting(&state.db, input.worksheet.id).await?;
+    check_material(&state.db, &input.worksheet).await?;
+    let extras = vocab_add::wanted(&input.content, extras)?;
+    vocab_sheet::check_words(vocab_sheet::sheet_words(&input))?;
+    if !start(state, input, Planned::Activities(extras)).await? {
+        return Err(AppError::Conflict(vocab_add::MSG_RUN_OPEN.to_string()));
+    }
+    Ok(())
+}
+
 /// What a block that does not need the teacher's material answers.
 pub const MSG_NOT_EXTERNAL: &str = "這一區不需要另外的素材；想改題目可以用「改這一區」。";
 
@@ -712,6 +740,15 @@ pub async fn run_block_queued(
         reset_run(&db, worksheet_id, run_no).await?;
     }
     let input = RunInput::load(&db, teacher_id, track, worksheet_id).await?;
+    if let Some(extras) = vocab_add::marked(&block_id) {
+        let opened = Opened {
+            run_no,
+            ids,
+            how: Start::Await,
+        };
+        Box::pin(vocab_add::begin_add(state, input, extras, opened)).await;
+        return Ok(());
+    }
     let Some(block) = input.content.block(&block_id).cloned() else {
         return Err(AppError::not_found("找不到這個區塊。"));
     };
