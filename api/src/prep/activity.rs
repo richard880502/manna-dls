@@ -101,7 +101,7 @@ pub(super) async fn activity(
         ),
         ("material_title", m.display_title()),
         ("paragraph_count", m.paragraphs.len().to_string()),
-        ("passage_numbered", m.marked()),
+        ("passage_numbered", m.marked_for_class()),
     ]);
     // 內容目標 and 語言目標 (their headings are added by `call` for the version in use).
     vars.extend(teacher.vars());

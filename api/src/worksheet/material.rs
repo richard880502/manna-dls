@@ -265,25 +265,35 @@ impl Material {
         self.paragraphs.is_empty()
     }
 
-    /// The number of the paragraph `id` when the students can count to it on their own copy.
-    /// `None` for an exam paper or a part of a material, and when a title, a caption or a
-    /// question stands before it, which they would not count.
-    pub fn countable_no(&self, id: &str) -> Option<usize> {
-        let at = self.paragraphs.iter().position(|p| p.id == id)?;
+    /// How many paragraphs from the start the students can count to on their own copy: none of
+    /// an exam paper or a part of a material, else those before the first title, caption or
+    /// question, which they would not count.
+    fn countable(&self) -> usize {
         let part = self.source.section.is_some()
             || self
                 .source
                 .selected_ids
                 .as_ref()
                 .is_some_and(|s| !s.is_empty());
+        if part {
+            return 0;
+        }
         let texts: Vec<&str> = self.paragraphs.iter().map(|p| p.text.trim()).collect();
+        if exam::looks_like_exam(&texts) {
+            return 0;
+        }
         let prose = |t: &&str| {
             t.split_whitespace().count() >= PROSE_WORDS
                 && ends_sentence(t)
                 && !t.starts_with(|c: char| c.is_ascii_digit() || matches!(c, '(' | '（'))
         };
-        (!part && texts[..=at].iter().all(prose) && !exam::looks_like_exam(&texts))
-            .then_some(at + 1)
+        texts.iter().take_while(|t| prose(t)).count()
+    }
+
+    /// The number of the paragraph `id` when the students can count to it ([`Self::countable`]).
+    pub fn countable_no(&self, id: &str) -> Option<usize> {
+        let at = self.paragraphs.iter().position(|p| p.id == id)?;
+        (at < self.countable()).then_some(at + 1)
     }
 
     /// The whole text, paragraphs separated by a blank line.
@@ -311,6 +321,25 @@ impl Material {
             .iter()
             .enumerate()
             .map(|(i, p)| format!("[第 {} 段] {}", i + 1, p.text))
+            .collect::<Vec<_>>()
+            .join("\n\n")
+    }
+
+    /// The text for a plan of the lesson: `[第 n 段]` before each paragraph the students can
+    /// count to, `[段落]` before the others, so the plan never names a paragraph by a number
+    /// only the platform knows.
+    pub fn marked_for_class(&self) -> String {
+        let countable = self.countable();
+        self.paragraphs
+            .iter()
+            .enumerate()
+            .map(|(i, p)| {
+                if i < countable {
+                    format!("[第 {} 段] {}", i + 1, p.text)
+                } else {
+                    format!("[段落] {}", p.text)
+                }
+            })
             .collect::<Vec<_>>()
             .join("\n\n")
     }
@@ -471,6 +500,28 @@ mod tests {
 
     fn ids(m: &Material) -> Vec<&str> {
         m.paragraphs.iter().map(|p| p.id.as_str()).collect()
+    }
+
+    #[test]
+    fn marked_for_class_numbers_only_the_paragraphs_the_students_can_count_to() {
+        let prose = "The old bus stopped at the end of the long road.";
+        let of = |texts: &[&str]| Material {
+            paragraphs: (1..)
+                .zip(texts)
+                .map(|(n, text)| MaterialParagraph {
+                    id: format!("p{n}"),
+                    text: text.to_string(),
+                })
+                .collect(),
+            ..Material::default()
+        };
+        let story = of(&[prose, prose, "A short line", prose]);
+        assert_eq!(
+            story.marked_for_class(),
+            format!(
+                "[第 1 段] {prose}\n\n[第 2 段] {prose}\n\n[段落] A short line\n\n[段落] {prose}"
+            )
+        );
     }
 
     #[test]

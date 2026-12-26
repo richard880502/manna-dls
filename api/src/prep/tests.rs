@@ -197,6 +197,20 @@ fn plan_is_cleaned_and_codes_come_from_the_candidates() {
 }
 
 #[test]
+fn the_script_of_a_plan_is_put_right() {
+    let mut raw = plan_with(vec![content_main()], vec![strategy()], steps());
+    raw.steps[0].options = raw_step(PHASE_WARMUP, 5, 1).options;
+    raw.steps[0].script = vec!["Read Paragraph 1 and 2 carefully.".into()];
+    raw.steps[0].options[0].script = vec!["Open your worksheet to Part A.".into()];
+    let (plan, _) = clean_plan(&raw, &candidates(), &none()).unwrap();
+    assert_eq!(plan.steps[0].script, ["Read Paragraphs 1 and 2 carefully."]);
+    assert_eq!(
+        plan.steps[0].options[0].script,
+        ["Look at Part A on your worksheet."]
+    );
+}
+
+#[test]
 fn a_plan_without_enough_steps_is_retried() {
     let raw = plan_with(vec![], vec![], vec![raw_step(PHASE_WARMUP, 5, 0)]);
     let err = clean_plan(&raw, &candidates(), &none()).unwrap_err();

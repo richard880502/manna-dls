@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use super::activity_outline;
-use super::plan::{part_schema, ActivityPlan};
+use super::plan::{part_schema, tidy_script, ActivityPlan};
 use super::plan_part::{apply_part, part_label, part_value, PartRef};
 use super::revision;
 use super::store::{SessionRow, TurnRow};
@@ -110,7 +110,7 @@ pub async fn ask(
         None => super::context::material(db, session).await?,
     };
     let (material_title, passage_numbered) = match &material {
-        Some(m) => (m.display_title(), m.marked()),
+        Some(m) => (m.display_title(), m.marked_for_class()),
         None => (String::new(), String::new()),
     };
     let mut worksheet_outline = String::new();
@@ -189,7 +189,7 @@ pub async fn ask(
                     output: None,
                     problems: vec![format!("改好的內容不符合規則：{msg}")],
                 },
-                Ok(()) => match part_value(&proposed, part) {
+                Ok(()) => match proposed_value(&plan, &mut proposed, part) {
                     Err(msg) => Checked {
                         output: None,
                         problems: vec![format!("改好的內容不符合規則：{msg}")],
@@ -227,6 +227,20 @@ pub async fn ask(
         after,
         interaction_id,
     })
+}
+
+/// The part Manna rewrote, its new script lines tidied like those of a plan she wrote.
+fn proposed_value(
+    plan: &ActivityPlan,
+    proposed: &mut ActivityPlan,
+    part: PartRef,
+) -> Result<Value, String> {
+    if let Some(i) = part.index {
+        if let Some(step) = proposed.steps.get_mut(i) {
+            tidy_script(step, plan.steps.get(i));
+        }
+    }
+    part_value(proposed, part)
 }
 
 /// The plan the turn produced, or the error a teacher reads when it has none yet.
