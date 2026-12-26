@@ -272,6 +272,97 @@ pub fn parts(word: &str) -> Option<Parts> {
     })
 }
 
+// Dictionary lookup and worksheet diagram code drafted with meta-models/Muse-Glimmer-1.5-30B (#687).
+static WORD_PARTS: LazyLock<HashMap<&'static str, &'static str>> = LazyLock::new(|| {
+    include_str!("../data/word_parts.tsv")
+        .lines()
+        .filter_map(|line| {
+            if line.is_empty() || line.starts_with('#') {
+                return None;
+            }
+            let (word, rest) = line.split_once('\t')?;
+            if word.is_empty() {
+                return None;
+            }
+            let (prefix, after_prefix) = rest.split_once('\t')?;
+            let (root, suffix) = match after_prefix.split_once('\t') {
+                Some((root, suffix)) => {
+                    if suffix.contains('\t') {
+                        return None;
+                    }
+                    (root, suffix)
+                }
+                None => (after_prefix, ""),
+            };
+            if root.is_empty() || (prefix.is_empty() && suffix.is_empty()) {
+                return None;
+            }
+            Some((word, rest))
+        })
+        .collect()
+});
+
+pub(crate) fn diagram(word: &str) -> Option<String> {
+    let entry = if word.bytes().all(|b| !b.is_ascii_uppercase()) {
+        WORD_PARTS.get(word)?
+    } else {
+        let lowered = word.to_ascii_lowercase();
+        WORD_PARTS.get(lowered.as_str())?
+    };
+    let (prefix, rest) = entry.split_once('\t')?;
+    let (root, suffix) = match rest.split_once('\t') {
+        Some((root, suffix)) => (root, Some(suffix)),
+        None => (rest, None),
+    };
+    let mut out = String::with_capacity(entry.len() + 24);
+    if !prefix.is_empty() {
+        out.push_str("Prefix: ");
+        out.push_str(prefix);
+    }
+    if !root.is_empty() {
+        if !out.is_empty() {
+            out.push('\n');
+        }
+        out.push_str("Root: ");
+        out.push_str(root);
+    }
+    if let Some(suffix) = suffix {
+        if !suffix.is_empty() {
+            if !out.is_empty() {
+                out.push('\n');
+            }
+            out.push_str("Suffix: ");
+            out.push_str(suffix);
+        }
+    }
+    if out.is_empty() {
+        None
+    } else {
+        Some(out)
+    }
+}
+
+#[cfg(test)]
+mod diagram_tests {
+    #[test]
+    fn devotion_mixed_case() {
+        assert_eq!(
+            super::diagram("DeVoTiOn"),
+            Some("Prefix: de- (from)\nRoot: vot (vow)\nSuffix: -ion (makes a noun)".to_string())
+        );
+    }
+
+    #[test]
+    fn dread_is_none() {
+        assert_eq!(super::diagram("dread"), None);
+    }
+
+    #[test]
+    fn malformed_unknown_is_none() {
+        assert_eq!(super::diagram(""), None);
+        assert_eq!(super::diagram("unknown?!"), None);
+    }
+}
 #[cfg(test)]
 mod tests {
     use super::*;

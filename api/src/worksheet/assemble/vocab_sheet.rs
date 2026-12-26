@@ -333,30 +333,69 @@ impl VocabSheet<'_> {
         b
     }
 
-    /// 「wasteful = waste + -ful」 when the parts are known words of the same family.
-    fn parts_line(&self, word: &str, member: &str) -> Option<String> {
-        let (prefix, base, suffix) = word_family::parts(member)?;
-        let known = base.len() > 2
-            && (base.eq_ignore_ascii_case(word) || word_family::related(base, word))
-            && self
-                .lex
-                .is_none_or(|l| vocabulary::lookup(l, base).is_some());
-        if !known || (prefix.is_none() && suffix.is_none()) {
-            return None;
-        }
-        let mut pieces = Vec::new();
-        pieces.extend(prefix.map(|p| format!("{}-", p.trim_end_matches('-'))));
-        pieces.push(base.to_string());
-        pieces.extend(suffix.map(|s| format!("-{}", s.trim_start_matches('-'))));
-        Some(format!("{member} = {}", pieces.join(" + ")))
-    }
-
+    // One editable and removable support per word. Form exercises stay separate.
     fn family(&self) -> Option<Block> {
         let step = WordStep::Family;
         let id = block_id(step);
-        let mut lines = Vec::new();
+        let mut scaffolds = Vec::new();
         let mut items = Vec::new();
-        for (facts, clean) in self.clean().filter(|(_, c)| !c.family.is_empty()) {
+        for (facts, clean) in self.clean() {
+            // Supplement the card only. Never change the choices in the exercise.
+            let family: Vec<(String, String)> = {
+                let mut family = clean.family.clone();
+                for line in include_str!("../../../data/word_pairs.tsv").lines() {
+                    let mut p = line.split('\t');
+                    let (Some(a), Some(ap), Some(b), Some(bp)) =
+                        (p.next(), p.next(), p.next(), p.next())
+                    else {
+                        continue;
+                    };
+                    let Some((member, pos)) = (if facts.word.eq_ignore_ascii_case(a) {
+                        Some((b, bp))
+                    } else if facts.word.eq_ignore_ascii_case(b) {
+                        Some((a, ap))
+                    } else {
+                        None
+                    }) else {
+                        continue;
+                    };
+                    if !family.iter().any(|(w, _)| w.eq_ignore_ascii_case(member))
+                        && word_family::related(&facts.word, member)
+                        && self
+                            .lex
+                            .is_none_or(|l| vocabulary::lookup(l, member).is_some())
+                    {
+                        family.push((member.to_string(), pos.to_string()));
+                        break;
+                    }
+                }
+                family
+            };
+            // Only use a different member when it illustrates the whole three-part split.
+            let (chosen, diagram): (&str, Option<String>) =
+                if let Some(lines) = word_family::diagram(&facts.word) {
+                    (facts.word.as_str(), Some(lines))
+                } else {
+                    family
+                        .iter()
+                        .find_map(|(member, _)| {
+                            word_family::diagram(member)
+                                .filter(|d| {
+                                    d.starts_with("Prefix: ")
+                                        && d.contains("\nSuffix: ")
+                                        && word_family::parts(member).is_some()
+                                        && self
+                                            .lex
+                                            .is_none_or(|l| vocabulary::lookup(l, member).is_some())
+                                        && word_family::related(&facts.word, member)
+                                })
+                                .map(|d| (member.as_str(), Some(d)))
+                        })
+                        .unwrap_or((facts.word.as_str(), None))
+                };
+            if diagram.is_none() && family.is_empty() {
+                continue;
+            }
             let tagged = |word: &str, pos: &str| {
                 if pos.is_empty() {
                     word.to_string()
@@ -364,18 +403,22 @@ impl VocabSheet<'_> {
                     format!("{word} ({pos})")
                 }
             };
-            let members: Vec<String> = clean.family.iter().map(|(m, p)| tagged(m, p)).collect();
-            lines.push(format!(
-                "{}: {}",
-                tagged(&facts.word, &clean.pos),
-                members.join(", ")
-            ));
-            lines.extend(
-                clean
-                    .family
-                    .iter()
-                    .filter_map(|(m, _)| self.parts_line(&facts.word, m)),
-            );
+            let mut content = Vec::new();
+            content.push(format!("Word: {chosen}"));
+            content.extend(diagram.iter().cloned());
+            let mut family_members = vec![tagged(&facts.word, &clean.pos)];
+            family_members.extend(family.iter().map(|(m, p)| tagged(m, p)));
+            content.push(format!("Family: {}", family_members.join(", ")));
+            if diagram.is_some() {
+                content.push(
+                    "Source: Wiktionary (CC BY-SA 4.0) / MorphyNet (CC BY-SA 3.0)".to_string(),
+                );
+            } else {
+                content.push("Source: MorphyNet (CC BY-SA 3.0)".to_string());
+            }
+            let mut scaffold = support(step, "Word family", content.join("\n"));
+            scaffold.id = format!("{id}-s{}", scaffolds.len() + 1);
+            scaffolds.push(scaffold);
             if let Some((sentence, answer)) = &clean.form {
                 let mut it = item(id, items.len() + 1, AnswerFormat::Choice, sentence.clone());
                 let mut options = vec![facts.word.to_lowercase()];
@@ -390,16 +433,16 @@ impl VocabSheet<'_> {
                 items.push(it);
             }
         }
-        if lines.is_empty() {
+        if scaffolds.is_empty() {
             return None;
         }
         let instructions = if items.is_empty() {
-            "Read the word families in the box. Circle the words you know."
+            "Read the word families. Circle the words you know."
         } else {
-            "Read the word families in the box. Choose the form that fits each sentence."
+            "Read the word families. Choose the form that fits each sentence."
         };
         let mut b = block(step, instructions, items);
-        b.scaffolds = vec![support(step, "Word families", lines.join("\n"))];
+        b.scaffolds = scaffolds;
         Some(b)
     }
 
@@ -707,6 +750,44 @@ mod tests {
         }
     }
 
+    #[test]
+    fn word_family_block_uses_one_scaffold_per_word() {
+        // Neither word received a model-suggested family.
+        let words = [data("devote", 0), data("dread", 1)];
+        let extras = CleanExtras::default();
+        let sheet = VocabSheet {
+            words: &words,
+            extras: &extras,
+            seed: 7,
+            lex: None,
+            picks: &[],
+        };
+        let b = sheet.block(WordStep::Family).unwrap();
+        assert_eq!(b.scaffolds.len(), 2);
+        assert_ne!(b.scaffolds[0].id, b.scaffolds[1].id);
+        assert_eq!(b.scaffolds[0].heading.as_deref(), Some("Word family"));
+        assert_eq!(b.scaffolds[1].heading.as_deref(), Some("Word family"));
+        assert!(b.scaffolds[0].content.contains("Word:"));
+        assert!(b.scaffolds[0].content.contains("Prefix:"));
+        assert!(b.scaffolds[0].content.contains("Root:"));
+        assert!(b.scaffolds[0].content.contains("Suffix:"));
+        assert!(b.scaffolds[0].content.contains("Family:"));
+        assert!(b.scaffolds[0].content.contains("devotion"));
+        assert!(b.scaffolds[0].content.contains("n."));
+        assert!(b.scaffolds[0].content.contains("Source:"));
+        assert_eq!(b.scaffolds[0].content.lines().count(), 6);
+        assert!(b.scaffolds[1].content.contains("Word:"));
+        assert!(!b.scaffolds[1].content.contains("Prefix:"));
+        assert!(!b.scaffolds[1].content.contains("Root:"));
+        assert!(!b.scaffolds[1].content.contains("Suffix:"));
+        assert!(!b.scaffolds[1].content.contains("Wiktionary"));
+        assert!(b.scaffolds[1].content.contains("Family:"));
+        assert!(b.scaffolds[1].content.contains("dreadful"));
+        assert!(b.scaffolds[1].content.contains("adj."));
+        assert!(b.scaffolds[1].content.contains("Source:"));
+        assert_eq!(b.scaffolds[1].content.lines().count(), 3);
+    }
+
     fn row_labels(b: &Block) -> Vec<String> {
         b.items[0].table.as_ref().unwrap().row_labels.clone()
     }
@@ -747,7 +828,9 @@ mod tests {
             assert!(it.prompt.contains(word));
         }
         assert_eq!(write.items[1].prompt, fallback_write("protect"));
-        assert!(blocks.iter().all(|b| b.word_step != Some(WordStep::Family)));
+        let family = of(WordStep::Family);
+        assert_eq!(family.scaffolds.len(), 1);
+        assert!(family.scaffolds[0].content.contains("wasteful"));
         assert!(blocks[0].title.starts_with("Part A · "));
         assert!(sheet.notices().is_empty(), "{:?}", sheet.notices());
     }

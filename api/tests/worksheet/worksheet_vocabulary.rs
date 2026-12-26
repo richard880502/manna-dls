@@ -222,12 +222,26 @@ async fn the_words_become_a_worksheet_with_fixed_steps() {
 
     // Family: only words with a family the dictionary confirms; banana never passes.
     let family = block(&state, "family").unwrap();
-    let box_text = family["scaffolds"][0]["content"].as_str().unwrap();
+    let scaffolds = family["scaffolds"].as_array().unwrap();
+    for scaffold in scaffolds {
+        let text = scaffold["content"].as_str().unwrap();
+        assert!(
+            !text.contains("umbrella") && !text.contains("banana"),
+            "{text}"
+        );
+    }
+
+    let protect = scaffolds
+        .iter()
+        .find(|scaffold| {
+            scaffold["content"]
+                .as_str()
+                .is_some_and(|text| text.contains("protect"))
+        })
+        .expect("protect card among all scaffolds");
+
+    let box_text = protect["content"].as_str().unwrap();
     assert!(box_text.contains("protect"), "{box_text}");
-    assert!(
-        !box_text.contains("umbrella") && !box_text.contains("banana"),
-        "{box_text}"
-    );
     for item in family["items"].as_array().unwrap() {
         assert!(item["prompt"].as_str().unwrap().contains("______"));
         assert!(strings(&item["options"]).contains(&item["answer"].as_str().unwrap().to_string()));

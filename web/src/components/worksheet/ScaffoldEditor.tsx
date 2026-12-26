@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { WsBlock, WsLevel, WsScaffold } from "../../api/types";
 import { MAX_REMOVED_SCAFFOLDS, SCAFFOLD_TYPE_LABEL, STEPS_LEAD } from "../../lib/worksheet";
 import { SheetText } from "./SheetText";
+import { WordFamilyCard } from "./WordFamilyCard";
 import { WordBankEditor } from "./WordBankEditor";
 import type { WorksheetController } from "./useWorksheet";
 import type { BlockPatch } from "./blockPatch";
@@ -103,7 +104,9 @@ export function ScaffoldEditor({
         刪除
       </button>
     </p>
-    {s.bank ? (
+    {s.heading === "Word family" && s.content.startsWith("Word: ") ? (
+      <WordFamilyCard content={s.content} disabled={locked} onChange={(content) => patchScaffold(s.id, x => ({...x,content}))} />
+    ) : s.bank ? (
       <WordBankEditor ws={ws} scaffold={s} bank={s.bank} name={name} locked={locked} onChange={(change) => patchScaffold(s.id, change)} />
     ) : (
       <SheetText
