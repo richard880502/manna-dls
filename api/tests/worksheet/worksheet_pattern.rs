@@ -203,6 +203,11 @@ async fn the_students_find_the_rule_and_it_prints_last() {
         "{read}"
     );
     assert_eq!(block(&state, "find")["items"].as_array().unwrap().len(), 4);
+    let purpose = &block(&state, "find")["items"][1];
+    assert_eq!(purpose["answer_format"], "選擇題", "{purpose}");
+    let opts = purpose["options"].as_array().unwrap();
+    assert_eq!(opts.len(), 4);
+    assert_eq!(opts.iter().filter(|o| **o == purpose["answer"]).count(), 1);
     assert_eq!(block(&state, "check")["items"].as_array().unwrap().len(), 3);
 
     let student = app.sheet(&t, id, "standard", "student").await;

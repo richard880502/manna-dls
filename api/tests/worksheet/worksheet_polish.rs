@@ -234,3 +234,62 @@ async fn goal_polish_keeps_the_other_goal_and_manually_edited_student_lines() {
         "Please give a reason."
     );
 }
+#[tokio::test]
+async fn choice_suggestions_keep_manual_slots_and_only_preview() {
+    let app = test_app!();
+    let teacher = app.teacher("T-CHOICE", "general").await;
+    let other = app.teacher("T-CHOICE-OTHER", "general").await;
+    let class = app
+        .create_class(
+            &teacher,
+            "Class A2",
+            "A2 students need short classroom instructions.",
+        )
+        .await;
+    let (status, created) = app
+        .post(
+            "/api/worksheets",
+            Some(&teacher),
+            json!({
+                "class_id": class,
+            }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    let id = created["id"].as_i64().unwrap();
+    let mut content = store::latest(&app.db, id).await.unwrap().content;
+    let prompt = "1. Kindly write your answer: ____";
+    content.blocks.push(Block {
+        id: "b1".into(),
+        instructions: "Kindly read this text.".into(),
+        items: vec![Item {
+            id: "i1".into(),
+            prompt: prompt.into(),
+            answer_format: Some(manna_api::worksheet::AnswerFormat::Choice),
+            options: vec![String::new(), "To share a plan".into()],
+            ..Default::default()
+        }],
+        ..Default::default()
+    });
+    store::save(&app.db, id, &content, None, &store::VersionSource::edit())
+        .await
+        .unwrap();
+
+    let path = format!("/api/worksheets/{id}/choice-suggestions");
+    let mut body = json!({"block_id":"b1","item_id":"i1","prompt":prompt});
+    assert_eq!(
+        app.post(&path, Some(&other), body.clone()).await.0,
+        StatusCode::NOT_FOUND
+    );
+    let (status, r) = app.post(&path, Some(&teacher), body.clone()).await;
+    assert_eq!(status, StatusCode::OK, "{r}");
+    assert_eq!(r["options"][1], "To share a plan");
+    assert_eq!(r["options"].as_array().unwrap().len(), 4);
+    assert!(r["options"].as_array().unwrap().contains(&r["answer"]));
+    assert_eq!(store::latest(&app.db, id).await.unwrap().content, content);
+    body["prompt"] = json!("changed");
+    assert_eq!(
+        app.post(&path, Some(&teacher), body).await.0,
+        StatusCode::CONFLICT
+    );
+}

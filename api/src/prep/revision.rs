@@ -236,6 +236,7 @@ pub(super) fn revised_block(
                 // The same for the teacher's table: a new prompt names its own columns.
                 table: revised_table(replaced, it),
                 kept_options: Vec::new(),
+                suggested_option_indices: Vec::new(),
                 // The revision's schema has no organizer: a question that stays 圖像組織 keeps
                 // the one it had; when nothing is kept and the new format is 圖像組織, make a
                 // T-chart organizer from the question's own words (#597).

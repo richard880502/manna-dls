@@ -9,8 +9,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use super::worksheet_state::{state_of, WorksheetState};
-use crate::application::worksheets::polish;
 use crate::application::worksheets::WorksheetService;
+use crate::application::worksheets::{choices, polish};
 use crate::audit::log_usage;
 use crate::auth::AuthTeacher;
 use crate::error::{ApiJson, ApiPath, AppError, AppResult};
@@ -328,4 +328,13 @@ pub async fn reject_proposal(
     )
     .await?;
     Ok(Json(proposal))
+}
+
+pub(super) async fn suggest_choices(
+    State(state): State<AppState>,
+    teacher: AuthTeacher,
+    ApiPath(id): ApiPath<i64>,
+    ApiJson(req): ApiJson<choices::Request>,
+) -> AppResult<Json<choices::Suggestion>> {
+    Ok(Json(choices::preview(&state, teacher.id(), id, req).await?))
 }

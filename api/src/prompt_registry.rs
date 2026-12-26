@@ -430,6 +430,14 @@ pub static REGISTRY: &[PromptInfo] = &[
     },
     // ------------------------------------------------------------ 逐區與對話修改
     PromptInfo {
+        key: "worksheet_choice_suggestions",
+        name_zh: "建議選擇題選項",
+        group: G_REVISE,
+        description: "依據題目和教材補齊四個選項與正解，保留老師寫的選項。",
+        uses_user_template: true,
+        vars: vars![req("question","題目"),auto("passage","教材"),auto("class_profile","班級特性")],
+    },
+    PromptInfo {
         key: "worksheet_text_polish",
         name_zh: "學習單文字潤飾",
         group: G_REVISE,

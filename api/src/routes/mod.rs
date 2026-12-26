@@ -397,6 +397,10 @@ pub fn api_router() -> Router<AppState> {
             post(worksheet_revise::revise_block),
         )
         .route(
+            "/worksheets/{id}/choice-suggestions",
+            post(worksheet_revise::suggest_choices),
+        )
+        .route(
             "/worksheets/{id}/text-polish",
             post(worksheet_revise::polish_text),
         )

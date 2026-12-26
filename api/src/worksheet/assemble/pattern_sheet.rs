@@ -321,6 +321,11 @@ impl PatternSheet<'_> {
             .enumerate()
             .map(|(i, q)| {
                 let mut it = item(step, i + 1, AnswerFormat::Short, q.prompt.clone());
+                if !q.options.is_empty() {
+                    it.answer_format = Some(AnswerFormat::Choice);
+                    it.options = q.options.clone();
+                    it.suggested_option_indices = (0..it.options.len()).collect();
+                }
                 it.answer = q.answer.clone();
                 it
             })
@@ -535,6 +540,7 @@ fn practice_item(n: usize, p: &Practice) -> Item {
     };
     let mut it = item(PatternStep::Practice, n, format, p.prompt.clone());
     it.options = p.options.clone();
+    it.suggested_option_indices = (0..it.options.len()).collect();
     it.answer = p.answer.clone();
     it
 }

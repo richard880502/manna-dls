@@ -72,7 +72,7 @@ pub fn sheet(ctx: &Value, has: &dyn Fn(&str) -> bool) -> Value {
         "contrast_point": "This sentence has lost a key word. Put the word back.",
         "questions": [
             pair(&first, "The same words."),
-            pair("What do they tell us about the day?", "Something about it."),
+            {"question":"What is the purpose of these words?", "options":["To show time","To name a place","To ask for help","To show a result"],"answer":"To show a result"},
             pair("What is missing in the last sentence?", "A key word."),
         ],
         "checks": [

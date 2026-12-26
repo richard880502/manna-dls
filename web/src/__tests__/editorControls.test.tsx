@@ -250,6 +250,99 @@ describe("report 1: choosing an answer format changes the sheet", { timeout: 20_
     expect(screen.getByRole("textbox", { name: "欄名 3（題目 3）" })).toHaveValue("What happened next?");
   });
 
+  it("generates choices, saves the answer, preserves manual A on retry, and tracks then clears the correct answer", async () => {
+    const user = userEvent.setup();
+    let calls = 0;
+    const srv = worksheetServer(editorState(plain()), {
+      "POST /api/worksheets/5/choice-suggestions": () => {
+        calls += 1;
+        return calls === 1
+          ? { options: ["Alice", "Ben", "Cathy", "David"], answer: "Ben" }
+          : { options: ["Manual A", "Eve", "Frank", "Grace"], answer: "Manual A" };
+      },
+    });
+    renderApp("/worksheets/5");
+    const select = await screen.findByRole("combobox", { name: "作答方式 1" });
+    await user.selectOptions(select, "選擇題");
+    const field = screen.getByRole("textbox", { name: "選項 A（題目 1）" });
+    await waitFor(() => expect(field).toHaveValue("Alice"));
+    await settleWorksheet();
+    let item = srv.now().content.blocks[0]?.items[0];
+    expect(item?.options).toEqual(["Alice", "Ben", "Cathy", "David"]);
+    expect(item?.answer).toBe("Ben");
+
+    await user.clear(field);
+    await user.type(field, "Manual A");
+    await user.click(question(1).getByRole("button", { name: "重新建議" }));
+    const fieldB = screen.getByRole("textbox", { name: "選項 B（題目 1）" });
+    await waitFor(() => expect(fieldB).toHaveValue("Eve"));
+    await waitFor(() => expect(field).toHaveValue("Manual A"));
+    await settleWorksheet();
+    item = srv.now().content.blocks[0]?.items[0];
+    expect(item?.options).toEqual(["Manual A", "Eve", "Frank", "Grace"]);
+    expect(item?.answer).toBe("Manual A");
+
+    await user.click(field);
+    await user.keyboard("{Control>}a{/Control}Edited A");
+    await settleWorksheet();
+    expect(srv.now().content.blocks[0]?.items[0]?.options?.[0]).toBe("Edited A");
+    expect(srv.now().content.blocks[0]?.items[0]?.answer).toBe("Edited A");
+
+    await user.click(screen.getByRole("button", { name: "刪除選項 A（題目 1）" }));
+    await settleWorksheet();
+    const deleted = srv.now().content.blocks[0]?.items[0];
+    expect(deleted?.answer ?? "").toBe("");
+    expect(deleted?.options).not.toContain("Edited A");
+  });
+
+  it("does not overwrite typing made before a deferred suggestion resolves", async () => {
+    const user = userEvent.setup();
+    let resolveSuggestion!: (value: { options: string[]; answer: string }) => void;
+    const srv = worksheetServer(editorState(plain()), {
+      "POST /api/worksheets/5/choice-suggestions": () =>
+        new Promise<{ options: string[]; answer: string }>((resolve) => {
+          resolveSuggestion = resolve;
+        }),
+    });
+    renderApp("/worksheets/5");
+    const select = await screen.findByRole("combobox", { name: "作答方式 1" });
+    await user.selectOptions(select, "選擇題");
+    const field = screen.getByRole("textbox", { name: "選項 A（題目 1）" });
+    await waitFor(() =>
+      expect(question(1).getByRole("button", { name: "正在建議選項…" })).toBeDisabled(),
+    );
+    await user.type(field, "Typed early");
+    resolveSuggestion({
+      options: ["Deferred A", "Deferred B", "Deferred C", "Deferred D"],
+      answer: "Deferred B",
+    });
+    await waitFor(() =>
+      expect(question(1).getByRole("button", { name: "重新建議" })).toBeEnabled(),
+    );
+    await waitFor(() => expect(field).toHaveValue("Typed early"));
+    await settleWorksheet();
+    expect(srv.now().content.blocks[0]?.items[0]?.options?.[0]).toBe("Typed early");
+  });
+
+  it("deleted option retry", async () => {
+    const content = plain();
+    Object.assign(content.blocks[0]!.items[0]!, { answer_format: "選擇題", options: ["Lin", "Sam", "Ben", "Max"], answer: "Sam", suggested_option_indices: [1, 2, 3] });
+    const srv = worksheetServer(editorState(content), { "POST /api/worksheets/5/choice-suggestions": { options: ["Lin", "May", "Sue", "Ted"], answer: "May" } });
+    renderApp("/worksheets/5");
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "刪除選項 B（題目 1）" }));
+    await settleWorksheet();
+    const deleted = srv.now().content.blocks[0]?.items[0];
+    expect(deleted?.answer).toBe("");
+    expect(deleted?.suggested_option_indices).toEqual([1, 2]);
+    await user.click(question(1).getByRole("button", { name: "重新建議" }));
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "選項 D（題目 1）" })).toHaveValue("Ted"));
+    await settleWorksheet();
+    const retried = srv.now().content.blocks[0]?.items[0];
+    expect(retried?.options).toEqual(["Lin", "May", "Sue", "Ted"]);
+    expect(retried?.answer).toBe("May");
+  });
+
   it("選擇題 shows editable choices, 是非題 True／False, 簡答／段落寫作 lines — and switching back brings the choices back", async () => {
     const srv = worksheetServer(editorState(plain()));
     const user = userEvent.setup();

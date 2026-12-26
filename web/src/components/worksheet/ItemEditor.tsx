@@ -1,3 +1,6 @@
+import { useAiEnabled } from "../../context/AppContext";
+import type { WorksheetController } from "./useWorksheet";
+import { useChoiceSuggestions } from "./useChoiceSuggestions";
 import type { WsItem, WsItemTier, WsLevel } from "../../api/types";
 import {
   ANSWER_FORMATS,
@@ -22,9 +25,10 @@ import { TierEditor, type SupportMemory } from "./TierEditor";
 import { VersionHelp } from "./VersionHelp";
 
 export function ItemEditor({
-  row: { item, no, lines }, blockId, level, levels, locked, editorLocked, showAnswers,
+  ws, row: { item, no, lines }, blockId, level, levels, locked, editorLocked, showAnswers,
   differentiated, sorting, supportMemory, edits: { patch, patchItem, patchTier }, promptPrintedAs, setDraft,
 }: {
+  ws: WorksheetController;
   row: SheetItem;
   blockId: string;
   level: WsLevel;
@@ -54,6 +58,9 @@ export function ItemEditor({
   const changeTier = (change: (t: WsItemTier) => WsItemTier) => patchTier(item.id, level, change);
   // What this version prints: its own wording, else the question's.
   const prompt = made?.prompt ?? item.prompt;
+  const ai = useAiEnabled();
+  const allowSuggestions = ai && !made && !item.tiers?.some((t) => t.options?.length);
+  const choices = useChoiceSuggestions(ws.state?.id ?? 0, ws.flush, blockId, item, changeItem, allowSuggestions);
   const organizer = printedOrganizer(item);
   return (
     <li value={no}>
@@ -79,6 +86,7 @@ export function ItemEditor({
       )}
       <PrintedAs text={promptPrintedAs(prompt.trim() ? prompt : item.prompt)} />
       <ChoicesArea
+        showAnswers={showAnswers}
         item={item}
         no={no}
         disabled={locked}
@@ -89,6 +97,19 @@ export function ItemEditor({
             : undefined
         }
       />
+      {allowSuggestions && item.answer_format === "選擇題" && (
+        <div className="ws-item-tools" lang="zh-Hant">
+          <button type="button" className="text-link is-plain"
+            disabled={locked || choices.busy || !choices.canSuggest}
+            onClick={() => void choices.suggest(item)}>
+            {choices.busy ? "正在建議選項…" : "重新建議"}
+          </button>
+          <span role="status" className="quiet-note">
+            {!item.prompt.trim() ? "請先填寫題目。" : item.options.length > 4 ? "最多可建議四個選項。" :
+              !choices.canSuggest && !choices.busy ? "已保留你寫的選項。清空一格即可重新建議。" : choices.message}
+          </span>
+        </div>
+      )}
       {made ? (
         <VersionHelp
           key={level}
@@ -186,7 +207,14 @@ export function ItemEditor({
             aria-label={`作答方式 ${no}`}
             value={item.answer_format ?? ""}
             disabled={locked}
-            onChange={(e) => changeItem((it) => withAnswerFormat(it, e.target.value === "" ? null : e.target.value))}
+            onChange={(e) => {
+              const next = withAnswerFormat(item, e.target.value || null);
+              changeItem(() => next);
+              choices.cancel();
+              if (next.answer_format === "選擇題" && (next.options.length < 4 || next.options.some((o) => !o.trim()))) {
+                void choices.suggest(next);
+              }
+            }}
           >
             {(!openOnly || item.answer_format === null) && <option value="">未指定</option>}
             {formats.map((f) => (

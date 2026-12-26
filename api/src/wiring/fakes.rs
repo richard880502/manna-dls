@@ -11,6 +11,19 @@ pub(crate) const SCRIPT: Script = Script {
 fn reply(ctx: &Value, attempt: i32, has: &dyn Fn(&str) -> bool, invalid: bool) -> Option<Value> {
     Some(match ctx["task"].as_str() {
         Some("teacher_memory_extract") => crate::memory::fake_extract(ctx),
+        Some("worksheet_choice_suggestions") => {
+            let options: Vec<_> = [
+                "To show time",
+                "To tell a story",
+                "To give a reason",
+                "To ask for help",
+            ]
+            .iter()
+            .enumerate()
+            .map(|(i, s)| ctx["fixed"][i].as_str().unwrap_or(s))
+            .collect();
+            json!({"options":options,"answer":options[0]})
+        }
         Some("worksheet_text_polish") => json!({
             "text": ctx["original"].as_str().unwrap_or_default().replace("Kindly ", "Please "),
         }),

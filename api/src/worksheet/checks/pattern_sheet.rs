@@ -77,6 +77,7 @@ pub fn level_cap(request: &str) -> u8 {
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default)]
 pub struct RawQuestion {
+    pub options: Vec<String>,
     pub question: String,
     pub answer: String,
 }
@@ -108,6 +109,7 @@ pub struct RawPatternSheet {
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Question {
+    pub options: Vec<String>,
     pub prompt: String,
     pub answer: String,
 }
@@ -138,7 +140,11 @@ pub struct CleanPattern {
 }
 
 pub fn schema() -> Value {
-    let pair = obj(vec![("question", s_max(200)), ("answer", s_max(250))]);
+    let pair = obj(vec![
+        ("question", s_max(200)),
+        ("options", strings_max(4, 150)),
+        ("answer", s_max(250)),
+    ]);
     let practice = obj(vec![
         ("prompt", s_max(400)),
         ("options", strings_max(4, 150)),
@@ -245,6 +251,7 @@ pub fn examples(
 
 fn question(raw: &RawQuestion, words: usize) -> Option<Question> {
     Some(Question {
+        options: vec![],
         prompt: english(&raw.question, words)?,
         answer: english(&raw.answer, ANSWER_WORDS)?,
     })
@@ -386,11 +393,40 @@ pub fn evaluate(
     );
     let leaks = |text: &str| discover && rule.gives_away(text);
 
+    // What the students have read, whose words a check question may use.
+    let seen = out
+        .examples
+        .iter()
+        .map(|e| e.text.as_str())
+        .chain([facts.ask.pattern.as_str()])
+        .collect::<Vec<_>>()
+        .join(" ");
+
+    let choices_for = |prompt: &str, answer: &str, options: &[String]| {
+        super::choices::validated(options, answer, &[], |o| {
+            leaks(o)
+                || too_hard(o, facts, &seen, lex).is_some()
+                || raw
+                    .questions
+                    .iter()
+                    .chain(&raw.checks)
+                    .map(|q| (&q.question, &q.answer))
+                    .chain(raw.practice.iter().map(|q| (&q.prompt, &q.answer)))
+                    .any(|(p, a)| p != prompt && super::choices::reveals(o, a))
+        })
+    };
+    let make_question = |r: &RawQuestion, words| {
+        let mut q = question(r, words)?;
+        if super::choices::asks_purpose(&q.prompt) || !r.options.is_empty() {
+            q.options = choices_for(&q.prompt, &q.answer, &r.options)?;
+        }
+        Some(q)
+    };
     if discover {
         let shows_wrong = facts.shows_wrong.unwrap_or(!out.contrast.is_empty());
         let fixed = fixed_questions(shows_wrong);
         for (i, raw) in raw.questions.iter().take(4).enumerate() {
-            match question(raw, QUESTION_WORDS).filter(|q| !leaks(&q.prompt)) {
+            match make_question(raw, QUESTION_WORDS).filter(|q| !leaks(&q.prompt)) {
                 Some(q) if shows_wrong || !asks_of_last(&q.prompt) => out.questions.push(q),
                 // There is no last sentence to ask about.
                 Some(_) => out.questions.extend(unused(&fixed, i, &out.questions)),
@@ -414,17 +450,9 @@ pub fn evaluate(
         }
     }
 
-    // What the students have read, whose words a check question may use.
-    let seen = out
-        .examples
-        .iter()
-        .map(|e| e.text.as_str())
-        .chain([facts.ask.pattern.as_str()])
-        .collect::<Vec<_>>()
-        .join(" ");
     for (i, raw) in raw.checks.iter().enumerate() {
         let no = i + 1;
-        let Some(q) = question(raw, CCQ_WORDS) else {
+        let Some(q) = make_question(raw, CCQ_WORDS) else {
             problems.push(format!(
                 "checks 第 {no} 題要是 12 個字以內的英文問題和簡短答案。"
             ));
@@ -461,7 +489,16 @@ pub fn evaluate(
             continue;
         };
         // Choices that do not hold the answer are dropped: the question is written out.
-        let options = if options.len() >= 2 && options.iter().any(|o| same_sentence(o, &answer)) {
+        let options = if super::choices::asks_purpose(&prompt) {
+            let Some(valid) = choices_for(&prompt, &answer, &raw.options) else {
+                problems.push(format!(
+                    "practice 第 {} 題問目的，請給四個不同的簡易選項和唯一正解。",
+                    i + 1
+                ));
+                continue;
+            };
+            valid
+        } else if options.len() >= 2 && options.iter().any(|o| same_sentence(o, &answer)) {
             options
         } else {
             if !options.is_empty() {
@@ -490,6 +527,7 @@ pub fn evaluate(
     };
     let task = |text: &str, i: usize| {
         english(text, TASK_WORDS).map(|prompt| Question {
+            options: vec![],
             prompt,
             answer: model(i),
         })
@@ -518,6 +556,7 @@ fn fixed_questions(contrast: bool) -> Vec<Question> {
         .iter()
         .filter(|q| contrast || **q != ABOUT_CONTRAST)
         .map(|q| Question {
+            options: vec![],
             prompt: q.to_string(),
             answer: String::new(),
         })
@@ -586,6 +625,7 @@ mod tests {
 
     fn q(question: &str) -> RawQuestion {
         RawQuestion {
+            options: vec![],
             question: question.to_string(),
             answer: "Yes.".to_string(),
         }

@@ -59,6 +59,10 @@ export const worksheetApi = {
     request<WorksheetState>("POST", blockPath(id, blockId, "pictures/upload"), {
       form: formOf(caption ? { caption } : {}, file),
     }),
+  suggestWorksheetChoices: (id: number, blockId: string, itemId: string, prompt: string) =>
+    post<{ options: string[]; answer: string }>(`/worksheets/${id}/choice-suggestions`, {
+      block_id: blockId, item_id: itemId, prompt,
+    }),
   polishWorksheetText: (id: number, target: WorksheetPolishTarget, original: string) =>
     post<WorksheetPolishPreview>(`/worksheets/${id}/text-polish`, { target, original }),
   decideWorksheetPolish: (id: number, proposalId: number, body: WorksheetPolishDecision) =>

@@ -717,6 +717,7 @@ pub fn merge(raw: &RawBlockRevision, m: &MergeCtx<'_>) -> (Merged, Vec<String>) 
                         tiers: Vec::new(),
                         table: c.table.as_ref().map(|t| t.to_item_table()),
                         kept_options: Vec::new(),
+                        suggested_option_indices: Vec::new(),
                         organizer: c.organizer.clone(),
                     });
                 }
