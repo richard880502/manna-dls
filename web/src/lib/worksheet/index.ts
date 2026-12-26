@@ -8,4 +8,5 @@ export * from "./tables";
 export * from "./support";
 export * from "./print";
 export * from "./suggestions";
+export * from "./sharing";
 export * from "./vocabulary";

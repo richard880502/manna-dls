@@ -2,6 +2,7 @@
 //! with fixed steps out. With 自己找規則 nothing the students read before the last page says it.
 
 use crate::common;
+use crate::worksheet_differentiate::assert_polite_shares;
 
 use axum::http::StatusCode;
 use serde_json::{json, Value};
@@ -558,6 +559,11 @@ async fn a_differentiated_sheet_rewords_the_practice_and_helps_with_every_questi
         let share = "Share with a Partner";
         assert_eq!(questions(basic, share), questions(standard, share));
         assert_eq!(questions(advanced, share), questions(standard, share));
+        let frame = questions(basic, share)[0]["frame"].clone();
+        assert_eq!(frame.as_str().unwrap().lines().count(), 5, "{frame}");
+        for sheet in [basic, standard, advanced] {
+            assert_polite_shares(sheet);
+        }
         if discover {
             assert_eq!(basic["last_page"], standard["last_page"]);
         } else {

@@ -64,6 +64,13 @@ struct ReferenceCase {
 }
 
 #[derive(serde::Deserialize)]
+struct ShareCase {
+    prompt: String,
+    frame: String,
+    expected: Option<(usize, usize)>,
+}
+
+#[derive(serde::Deserialize)]
 struct ProjectionBlock {
     id: String,
     bloom: Option<crate::worksheet::Bloom>,
@@ -126,6 +133,7 @@ struct Rules {
     question_numbers: Vec<TextCase<String>>,
     references: Vec<ReferenceCase>,
     word_lists: Vec<TextCase<Option<Vec<String>>>>,
+    share_counts: Vec<ShareCase>,
     block_letters: Vec<LabelCase>,
     bloom_projection: BloomProjection,
 }
@@ -189,6 +197,19 @@ fn choices_and_answers_follow_the_shared_rules() {
             "{:?} {:?}",
             case.format,
             case.answer,
+        );
+    }
+}
+
+#[test]
+fn what_is_shared_is_counted_by_the_shared_rules() {
+    for case in rules().share_counts {
+        assert_eq!(
+            crate::worksheet::sharing::share_counts(&case.prompt, &case.frame),
+            case.expected,
+            "{:?} {:?}",
+            case.prompt,
+            case.frame
         );
     }
 }

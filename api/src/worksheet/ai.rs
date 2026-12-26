@@ -526,9 +526,11 @@ async fn save_generated(
     let db = run.db();
     let ws = &run.input.worksheet;
     store::normalise_own(&mut content, "generated worksheet")?;
-    // The share frames take turns through the PI's five (issue #543) and no step repeats from
-    // one block to the next (issue #544): made sure of here, once, on what the model wrote.
-    let frames_replaced = super::frames::rotate_share_frames(&mut content);
+    // The share frames take turns through the PI's five (issue #543), what is shared aloud gets
+    // its greeting and invitation (#687), and no step repeats from one block to the next (issue
+    // #544): made sure of here, once, on what the model wrote.
+    let frames = frames_wanted(&content, run);
+    let frames_replaced = super::frames::rotate_share_frames(&mut content, frames);
     let steps_dropped = super::assemble::drop_repeated_steps(&mut content);
     // The steps that use a detail their questions lack are dropped unless that leaves fewer
     // than two steps, in which case the teacher is asked about them (issue #584).
@@ -564,6 +566,12 @@ async fn save_generated(
     }
     log_usage(db, ws.teacher_id, "worksheet_generated", details).await?;
     Ok(())
+}
+
+/// Whether the teacher wants sentence frames on this worksheet.
+fn frames_wanted(content: &Content, run: &Run) -> bool {
+    let settings = content.generation_settings(&run.input.worksheet.settings);
+    super::assemble::frames_wanted(&super::assemble::selected_kinds(settings))
 }
 
 /// 「學習單做好了」 in the bell (issue #547): once per run and `event`. A failure is only logged.
@@ -872,6 +880,8 @@ async fn replace_block(
         return Ok(());
     };
     let previous = std::mem::replace(slot, block);
+    let frames = frames_wanted(&next, run);
+    super::frames::frame_shared_again(&mut next, &old.id, frames);
     next.notices.extend(notices);
     // An asked place (this block's only) still has a slot.
     let settled = super::images::asked::settle(&mut next, &ask, run.run_no, Some(&old.id));

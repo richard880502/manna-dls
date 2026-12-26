@@ -2,6 +2,7 @@ import type { WsItem, WsLevel } from "../../api/types";
 import type { SheetSelection } from "../../lib/blockRevise";
 import { decideSuggestion, frameShown, hintLabel, hintLevel, waitingSuggestion, type HelpField } from "../../lib/worksheet";
 import { OptionalRow } from "./OptionalRow";
+import { ShareCountNote } from "./ShareCountNote";
 
 const FRAME_PLACEHOLDER = "例：Hello, everyone. My answer is ___ because ___. Thank you.";
 const HINT_PLACEHOLDER = "給需要的學生的英文提示：去哪裡找、注意什麼";
@@ -110,6 +111,7 @@ export function QuestionHelp({
         offer={differentiated || framePrints}
         removable
       />
+      <ShareCountNote prompt={item.prompt} frame={frame} />
     </>
   );
 }

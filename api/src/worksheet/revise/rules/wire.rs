@@ -4,6 +4,7 @@ use super::{
     ITEM_OPTION_CHARS, ITEM_PROMPT_CHARS, KIND_EXAMPLE, KIND_FRAMES, KIND_GUIDING, KIND_STEPS,
     MAX_ITEMS, NEW, REPLY_CHARS, SECTION_INSTRUCTIONS_CHARS, SECTION_TITLE_CHARS, WORD_CHARS,
 };
+use crate::text::collapse_ws;
 
 // ---------------------------------------------------------------- what the model writes
 
@@ -153,11 +154,12 @@ impl Extras {
 pub const FRAME_REMOVE: &str = "(none)";
 
 /// The sentence frame a revised question has: `Ok(None)` when it stays as it is (nothing
-/// written, or the same text), `Ok(Some(""))` when it goes, `Ok(Some(text))` for a new one, and
-/// `Err` (the reason) when what the model wrote is not a frame ([`item_frame`]).
+/// written, or the same words: the lines of a frame may come back as one), `Ok(Some(""))` when it
+/// goes, `Ok(Some(text))` for a new one, and `Err` (the reason) when what the model wrote is not
+/// a frame ([`item_frame`]).
 pub(super) fn revised_frame(raw: &str, old: &str, answer: &str) -> Result<Option<String>, String> {
     let raw = raw.trim();
-    if raw.is_empty() || raw == old.trim() {
+    if raw.is_empty() || collapse_ws(raw) == collapse_ws(old) {
         return Ok(None);
     }
     if raw.eq_ignore_ascii_case(FRAME_REMOVE) || raw.eq_ignore_ascii_case("none") {

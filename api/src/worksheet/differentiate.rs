@@ -14,6 +14,7 @@ use super::assemble::hint_shown;
 use super::assemble::pattern_sheet::READ_QUESTION;
 use super::checks::without_cjk_glosses;
 use super::from_text;
+use super::sharing::share_frame;
 use super::tiered::student_order_for;
 use super::{
     AnswerFormat, Block, Content, Item, ItemTier, Level, Objective, PatternStep, Scaffold,
@@ -464,108 +465,6 @@ pub struct Made {
     pub suggested_share: String,
 }
 
-const BASIC_OPENINGS: [&str; 5] = [
-    "Hello, everyone.",
-    "Hi, everyone.",
-    "Hi, class.",
-    "Hello, class.",
-    "Hi, friends.",
-];
-const BASIC_THANKS: [&str; 4] = [
-    "Thank you.",
-    "Thanks.",
-    "Thank you for listening.",
-    "Thanks for listening.",
-];
-const STANDARD_OPENINGS: [&str; 5] = [
-    "I'd like to share my answer.",
-    "Let me share my idea.",
-    "Here is my answer.",
-    "I want to tell you my answer.",
-    "Let me explain my answer.",
-];
-const STANDARD_THANKS: [&str; 4] = [
-    "Thanks for listening.",
-    "Thank you for listening.",
-    "Thank you.",
-    "Thanks for your time.",
-];
-const ADVANCED_OPENINGS: [&str; 5] = [
-    "Here is my idea.",
-    "I would like to share my view.",
-    "Allow me to explain my thinking.",
-    "I would like to present my answer.",
-    "Let me present my response.",
-];
-const ADVANCED_THANKS: [&str; 4] = [
-    "Thank you for listening.",
-    "Thank you for your attention.",
-    "I appreciate your time.",
-    "Thank you for considering my view.",
-];
-
-/// Sentences that only open a talk or thank the listeners.
-static OPENING: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(
-        r"(?i)^(?:(?:hello|hi|good\s+(?:morning|afternoon))\b|here\s+is\s+(?:my|what)\b|(?:i\s+would|i'd|i\s+want\s+to|let\s+me|allow\s+me\s+to)\s+(?:\w+\s+)?(?:like\s+to\s+)?(?:share|explain|tell|present)\b)",
-    )
-    .expect("valid regex")
-});
-static THANKS: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)^(?:thank|thanks|i\s+appreciate\b|that(?:'s|\s+is)\s+all\b)")
-        .expect("valid regex")
-});
-
-/// The sentences of a frame.
-fn sentences(text: &str) -> Vec<&str> {
-    let mut out = Vec::new();
-    let mut start = 0;
-    let mut chars = text.char_indices().peekable();
-    while let Some((i, c)) = chars.next() {
-        if matches!(c, '.' | '!' | '?') && chars.peek().is_none_or(|(_, n)| n.is_whitespace()) {
-            out.push(text[start..i + c.len_utf8()].trim());
-            start = i + c.len_utf8();
-        }
-    }
-    out.push(text[start..].trim());
-    out.retain(|s| !s.is_empty());
-    out
-}
-
-/// The middle of a share frame: without an opening or a thank-you the model wrote anyway.
-pub fn middle_only(text: &str) -> String {
-    let mut list = sentences(text.trim());
-    while list
-        .first()
-        .is_some_and(|s| !s.contains("___") && OPENING.is_match(s))
-    {
-        list.remove(0);
-    }
-    while list
-        .last()
-        .is_some_and(|s| !s.contains("___") && THANKS.is_match(s))
-    {
-        list.pop();
-    }
-    list.join(" ")
-}
-
-/// The whole frame of question `k` (0-based) of a version: an opening, the middle and a
-/// thank-you, taking turns through two lists whose lengths have no common factor.
-pub fn share_frame(level: Level, k: usize, middle: &str) -> String {
-    let (openings, thanks) = match level {
-        Level::Basic => (&BASIC_OPENINGS, &BASIC_THANKS),
-        Level::Standard => (&STANDARD_OPENINGS, &STANDARD_THANKS),
-        Level::Advanced => (&ADVANCED_OPENINGS, &ADVANCED_THANKS),
-    };
-    format!(
-        "{} {} {}",
-        openings[k % openings.len()],
-        middle.trim(),
-        thanks[k % thanks.len()]
-    )
-}
-
 // ---------------------------------------------------------------- the words of the 語言目標
 
 /// Linking words a 語言目標 may name, longest first so 「as a result」 is not also 「as」.
@@ -723,7 +622,7 @@ fn add_versions(item: &mut Item, made: &Made, k: usize) {
     ] {
         let mut tier = tier.clone();
         tier.level = level;
-        tier.share = share_frame(level, k, &tier.share);
+        tier.share = share_frame(k, &item.prompt, &tier.share);
         item.tiers.retain(|t| t.level != level);
         item.tiers.push(tier);
     }
@@ -732,7 +631,7 @@ fn add_versions(item: &mut Item, made: &Made, k: usize) {
         item.suggested_start = made.suggested_start.clone();
     }
     if item.frame.trim().is_empty() && !made.suggested_share.is_empty() {
-        item.suggested_share = share_frame(Level::Standard, k, &made.suggested_share);
+        item.suggested_share = share_frame(k, &item.prompt, &made.suggested_share);
     }
 }
 
@@ -755,7 +654,8 @@ pub fn with_versions(
     out.levels = Level::ALL.to_vec();
     out.student_order = student_order_for(&out.levels, &out.student_order);
     out.differentiated_from = Some(from);
-    let mut k = 0;
+    // Place 0 is the share step's, whose frame is the same in every version.
+    let mut k = 1;
     for b in &mut out.blocks {
         // The fixed steps whose questions every version asks in the same words.
         let same = b.same_in_all_versions();
@@ -887,6 +787,7 @@ mod tests {
     use crate::worksheet::checks::pattern_words::{
         fixed_words, in_order, is_everyday_word, is_fixed_word, word_spans,
     };
+    use crate::worksheet::sharing::middle_only;
     use crate::worksheet::{
         Audience, BlockKind, Bloom, Chosen, Gloss, Origin, PatternApproach, PatternAsk, SupportKind,
     };
@@ -1085,11 +986,11 @@ mod tests {
         assert_eq!(b.items[0].start, ["Who?", "Why?"]);
         assert_eq!(
             b.items[0].share.as_deref(),
-            Some("Hello, everyone. We say ___. Thank you.")
+            Some("Hello, ___. We say ___. Thanks for listening. What about you?")
         );
         assert_eq!(
             b.items[1].share.as_deref(),
-            Some("Hi, everyone. We say ___. Thanks.")
+            Some("Hi there, ___. We say ___. Thank you. Please tell me yours.")
         );
         assert!(b.items[0].hint.is_none() && b.items[0].frame.is_none());
         assert_eq!(b.steps, FALLBACK_STEPS);
@@ -1153,7 +1054,7 @@ mod tests {
         assert_eq!(items[0].suggested_start, "Think.");
         assert_eq!(
             items[0].suggested_share,
-            "I'd like to share my answer. We say ___ because ___. Thanks for listening."
+            "Hello, ___. We say ___ because ___. Thanks for listening. What about you?"
         );
         assert_eq!(items[1].suggested_start, "");
         assert_eq!(items[1].suggested_share, "");
@@ -1170,26 +1071,6 @@ mod tests {
         ));
         let after = differentiate(&c);
         assert!(after.blocks[0].scaffolds.iter().all(|s| s.id != "b1-dw"));
-    }
-
-    #[test]
-    fn share_frames_take_turns_and_never_repeat_in_a_version() {
-        for level in Level::ALL {
-            let frames: Vec<String> = (0..20).map(|k| share_frame(level, k, "___.")).collect();
-            let unique: std::collections::HashSet<&String> = frames.iter().collect();
-            assert_eq!(unique.len(), 20, "{level:?}");
-            assert!(frames
-                .iter()
-                .all(|f| f.to_lowercase().contains("thank") || f.contains("appreciate")));
-        }
-        assert_eq!(
-            middle_only("Hello, everyone. We could count ___. As a result, ___. Thank you."),
-            "We could count ___. As a result, ___."
-        );
-        assert_eq!(
-            middle_only("Here is my idea. The data would show ___. Thanks for listening."),
-            "The data would show ___."
-        );
     }
 
     #[test]
@@ -1217,32 +1098,6 @@ mod tests {
             "Read your own sentence to your partner.",
         ] {
             assert!(!asks_own_sentence(not), "{not}");
-        }
-    }
-
-    #[test]
-    fn an_own_sentence_frame_reads_after_every_opening() {
-        assert_eq!(
-            share_frame(Level::Basic, 1, own_sentence_middle(Level::Basic)),
-            "Hi, everyone. My sentence is ___. I wrote it because ___. Thanks."
-        );
-        assert_eq!(
-            share_frame(Level::Standard, 2, own_sentence_middle(Level::Standard)),
-            "Here is my answer. My sentence is ___, and I wrote it because ___. Thank you."
-        );
-        assert_eq!(
-            share_frame(Level::Advanced, 3, own_sentence_middle(Level::Advanced)),
-            "I would like to present my answer. My sentence is ___. I wrote about this because \
-             ___, and it shows that ___. Thank you for considering my view."
-        );
-        // Every opening is still recognised when the model writes one anyway.
-        for level in Level::ALL {
-            for k in 0..20 {
-                assert_eq!(
-                    middle_only(&share_frame(level, k, "We say ___.")),
-                    "We say ___."
-                );
-            }
         }
     }
 
@@ -1333,15 +1188,17 @@ mod tests {
         assert_eq!(read.start[0], "Who or what is this sentence about?");
         assert_eq!(
             read.share,
-            "Hello, everyone. This sentence is about ___. It says that ___. Thank you."
+            "Hello, ___. This sentence is about ___. It says that ___. Thanks for listening. What \
+             about you?"
         );
         assert!(tier(0, 0, Level::Advanced).start.is_empty());
         // Each question of Find has help that fits it, and the openings take turns.
         for (i, share) in [
-            "Hi, everyone. My answer is ___. I can see this in sentence ___. Thanks.",
-            "Hi, class. The last sentence needs ___. I can see this in sentence ___. Thank you \
-             for listening.",
-            "Hello, class. My rule is ___. We use it when ___. Thanks for listening.",
+            "Hi there, ___. My answer is ___. I can see this in sentence ___. Thank you. Please \
+             tell me yours.",
+            "Good to see you, ___. The last sentence needs ___. I can see this in sentence ___. \
+             Thank you for your time. You go next.",
+            "Hello there, ___. My rule is ___. We use it when ___. That's all. Thank you. And you?",
         ]
         .into_iter()
         .enumerate()
@@ -1352,8 +1209,8 @@ mod tests {
         assert!(tier(3, 0, Level::Basic).share.contains("My answer is ___."));
         assert_eq!(
             tier(3, 1, Level::Advanced).share,
-            "Here is my idea. I chose ___. My reason is ___, and this shows that ___. Thank you \
-             for your attention."
+            "Hello again, ___. I chose ___. My reason is ___, and this shows that ___. Thank you \
+             very much. Your turn now."
         );
         // The 一般版 gets the same as waiting suggestions.
         let item = &after.blocks[2].items[1];
@@ -1493,7 +1350,7 @@ mod tests {
                 for i in &b.items {
                     help.extend(i.tiers.iter().flat_map(|t| t.start.clone()));
                     help.push(i.suggested_start.clone());
-                    // The openings and thanks are those of every sheet.
+                    // The words around the answer are those of every sheet.
                     let shares = i.tiers.iter().map(|t| &t.share);
                     help.extend(shares.chain([&i.suggested_share]).map(|s| middle_only(s)));
                 }
@@ -1511,6 +1368,29 @@ mod tests {
                     );
                 }
             }
+        }
+    }
+
+    #[test]
+    fn a_question_shared_aloud_has_its_lines_in_every_version() {
+        let mut c = one_version();
+        c.blocks[0].items[1].prompt = "Share two ideas with your partner.".into();
+        c.blocks[0].items[1].frame.clear();
+        let after = differentiate(&c);
+        let item = &after.blocks[0].items[1];
+        let shares = item.tiers.iter().map(|t| &t.share);
+        for share in shares.chain([&item.suggested_share]) {
+            let lines: Vec<&str> = share.lines().collect();
+            // The model's middle has room for one idea only.
+            assert_eq!(lines.len(), 6, "{share}");
+            assert!(lines[0].ends_with("I'd like to share two ideas with you."));
+            assert!(lines[2].starts_with("My second idea is ______."));
+            assert!(lines[5].starts_with("Partner: "));
+        }
+        for level in [Level::Basic, Level::Advanced] {
+            let sheet = project("T", &after, level, Audience::Student);
+            let printed = sheet.blocks[0].items[1].share.as_deref().unwrap();
+            assert_eq!(printed.lines().count(), 6, "{level:?}");
         }
     }
 

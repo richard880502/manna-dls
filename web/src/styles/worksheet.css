@@ -1295,6 +1295,11 @@ button.bloom-seg:focus-visible {
   font-style: italic;
 }
 
+/* A frame for sharing aloud has a line for each part (#687), as in the PDF and the DOCX. */
+.ws-frame-print {
+  white-space: pre-line;
+}
+
 /* ---------- 差異化學習單: a question's support in the version shown, and the version's code ---------- */
 .ws-tier .ws-answer {
   grid-column: 1 / -1;

@@ -483,7 +483,10 @@ fn docx_item(out: &mut String, it: &SheetItem, teacher: bool) {
     // One part under the question: its added mark, its bold label and its text.
     let part = |added: AddedPart, label: &str, text: &str| {
         let mut runs = docx_added_icon(it, added);
-        runs.extend([run(label, RunStyle::BOLD), run(text, RunStyle::default())]);
+        runs.extend([
+            run(label, RunStyle::BOLD),
+            run_lines(text, RunStyle::default()),
+        ]);
         para(&runs, &labelled)
     };
     if !it.start.is_empty() {

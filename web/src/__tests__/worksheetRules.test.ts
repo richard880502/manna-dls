@@ -5,7 +5,7 @@ import { LEVEL_MAX, TOTAL_MAX, TOTAL_MIN } from "../lib/bloom";
 import { MATERIAL_TEXT_MAX, MATERIAL_TITLE_MAX } from "../lib/materials";
 import {
   ANSWER_FORMATS, MAX_REMOVED_SCAFFOLDS, TIERED_FORMATS, answerLines, columnsFromPrompt, isPlaceholderHeading, optionLabel, parseWordList,
-  printedAnswer, printedOption, projectSheet, renumberRefs, usesChoices, withoutOwnNumber,
+  printedAnswer, printedOption, projectSheet, renumberRefs, shareCounts, usesChoices, withoutOwnNumber,
 } from "../lib/worksheet";
 import { worksheetContent, wsBlock, wsItem } from "../test/fixtures/worksheet";
 
@@ -58,6 +58,11 @@ describe("worksheet rules shared with Rust", () => {
 
   it.each(rules.word_lists)("reads a word list in $text", ({ text, expected }) => {
     expect(parseWordList(text)).toEqual(expected);
+  });
+
+  it.each(rules.share_counts)("counts what is shared in $prompt", ({ prompt, frame, expected }) => {
+    const counts = shareCounts(prompt, frame);
+    expect(counts && [counts.asked, counts.room]).toEqual(expected);
   });
 
   const lettered = worksheetContent(Array.from({ length: 60 }, (_, index) =>

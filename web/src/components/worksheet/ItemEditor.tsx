@@ -114,6 +114,7 @@ export function ItemEditor({
         <VersionHelp
           key={level}
           itemId={item.id}
+          prompt={prompt.trim() ? prompt : item.prompt}
           tier={made}
           no={no}
           level={level}
