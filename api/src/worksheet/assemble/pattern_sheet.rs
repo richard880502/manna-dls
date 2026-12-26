@@ -16,6 +16,8 @@ pub const AI_MARK: &str = "（AI 編寫）";
 const MSG_EMPTY: &str = "這一區沒有產生內容，可以按「重新產生」。";
 /// The one line that sends the students to the rule.
 pub const TURN_LINE: &str = "Turn to the last page. Compare your rule with it and correct yours.";
+/// What 「Read the Sentences」 asks of each sentence.
+pub const READ_QUESTION: &str = "What does this sentence say?";
 const SUPPORT_KIND: &str = "標示關鍵概念或字彙";
 /// Before a right and a wrong sentence: the tick and cross the PDF's own font has (it has no ✓
 /// and ✗).
@@ -272,7 +274,7 @@ impl PatternSheet<'_> {
                     PatternStep::Read,
                     i + 1,
                     AnswerFormat::Short,
-                    format!("{sentence}{at} What does this sentence say?"),
+                    format!("{sentence}{at} {READ_QUESTION}"),
                 )
             })
             .collect();

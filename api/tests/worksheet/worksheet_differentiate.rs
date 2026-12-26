@@ -215,6 +215,17 @@ async fn what_fails_falls_back_and_a_run_with_no_answer_saves_nothing() {
     assert_eq!(tiers[0]["level"], "basic");
     let share = tiers[0]["share"].as_str().unwrap();
     assert!(share.contains("My answer is ___ because ___."), "{share}");
+    // Copied letters come off the choices, and a step loses its wrong number of questions.
+    let first = &state["content"]["blocks"][0]["items"][0];
+    if first["answer_format"] == "選擇題" {
+        for o in tiers[1]["options"].as_array().unwrap() {
+            assert!(o.as_str().unwrap().starts_with("Arguably, "), "{o}");
+        }
+    }
+    let basic = app.sheet(&t, id, "basic", "student").await;
+    for b in basic["blocks"].as_array().unwrap() {
+        assert_eq!(b["steps"][0], "Read all the questions.", "{b}");
+    }
     let notices = state["content"]["notices"].to_string();
     assert!(
         notices.contains("第 1 題的基礎版用字沒有做好，先照一般版。"),

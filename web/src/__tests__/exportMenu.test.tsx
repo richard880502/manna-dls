@@ -81,6 +81,30 @@ describe("worksheet export", () => {
     expect(save).toHaveBeenCalledExactlyOnceWith(file.blob, file.filename);
   });
 
+  it("tells how many suggestions 一般版 is exported without, and never blocks", async () => {
+    const single = vi.spyOn(api, "exportWorksheet").mockResolvedValue({ blob: new Blob(["x"]), filename: "w.docx" });
+    const onTakeAll = vi.fn();
+    const suggestions = { waiting: 3, disabled: false, onTakeAll };
+    const { user } = setup({ suggestions });
+    await user.click(screen.getByRole("button", { name: "匯出" }));
+    expect(screen.getByText(/一般版還有 3 個建議沒有加入，匯出的檔案不會有這些內容。/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "全部加入" }));
+    expect(onTakeAll).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("checkbox", { name: "學生版 Word" })).toHaveFocus();
+    await user.click(screen.getByRole("checkbox", { name: "學生版 Word" }));
+    await user.click(screen.getByRole("button", { name: "下載" }));
+    expect(single).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["another version", { level: "basic" as const, suggestions: { waiting: 3, disabled: false, onTakeAll: vi.fn() } }],
+    ["nothing waiting", { suggestions: { waiting: 0, disabled: false, onTakeAll: vi.fn() } }],
+  ])("has no note for %s", async (_name, props) => {
+    const { user } = setup(props);
+    await user.click(screen.getByRole("button", { name: "匯出" }));
+    expect(screen.queryByText(/個建議沒有加入/)).not.toBeInTheDocument();
+  });
+
   it("waits for edits to save before downloading", async () => {
     const beforeExport = vi.fn().mockResolvedValue("還沒存好");
     const single = vi.spyOn(api, "exportWorksheet");

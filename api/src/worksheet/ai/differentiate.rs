@@ -16,11 +16,14 @@ use crate::audit::log_usage;
 use crate::error::{AppError, AppResult};
 use crate::progress::Step;
 use crate::text::{clip_chars, or_blank, or_none};
-use crate::worksheet::assemble::{option_label, project};
+use crate::worksheet::assemble::{printed_option, project};
 use crate::worksheet::checks::pattern_leak::{before_rule, LeakRule};
+use crate::worksheet::checks::pattern_words::{self, Slot};
 use crate::worksheet::checks::{evaluate_differentiate, DiffQuestion, Differentiated, Fallback};
 use crate::worksheet::differentiate::{self as df, RawDifferentiated};
-use crate::worksheet::{store, Audience, Block, Content, Item, Level, RealExample};
+use crate::worksheet::{
+    store, Audience, Block, Content, Item, Level, PatternStep, RealExample, WordStep,
+};
 use crate::AppState;
 
 pub const MSG_NOT_MADE: &str = "先把一般版做好，再做差異化學習單。";
@@ -112,7 +115,24 @@ fn chunks<'a>(
     out
 }
 
-fn question_of(block: &Block, item: &Item) -> DiffQuestion {
+/// Whether a question asks for a sentence of the student's own (#689).
+fn own_sentence(block: &Block, item: &Item) -> bool {
+    block.word_step == Some(WordStep::Write)
+        || block.pattern_step == Some(PatternStep::Use)
+        || df::asks_own_sentence(&item.prompt)
+}
+
+/// The fixed words of the pattern a 句型學習單 teaches; none on any other sheet.
+fn pattern_of(standard: &Content) -> Vec<Slot> {
+    let chosen = standard.chosen.as_ref();
+    chosen
+        .and_then(|c| c.settings.pattern.as_ref())
+        .map(|ask| pattern_words::fixed_words(&ask.pattern))
+        .unwrap_or_default()
+}
+
+/// `pattern`: [`pattern_of`] the sheet.
+fn question_of(block: &Block, item: &Item, pattern: &[Slot]) -> DiffQuestion {
     let tier = item.tier(Level::Standard);
     let mut answer = tier.map_or(item.answer.trim(), |t| t.answer.trim());
     if answer.is_empty() {
@@ -131,6 +151,13 @@ fn question_of(block: &Block, item: &Item) -> DiffQuestion {
         answer: answer.to_string(),
         has_hint: !item.hint.trim().is_empty(),
         has_frame: !item.frame.trim().is_empty(),
+        own_sentence: own_sentence(block, item),
+        targets: if block.word_step.is_some() {
+            df::quoted_words(&item.prompt)
+        } else {
+            Vec::new()
+        },
+        pattern: block.pattern_step.map(|_| pattern.to_vec()),
     }
 }
 
@@ -139,13 +166,16 @@ fn question_text(q: &DiffQuestion, item: &Item) -> String {
     if let Some(bloom) = item.bloom {
         text.push_str(&format!("，{}", bloom.label()));
     }
+    if q.own_sentence {
+        text.push_str("，學生自己造句");
+    }
     text.push_str(&format!("）\n  題目：{}", clip_chars(&q.prompt, 600)));
     if !q.options.is_empty() {
         let options: Vec<String> = q
             .options
             .iter()
             .enumerate()
-            .map(|(i, o)| format!("{} {}", option_label(i), clip_chars(o, 200)))
+            .map(|(i, o)| printed_option(&clip_chars(o, 200), i))
             .collect();
         text.push_str(&format!("\n  選項：{}", options.join(" ")));
     }
@@ -178,7 +208,9 @@ fn objective_words(run: &Run, standard: &Content) -> Vec<String> {
     df::objective_words(&standard.objectives, &run.input.worksheet.settings)
 }
 
-fn block_text(b: &Block) -> String {
+/// A block with its number of questions: one call may have only some of them. `steps_written`: an
+/// earlier call wrote its steps.
+fn block_text(b: &Block, count: usize, steps_written: bool) -> String {
     let steps: Vec<&str> = b
         .scaffolds
         .iter()
@@ -186,11 +218,16 @@ fn block_text(b: &Block) -> String {
         .flat_map(|s| s.steps.iter().map(String::as_str))
         .collect();
     format!(
-        "區塊 {}：{}\n  作答指示：{}\n  步驟：{}",
+        "區塊 {}：{}\n  題數：{count}\n  作答指示：{}\n  步驟：{}{}",
         b.id,
         or_blank(b.title.trim()),
         or_none(&clip_chars(b.instructions.trim(), 300)),
         or_none(&clip_chars(&steps.join(" / "), 600)),
+        if steps_written {
+            "\n  這一區的 steps 已經寫好，這一次不用寫"
+        } else {
+            ""
+        },
     )
 }
 
@@ -210,6 +247,7 @@ struct Written {
 async fn write(run: &Run, job_id: i64, standard: &Content) -> AppResult<Written> {
     let printed = numbers(standard);
     let words = objective_words(run, standard);
+    let pattern = pattern_of(standard);
     let chunks = chunks(standard, &printed);
     let mut all = Written {
         calls: chunks.len(),
@@ -219,8 +257,10 @@ async fn write(run: &Run, job_id: i64, standard: &Content) -> AppResult<Written>
         run.progress
             .count(JobStep::Versions.as_str(), i, chunks.len())
             .await;
-        let questions: Vec<DiffQuestion> =
-            chunk.iter().map(|(b, item)| question_of(b, item)).collect();
+        let questions: Vec<DiffQuestion> = chunk
+            .iter()
+            .map(|(b, item)| question_of(b, item, &pattern))
+            .collect();
         let nos: Vec<usize> = questions.iter().map(|q| printed[&q.id]).collect();
         let ids: Vec<String> = questions.iter().map(|q| q.id.clone()).collect();
         let mut blocks: Vec<&Block> = Vec::new();
@@ -229,7 +269,21 @@ async fn write(run: &Run, job_id: i64, standard: &Content) -> AppResult<Written>
                 blocks.push(b);
             }
         }
-        let block_ids: Vec<String> = blocks.iter().map(|b| b.id.clone()).collect();
+        let count = |b: &Block| {
+            b.items
+                .iter()
+                .filter(|i| printed.contains_key(&i.id))
+                .count()
+        };
+        // The steps are the block's: the first call that has it writes them.
+        let steps_written =
+            |b: &Block| all.out.steps.contains_key(&b.id) || all.out.fixed_steps.contains(&b.id);
+        let step_blocks: Vec<(String, usize)> = blocks
+            .iter()
+            .filter(|b| !steps_written(b))
+            .map(|b| (b.id.clone(), count(b)))
+            .collect();
+        let step_ids: Vec<String> = step_blocks.iter().map(|(id, _)| id.clone()).collect();
         let vars: HashMap<&'static str, String> = HashMap::from([
             ("passage_numbered", run.input.worksheet.material.numbered()),
             (
@@ -245,7 +299,7 @@ async fn write(run: &Run, job_id: i64, standard: &Content) -> AppResult<Written>
                 "block_context",
                 blocks
                     .iter()
-                    .map(|b| block_text(b))
+                    .map(|b| block_text(b, count(b), steps_written(b)))
                     .collect::<Vec<_>>()
                     .join("\n"),
             ),
@@ -264,8 +318,9 @@ async fn write(run: &Run, job_id: i64, standard: &Content) -> AppResult<Written>
             "task": df::KEY,
             "questions": questions.iter().map(|q| json!({
                 "id": q.id, "prompt": q.prompt, "options": q.options,
+                "own_sentence": q.own_sentence,
             })).collect::<Vec<Value>>(),
-            "blocks": block_ids,
+            "blocks": step_ids,
             "run_no": run.run_no,
         });
         let result = run_step(
@@ -274,12 +329,12 @@ async fn write(run: &Run, job_id: i64, standard: &Content) -> AppResult<Written>
             job_id,
             StepCall {
                 vars,
-                schema: df::schema(&ids, &block_ids),
+                schema: df::schema(&ids, &step_ids),
                 fake_context,
                 max_tokens: df::max_tokens(ids.len()),
                 supplied_material_id: None,
             },
-            |raw: &RawDifferentiated| evaluate_differentiate(raw, &questions, &nos, &block_ids),
+            |raw: &RawDifferentiated| evaluate_differentiate(raw, &questions, &nos, &step_blocks),
         )
         .await?;
         match result {
@@ -311,15 +366,10 @@ fn unanswered(standard: &Content, ids: &[String]) -> Vec<df::Made> {
     standard
         .blocks
         .iter()
-        .flat_map(|b| b.items.iter())
-        .filter(|i| ids.contains(i.id.as_str()))
-        .map(|i| {
-            let tier = |level| crate::worksheet::ItemTier {
-                level,
-                answer: i.answer.clone(),
-                share: df::fallback_middle(level).to_string(),
-                ..Default::default()
-            };
+        .flat_map(|b| b.items.iter().map(move |i| (b, i)))
+        .filter(|(_, i)| ids.contains(i.id.as_str()))
+        .map(|(b, i)| {
+            let tier = |level| df::fallback_tier(level, &i.answer, own_sentence(b, i));
             df::Made {
                 id: i.id.clone(),
                 basic: tier(Level::Basic),
@@ -396,7 +446,8 @@ fn assembled(run: &Run, latest: &Content, written: &Written, from: i32) -> Conte
 }
 
 /// 自己找規則: what a version added above the rule and would tell it comes off again. The steps
-/// there are never sent to the model; a block the teacher added may be.
+/// there are never sent to the model and their fixed help tells nothing; a block the teacher
+/// added may be sent.
 fn keep_rule_hidden(before: &Content, content: &mut Content) {
     let Some(rule) = LeakRule::of(before) else {
         return;
@@ -494,4 +545,69 @@ pub(super) async fn generate(run: &Run, job_id: i64, generating: bool) -> AppRes
     )
     .await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_model_is_told_the_blocks_questions_and_which_are_own_sentences() {
+        let block = |step| Block {
+            id: "b1".into(),
+            word_step: step,
+            ..Block::default()
+        };
+        let text = block_text(&block(None), 8, false);
+        assert!(
+            text.contains("題數：8") && !text.contains("已經寫好"),
+            "{text}"
+        );
+        assert!(block_text(&block(None), 8, true).contains("steps 已經寫好"));
+
+        let item = |prompt: &str| Item {
+            id: "q1".into(),
+            prompt: prompt.into(),
+            options: vec!["(A) pay for".into()],
+            answer_format: Some("選擇題".into()),
+            ..Item::default()
+        };
+        let word = item("What does \"eventual\" mean here?");
+        let q = question_of(&block(Some(WordStep::Guess)), &word, &[]);
+        assert!(!q.own_sentence);
+        assert_eq!(q.targets, ["eventual"]);
+        let text = question_text(&q, &word);
+        assert!(text.contains("選項：(A) pay for"), "{text}");
+        assert!(!text.contains("學生自己造句"), "{text}");
+        assert!(question_of(&block(None), &word, &[]).targets.is_empty());
+        assert!(q.pattern.is_none());
+        // A step where the students use the pattern knows its fixed words.
+        let mut sheet = Content::default();
+        assert!(pattern_of(&sheet).is_empty());
+        let mut chosen = crate::worksheet::Chosen::default();
+        chosen.settings.pattern = Some(crate::worksheet::PatternAsk {
+            pattern: "so + adj. + that".into(),
+            ..Default::default()
+        });
+        sheet.chosen = Some(chosen);
+        let practice = Block {
+            pattern_step: Some(PatternStep::Practice),
+            ..Block::default()
+        };
+        assert_eq!(
+            question_of(&practice, &word, &pattern_of(&sheet)).pattern,
+            Some(vec![vec!["so".to_string()], vec!["that".to_string()]])
+        );
+
+        let q = question_of(
+            &block(Some(WordStep::Write)),
+            &item("Try \"eventual\"."),
+            &[],
+        );
+        assert!(q.own_sentence);
+        let own = item("Write your own sentence with \"eventual\".");
+        let q = question_of(&block(None), &own, &[]);
+        assert!(q.own_sentence);
+        assert!(question_text(&q, &own).contains("學生自己造句"));
+    }
 }

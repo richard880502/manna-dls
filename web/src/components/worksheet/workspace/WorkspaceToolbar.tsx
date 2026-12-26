@@ -1,6 +1,6 @@
 import { useRef, useState, type ReactNode } from "react";
 import type { WsAudience, WsLevel } from "../../../api/types";
-import { levelWithCode, versionCode } from "../../../lib/worksheet";
+import { decideSuggestions, levelWithCode, versionCode, waitingSuggestions } from "../../../lib/worksheet";
 import { ErrorText } from "../../common";
 import { ExportMenu } from "../ExportMenu";
 import { SheetAudiencePicker } from "../SheetViewPicker";
@@ -116,6 +116,11 @@ export function WorkspaceToolbar({
             beforeExport={ws.flush}
             onError={setExportError}
             footnote="Word 可再編輯；參考答案只在教師版。"
+            suggestions={{
+              waiting: waitingSuggestions(state.content),
+              disabled: locked,
+              onTakeAll: () => ws.setContent((c) => decideSuggestions(c, true)),
+            }}
             triggerClassName="ws-bar-tool"
           />
         </div>

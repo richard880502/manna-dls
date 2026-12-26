@@ -6,7 +6,8 @@ use std::collections::HashMap;
 
 use super::{
     answer_lines, bank_text, frame_shown, hint_shown, layout_of, letter, support_heading,
-    without_heading, Sheet, SheetBlock, SheetGloss, SheetItem, SheetSupport, SheetTable, SheetWord,
+    without_heading, without_option_label, Sheet, SheetBlock, SheetGloss, SheetItem, SheetSupport,
+    SheetTable, SheetWord,
 };
 #[cfg(test)]
 use super::{attach_scaffolds, text_units, UnitKind, EXIT_ID, WARMUP_ID};
@@ -152,7 +153,9 @@ fn project_item(
             with_full_stops(
                 options
                     .iter()
-                    .map(|o| refs(o.trim()))
+                    .enumerate()
+                    // The sheet letters the choices; a letter stored with one is not printed twice.
+                    .map(|(at, o)| refs(without_option_label(o, at).trim()))
                     .filter(|o| !o.is_empty())
                     .collect(),
             )

@@ -939,6 +939,20 @@ prompt key：`worksheet_bloom_level`、`worksheet_bloom_check`、`worksheet_task
 
 三版問同一件事，不降低思考層次；開始與分享不透露答案；AI 不加克漏字與字庫（原有的填空題保留）。分享句型的開場與感謝詞由程式加上，同一版裡不重複。語言目標指定的字詞（引號裡的字，或 because、so、as a result 等連接詞）列在基礎版與進階版的字詞表。兩版的區塊步驟只寫操作（讀題、作答、和誰分享）。
 
+**要學生自己造句的題目**（#689）：單字學習單的 `write`、句型學習單的 `use`，或題目自己要學生造句（`differentiate::asks_own_sentence`：「Write your own sentence with …」「"waste": write a sentence about …」「Use the whole phrase "pay for" to write a sentence.」；「Answer in complete sentences.」不算）。三版的分享句型（一般版是建議）中間由程式寫，不用模型寫的，所以不會出現目標單字或寫好的句子：
+
+| 版本 | 中間的句子 |
+|---|---|
+| 基礎版 | My sentence is \_\_\_. I wrote it because \_\_\_. |
+| 一般版（建議） | My sentence is \_\_\_, and I wrote it because \_\_\_. |
+| 進階版 | My sentence is \_\_\_. I wrote about this because \_\_\_, and it shows that \_\_\_. |
+
+基礎版的幫助放在「怎麼開始」：模型寫 2–3 個幫學生想內容的問題，沒過檢查就用固定的兩個（Who is in your sentence?／Where are you, and what happens?），不另外提醒老師。
+
+**基礎版的中文註解**（#689）：不論模型怎麼寫，都存成半形括號、前後各一個空格，例如「The badges (徽章) are …」（標點前不空格）；題目、選項、引導問題都一樣。單字學習單的註解全部拿掉（會說出單字的意思）；句型學習單緊接在句型固定字後面的註解也拿掉（會說明句型）。進階版沒有中文註解。
+
+一般版的建議在編輯器裡逐題「加入」「不用」，或在版本分頁下方「全部加入」「全部不用」：只改一次內容、存成一版。匯出一般版時還有建議沒加入，匯出視窗會提醒（不擋匯出）。已經存好的差異化學習單不會重寫。
+
 ## 資料
 
 ```ts
@@ -963,7 +977,7 @@ interface WsSheetItem { /* … */ start?: string[]; share?: string }
 
 投影（預覽、DOCX、PDF）每一版每一題：
 
-1. 有這一版的 tier：題目與選項用 tier 的（沒有就用題目本身的），印 tier 的開始與分享；舊的支持照舊印。
+1. 有這一版的 tier：題目與選項用 tier 的（沒有就用題目本身的；選項開頭存了自己位置的代號時不重複印），印 tier 的開始與分享；舊的支持照舊印。
 2. 沒有 tier 而 `differentiated_from` 有值（例如之後才加的題目）：每一版都印題目自己的提示與句型。
 3. 其他：照原本的規則。
 
@@ -973,8 +987,8 @@ interface WsSheetItem { /* … */ start?: string[]; share?: string }
 
 ## 模型呼叫（`worksheet_differentiate`）
 
-- 只送一般版：教材、學習目標、班級特性、教師的要求、這幾題的區塊（標題、作答指示、步驟）與題目（含一般版的提示與句型）。每次最多 5 題、盡量整區一起，依序呼叫；`max_tokens` = 600 + 700 × 題數（1500–6000）。鷹架 `SC-WS-DIFFERENTIATE`。
-- 檢查（`worksheet::checks::evaluate_differentiate`）：每一題都有兩版；改寫保留人名、數字與空格、是英文（老師用中文寫的題目與選項要照樣是中文，翻譯題才不會寫出答案）；選項數相同；引導問題 2–3 個、不含空格、不寫答案位置與答案；分享句型有空格。沒過修復一次，仍不過的部分各自退回。
+- 只送一般版：教材、學習目標、班級特性、教師的要求、這幾題的區塊（標題、作答指示、步驟）與題目（含一般版的提示與句型）。每次最多 5 題、盡量整區一起，依序呼叫；一區的題目分在好幾次時，每次都寫明這一區共幾題，步驟只由第一次成功的呼叫寫（之後的 schema 沒有 `steps`）；`max_tokens` = 600 + 700 × 題數（1500–6000）。鷹架 `SC-WS-DIFFERENTIATE`。
+- 檢查（`worksheet::checks::evaluate_differentiate`）：每一題都有兩版；改寫保留人名、數字與空格、是英文（老師用中文寫的題目與選項要照樣是中文，翻譯題才不會寫出答案）；選項數相同；選項開頭抄來的代號（「(A)」）先拿掉再比對；引導問題 2–3 個、不含空格、不寫答案位置與答案；分享句型有空格，不含單字題引號裡的字，也不寫出大部分的答案；句型學習單 `practice`、`use` 有參考答案的題目，兩版的改寫不可以比一般版更接近答案（見「句型學習單」）；步驟寫的題數要等於這一區的題數（「all three prompts」）。沒過修復一次，仍不過的部分各自退回（題數不對的步驟只拿掉數字，例如「all the prompts」）。提示詞第 2 版：Migration `0131_differentiate_rules.sql`。
 - `output = "tiered"`（教學套件的學習單）：`bloom`、`bloom_check` 之後接 `differentiate`，同一次做完；一般版先存一版，兩版另存一版，通知只送一次。
 
 ## 學生版只印 A／B／C（T0、T9）
@@ -1018,7 +1032,7 @@ interface WsSheetBlock { /* …既有欄位… */
 
 ## 測試用假模型
 
-`worksheet_differentiate`：兩版的題目是原題加一句開頭（人名、數字、空格不變），選項同樣加一個字；兩個引導問題、各版一段分享中段、一般版的建議、每區三個步驟。`FAKE_DIFF_BAD`：每一次呼叫第一題的基礎版題目是中文、只有一個選項與一個引導問題、分享沒有空格。`FAKE_BLOCK`：不回任何題目。
+`worksheet_differentiate`：兩版的題目是原題加一句開頭（人名、數字、空格不變），選項同樣加一個字；兩個引導問題、各版一段分享中段、一般版的建議、每區三個步驟。`FAKE_DIFF_BAD`：每一次呼叫第一題的基礎版題目是中文、只有一個選項與一個引導問題、分享沒有空格；進階版選項帶著代號，每區第一個步驟寫「all 99 questions」。`FAKE_BLOCK`：不回任何題目。
 
 ---
 
@@ -1119,7 +1133,7 @@ interface WsJob { step: /* …既有… */ | "pattern"; }
 
 ## 步驟
 
-全部是 `kind = "activity"` 的區塊。學生版全是英文，只有 Manna 寫的例句後面有「（AI 編寫）」。
+全部是 `kind = "activity"` 的區塊。學生版全是英文，只有 Manna 寫的例句後面有「（AI 編寫）」，差異化後的基礎版難字附中文。
 
 | `pattern_step` | 內容 |
 |---|---|
@@ -1152,7 +1166,15 @@ interface WsJob { step: /* …既有… */ | "pattern"; }
 
 **重新產生單一區塊**：`read`、`rule`、`share` 由程式重建（版本原因 `edit`，`action = "rebuild_pattern_step"`），其他重跑一次呼叫、只取那一區；沒有可用的內容就保留原本的。用的是 `content.chosen.settings.pattern`。`look` 重做後錯句換了，規則頁的例句、錯句和說明跟著換（老師改過的不動；原本沒有的會補上）。
 
-**差異化學習單**：只有 `practice`、`use` 做三版，其他步驟三版相同、不送給模型。
+**差異化學習單**（#689）：
+
+- `practice`、`use` 的題目送給模型改寫。基礎版保留中文註解。改寫不可以比一般版的題目更接近參考答案。有下面任一種情況就請模型修正一次，仍不符合就用一般版的題目，`content.notices` 告訴老師：
+  - 用了一般版的題目沒有、答案要用的句型固定字（`checks::pattern_words::fixed_words`）。to、that、so 這類常用字，要前面或後面的字也和答案一樣才算。
+  - 和答案連續相同的字，比一般版的題目多 3 個以上。
+- `read`、`find`、`check` 的題目三版用字相同、不送給模型（真實的例句不能改寫）。「怎麼開始」「怎麼分享」由程式依步驟和題目寫（`differentiate::fixed_help`）：基礎版有兩個引導問題和分享句型，進階版有分享句型，一般版是建議。老師改成選擇題或是非題的題目，分享句型是「I chose \_\_\_. My reason is \_\_\_.」。這些句子不說出句型、規則或答案。
+- `read`、`look`、`find`、`check` 沒有步驟時，兩版各加三個固定的操作步驟；老師自己寫了步驟，三版都印老師的。
+- `rule` 不是題目，什麼都不加。`share` 也不加：它唯一的題目就是和同學分享，三版已經有同一個句型（My sentence is … It means …）。
+- 老師挑的考題（在 `practice`）照原文印、不送給模型，「怎麼開始」「怎麼分享」也由程式寫（`differentiate::fixed_help`）。
 
 ## `POST /api/pattern-suggestions`
 

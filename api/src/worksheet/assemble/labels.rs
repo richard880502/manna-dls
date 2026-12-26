@@ -97,26 +97,30 @@ pub fn printed_option(text: &str, index: usize) -> String {
     )
 }
 
-/// The answer of a 選擇題 as the teacher version prints it: with the label of the choice it is
-/// (「(B) London」), so the key matches the letters on the sheet. Answers are stored as the
-/// choice's text (checks.rs); one written with a label of its own, in another case, or without
-/// the full stop its choice prints with (`with_full_stops`), is still recognised. Any other
-/// answer, and the answer of every other format, prints as it is.
-pub fn printed_answer(format: Option<&str>, answer: &str, options: &[String]) -> String {
-    if format != Some(FMT_CHOICE) {
-        return answer.to_string();
-    }
+/// Which choice an answer is. Answers are stored as the choice's text (checks.rs); one written
+/// with a label of its own, in another case, or without the full stop its choice prints with
+/// (`with_full_stops`), is still recognised.
+pub fn choice_of(answer: &str, options: &[String]) -> Option<usize> {
     let plain = |text: &str| text.trim().trim_end_matches('.').to_lowercase();
     let bare = plain(split_option_label(answer).map_or(answer, |(_, rest)| rest));
-    options
-        .iter()
-        .enumerate()
-        .map(|(i, o)| (i, without_option_label(o, i).trim()))
-        .find(|(_, o)| !o.is_empty() && plain(o) == bare)
-        .map_or_else(
-            || answer.to_string(),
-            |(i, o)| format!("{} {o}", option_label(i)),
-        )
+    options.iter().enumerate().position(|(i, o)| {
+        let o = without_option_label(o, i).trim();
+        !o.is_empty() && plain(o) == bare
+    })
+}
+
+/// The answer of a 選擇題 as the teacher version prints it: with the label of the choice it is
+/// (「(B) London」), so the key matches the letters on the sheet. Any other answer, and the
+/// answer of every other format, prints as it is.
+pub fn printed_answer(format: Option<&str>, answer: &str, options: &[String]) -> String {
+    match choice_of(answer, options).filter(|_| format == Some(FMT_CHOICE)) {
+        Some(i) => format!(
+            "{} {}",
+            option_label(i),
+            without_option_label(&options[i], i).trim()
+        ),
+        None => answer.to_string(),
+    }
 }
 
 pub(crate) fn letter(index: usize) -> String {

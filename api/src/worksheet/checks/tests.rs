@@ -1363,6 +1363,19 @@ fn chinese_glosses_are_taken_out_of_a_word_bank() {
             .as_deref(),
         Some("Word Bank: behavior, automatic, effort (try)")
     );
+    // The words around a gloss the model wrote without spaces stay two words (#689).
+    for (glossed, plain) in [
+        (
+            "The badges(徽章)are identical（相同的）to ours.",
+            "The badges are identical to ours.",
+        ),
+        ("behavior (行為), automatic", "behavior, automatic"),
+        ("uniforms（制服） without", "uniforms without"),
+        ("Is it loud（吵的）?", "Is it loud?"),
+        ("Fill in the badge(徽章)___.", "Fill in the badge ___."),
+    ] {
+        assert_eq!(without_cjk_glosses(glossed).as_deref(), Some(plain));
+    }
     assert_eq!(without_cjk_glosses("請用這個句型 (frame)"), None);
     assert_eq!(without_cjk_glosses("(行為)"), None);
     assert_eq!(without_cjk_glosses("unclosed (行為"), None);

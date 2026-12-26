@@ -11,12 +11,14 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use super::assemble::hint_shown;
+use super::assemble::pattern_sheet::READ_QUESTION;
 use super::checks::without_cjk_glosses;
 use super::from_text;
 use super::tiered::student_order_for;
 use super::{
-    Block, Content, Item, ItemTier, Level, Objective, Scaffold, ScaffoldType, Settings,
-    KIND_EXAMPLE, KIND_FRAMES, KIND_STEPS, KIND_WORD_LIST,
+    AnswerFormat, Block, Content, Item, ItemTier, Level, Objective, PatternStep, Scaffold,
+    ScaffoldType, Settings, FMT_CHOICE, FMT_TRUE_FALSE, KIND_EXAMPLE, KIND_FRAMES, KIND_STEPS,
+    KIND_WORD_LIST,
 };
 use crate::ai::schema::{enum_of, obj, s_max, strings_max};
 use crate::lesson_text::ObjectiveType;
@@ -51,6 +53,227 @@ pub fn fallback_middle(level: Level) -> &'static str {
         Level::Advanced => "The text shows that ___ because ___. As a result, ___.",
         _ => "My answer is ___ because ___.",
     }
+}
+
+/// The middle of the share frame under a question that asks for the student's own sentence
+/// (#689). Written here, not by the model, whose frames wrote the sentence and left the student a
+/// blank to fill. The words are ones a word list does not teach.
+pub fn own_sentence_middle(level: Level) -> &'static str {
+    match level {
+        Level::Basic => "My sentence is ___. I wrote it because ___.",
+        Level::Standard => "My sentence is ___, and I wrote it because ___.",
+        Level::Advanced => {
+            "My sentence is ___. I wrote about this because ___, and it shows that ___."
+        }
+    }
+}
+
+/// The 怎麼開始 of such a question in the 基礎版, when the written lines did not pass.
+pub const OWN_SENTENCE_START: [&str; 2] = [
+    "Who is in your sentence?",
+    "Where are you, and what happens?",
+];
+
+/// A 基礎版 or 進階版 without anything the model wrote: the 一般版's words and a fixed frame.
+pub fn fallback_tier(level: Level, answer: &str, own_sentence: bool) -> ItemTier {
+    ItemTier {
+        level,
+        answer: answer.to_string(),
+        share: if own_sentence {
+            own_sentence_middle(level)
+        } else {
+            fallback_middle(level)
+        }
+        .to_string(),
+        start: if own_sentence && level == Level::Basic {
+            OWN_SENTENCE_START.map(str::to_string).to_vec()
+        } else {
+            Vec::new()
+        },
+        ..ItemTier::default()
+    }
+}
+
+/// 怎麼開始 and 怎麼分享 of a question every version asks in the same words (句型學習單, #689).
+struct FixedHelp {
+    /// The two guiding questions of the 基礎版.
+    start: [&'static str; 2],
+    /// The hint suggested to the 一般版.
+    hint: &'static str,
+    /// The middle of the share frame: 基礎版, 一般版 (suggested), 進階版.
+    share: [&'static str; 3],
+}
+
+/// The help of a question of a 句型學習單 the model does not write versions of: the steps that are
+/// the same in all versions, and the exam questions the teacher picked for Practice. Most of these
+/// stand before the rule, so they say nothing about it, and they avoid the words that are patterns
+/// themselves (because, which, the same as …). `None` on The Rule, which asks nothing, and on
+/// Share with a Partner: its only question is what to say to the partner and has its frame in
+/// every version already.
+fn fixed_help(step: PatternStep, item: &Item) -> Option<FixedHelp> {
+    let format = item.format();
+    let closed = [FMT_CHOICE, FMT_TRUE_FALSE];
+    let help = match step {
+        PatternStep::Rule | PatternStep::Share => return None,
+        // The program's questions are open; the teacher may have made one a choice.
+        _ if format
+            .as_ref()
+            .is_some_and(|f| closed.contains(&f.as_str())) =>
+        {
+            FixedHelp {
+                start: [
+                    "What does the question ask about?",
+                    "Which sentence on this sheet can help you?",
+                ],
+                hint: "Read the sentences again before you choose.",
+                share: [
+                    "I chose ___. My reason is ___.",
+                    "I chose ___, and my reason is ___.",
+                    "I chose ___. My reason is ___, and this shows that ___.",
+                ],
+            }
+        }
+        PatternStep::Read if item.prompt.trim_end().ends_with(READ_QUESTION) => FixedHelp {
+            start: [
+                "Who or what is this sentence about?",
+                "What happens, or what is it like?",
+            ],
+            hint: "First find who or what the sentence is about.",
+            share: [
+                "This sentence is about ___. It says that ___.",
+                "This sentence is about ___, and it says that ___.",
+                "This sentence is about ___. It says that ___, and this shows that ___.",
+            ],
+        },
+        // 「Write the rule in your own words.」
+        PatternStep::Find if format == Some(AnswerFormat::Table) => FixedHelp {
+            start: [
+                "What do you see in every sentence?",
+                "When do people say sentences like these?",
+            ],
+            hint: "Use your answers to the questions above.",
+            share: [
+                "My rule is ___. We use it when ___.",
+                "My rule is ___, and we use it when ___.",
+                "My rule is ___. We use it when ___, and sentence ___ shows this.",
+            ],
+        },
+        // 「What is missing in the last sentence?」
+        PatternStep::Find if item.prompt.to_lowercase().contains("missing") => FixedHelp {
+            start: [
+                "What does the last sentence try to say?",
+                "How do the correct sentences say it?",
+            ],
+            hint: "Read the last sentence and a correct one side by side.",
+            share: [
+                "The last sentence needs ___. I can see this in sentence ___.",
+                "The last sentence needs ___, and I can see this in sentence ___.",
+                "The last sentence needs ___. I can see this in sentence ___, and this shows that \
+                 ___.",
+            ],
+        },
+        PatternStep::Find => FixedHelp {
+            start: [
+                "What do you see in sentence 1?",
+                "What do you see again in the other sentences?",
+            ],
+            hint: "Underline what you see again and again.",
+            share: [
+                "My answer is ___. I can see this in sentence ___.",
+                "My answer is ___, and I can see this in sentence ___.",
+                "My answer is ___. I can see this in sentence ___, and this shows that ___.",
+            ],
+        },
+        PatternStep::Read
+        | PatternStep::Look
+        | PatternStep::Check
+        | PatternStep::Practice
+        | PatternStep::Use => FixedHelp {
+            start: [
+                "What does the question ask about?",
+                "Which sentence on this sheet can help you?",
+            ],
+            hint: "Read the sentences again before you answer.",
+            share: [
+                "My answer is ___. I can see this in ___.",
+                "My answer is ___, and I can see this in ___.",
+                "My answer is ___. I can see this in ___, and this shows that ___.",
+            ],
+        },
+    };
+    Some(help)
+}
+
+/// Both versions of such a question: the 一般版's words with the fixed help.
+fn fixed_versions(step: PatternStep, item: &Item) -> Option<Made> {
+    let help = fixed_help(step, item)?;
+    let [basic, standard, advanced] = help.share;
+    let tier = |level, share: &str| ItemTier {
+        level,
+        answer: item.answer.clone(),
+        share: share.to_string(),
+        ..ItemTier::default()
+    };
+    Some(Made {
+        id: item.id.clone(),
+        basic: ItemTier {
+            start: help.start.map(str::to_string).to_vec(),
+            ..tier(Level::Basic, basic)
+        },
+        advanced: tier(Level::Advanced, advanced),
+        suggested_start: help.hint.to_string(),
+        suggested_share: standard.to_string(),
+    })
+}
+
+/// How to work through such a step, for the two versions; what to look for is not said.
+fn fixed_steps(step: PatternStep) -> Option<[&'static str; 3]> {
+    match step {
+        PatternStep::Read => Some([
+            "Read each sentence slowly.",
+            "Write what it says in your own words.",
+            "Share your answer with a partner.",
+        ]),
+        PatternStep::Look => Some([
+            "Read the sentences aloud.",
+            "Underline what you see again and again.",
+            "Show a partner what you found.",
+        ]),
+        PatternStep::Find => Some([
+            "Go back to the sentences.",
+            "Answer the questions one by one.",
+            "Share your answers with a partner.",
+        ]),
+        PatternStep::Check => Some([
+            "Read each question.",
+            "Write a short answer.",
+            "Tell a partner how you know.",
+        ]),
+        PatternStep::Rule | PatternStep::Share | PatternStep::Practice | PatternStep::Use => None,
+    }
+}
+
+/// A prompt that asks for a sentence of the student's own: 「Write your own sentence with …」,
+/// 「"waste": write a sentence about …」, 「Use the whole phrase "pay for" to write a sentence.」
+static OWN_SENTENCE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r#"(?ix)
+        \b(?:write|make|create|compose|use)\b[^.?!]*?
+            \b(?:your\s+own\s+(?:\w+\s+)?sentences?|sentences?\s+of\s+your\s+own)\b
+        | \b(?:write|make|create|compose)\s+(?:a|one)\s+(?:\w+\s+){0,2}sentence,?\s+
+            (?:with|using|about|that\s+(?:uses|has|includes))\b
+        | \buse\s+(?:(?:the|this|these)\s+(?:\w+\s+)?(?:words?|phrases?|patterns?)\b[^.?!]*?
+                |["“'‘][^"”'’]+["”'’]\s+)
+            (?:to\s+(?:write|make)|in)\s+(?:a|one)\s+(?:\w+\s+)?sentence\b
+        | 造句 | 造一個?句"#,
+    )
+    .expect("valid regex")
+});
+
+/// Whether a question's prompt asks the student to write a sentence of their own. A question
+/// that is only answered in sentences (「Answer in complete sentences.」) does not.
+pub fn asks_own_sentence(prompt: &str) -> bool {
+    OWN_SENTENCE.is_match(prompt)
 }
 
 // ---------------------------------------------------------------- what the model writes
@@ -111,29 +334,29 @@ fn version_schema(with_start: bool) -> Value {
 }
 
 /// Exactly the questions `ids` with their two versions and suggestions, and the steps of
-/// `blocks`. Every string and array is capped.
+/// `blocks` (no `steps` at all when an earlier call wrote them). Every string and array is capped.
 pub fn schema(ids: &[String], blocks: &[String]) -> Value {
     let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
     let blocks: Vec<&str> = blocks.iter().map(String::as_str).collect();
-    obj(vec![
-        (
-            "items",
-            json!({
-                "type": "array",
-                "items": obj(vec![
-                    ("id", enum_of(&ids)),
-                    ("basic", version_schema(true)),
-                    ("advanced", version_schema(false)),
-                    ("standard", obj(vec![
-                        ("start", s_max(START_CHARS)),
-                        ("share_middle", s_max(SHARE_CHARS)),
-                    ])),
-                ]),
-                "minItems": ids.len(),
-                "maxItems": ids.len(),
-            }),
-        ),
-        (
+    let mut fields = vec![(
+        "items",
+        json!({
+            "type": "array",
+            "items": obj(vec![
+                ("id", enum_of(&ids)),
+                ("basic", version_schema(true)),
+                ("advanced", version_schema(false)),
+                ("standard", obj(vec![
+                    ("start", s_max(START_CHARS)),
+                    ("share_middle", s_max(SHARE_CHARS)),
+                ])),
+            ]),
+            "minItems": ids.len(),
+            "maxItems": ids.len(),
+        }),
+    )];
+    if !blocks.is_empty() {
+        fields.push((
             "steps",
             json!({
                 "type": "array",
@@ -147,8 +370,9 @@ pub fn schema(ids: &[String], blocks: &[String]) -> Value {
                 "minItems": blocks.len(),
                 "maxItems": blocks.len(),
             }),
-        ),
-    ])
+        ));
+    }
+    obj(fields)
 }
 
 /// Output budget of one call of `count` questions.
@@ -256,7 +480,7 @@ const BASIC_THANKS: [&str; 4] = [
 const STANDARD_OPENINGS: [&str; 5] = [
     "I'd like to share my answer.",
     "Let me share my idea.",
-    "Here is what I think.",
+    "Here is my answer.",
     "I want to tell you my answer.",
     "Let me explain my answer.",
 ];
@@ -270,7 +494,7 @@ const ADVANCED_OPENINGS: [&str; 5] = [
     "Here is my idea.",
     "I would like to share my view.",
     "Allow me to explain my thinking.",
-    "Here is what I concluded.",
+    "I would like to present my answer.",
     "Let me present my response.",
 ];
 const ADVANCED_THANKS: [&str; 4] = [
@@ -403,6 +627,16 @@ static LINKED: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(&format!(r"(?i)\b(?:{})\b", words.join("|"))).expect("valid regex")
 });
 
+/// The words and short phrases a prompt puts in quotes: the word a vocabulary question is about.
+pub fn quoted_words(prompt: &str) -> Vec<String> {
+    QUOTED
+        .captures_iter(prompt)
+        .filter_map(|c| c.iter().skip(1).flatten().next())
+        .map(|m| m.as_str().trim().to_string())
+        .filter(|w| PHRASE.is_match(w))
+        .collect()
+}
+
 /// The words and phrases the 語言目標 name (quoted ones and known linking words), in order.
 pub fn objective_words(objectives: &[Objective], settings: &Settings) -> Vec<String> {
     let mut texts: Vec<&str> = settings.language_objective.as_deref().into_iter().collect();
@@ -503,8 +737,11 @@ fn add_versions(item: &mut Item, made: &Made, k: usize) {
 }
 
 /// The 差異化學習單: `standard` (from [`standard_only`]) with the two versions of `made` on its
-/// questions, matched by id (a question `made` does not have gets none), each block's `steps`
-/// for them, and the words the 語言目標 name. `from` is the version they were made from.
+/// questions, matched by id (a question `made` does not have gets none, on a 句型學習單 the
+/// program's help), each block's `steps`
+/// for them, and the words the 語言目標 name. A fixed step whose words are the same in every
+/// version gets the program's own help on a 句型學習單, and none on a 單字學習單. `from` is the
+/// version they were made from.
 pub fn with_versions(
     standard: Content,
     made: &[Made],
@@ -520,15 +757,18 @@ pub fn with_versions(
     out.differentiated_from = Some(from);
     let mut k = 0;
     for b in &mut out.blocks {
-        // The fixed steps every version prints the same.
+        // The fixed steps whose questions every version asks in the same words.
         let same = b.same_in_all_versions();
+        let pattern_step = b.pattern_step.filter(|_| same);
         for item in &mut b.items {
             item.levels = Level::ALL.to_vec();
             if let Some(made) = made.get(item.id.as_str()).filter(|_| !same) {
                 add_versions(item, made, k);
-                if b.word_step.is_some() || b.pattern_step.is_some() {
+                if b.word_step.is_some() {
                     english_only_versions(item);
                 }
+            } else if let Some(made) = b.pattern_step.and_then(|s| fixed_versions(s, item)) {
+                add_versions(item, &made, k);
             }
             if let Some(org) = &mut item.organizer {
                 for cell in org.sections.iter_mut().flat_map(|s| s.cells.iter_mut()) {
@@ -540,8 +780,14 @@ pub fn with_versions(
             // The numbers the share frames take turns by.
             k += usize::from(b.enabled);
         }
+        // A step that is the same in all versions keeps the steps the teacher gave it.
+        let mut has_steps = false;
         for s in &mut b.scaffolds {
             if s.kind_type == ScaffoldType::Procedural {
+                if pattern_step.is_some() {
+                    s.levels = Level::ALL.to_vec();
+                    has_steps = true;
+                }
                 continue;
             }
             // Every question of the other two versions has its own Share.
@@ -554,11 +800,22 @@ pub fn with_versions(
                 Level::ALL.to_vec()
             };
         }
-        if !b.items.is_empty() && !same {
-            let lines = steps
-                .get(&b.id)
-                .cloned()
-                .unwrap_or_else(|| FALLBACK_STEPS.map(str::to_string).to_vec());
+        let lines = if same {
+            // Steps alone would make an empty block print.
+            let empty = b.items.is_empty() && b.scaffolds.is_empty();
+            pattern_step
+                .and_then(fixed_steps)
+                .filter(|_| !has_steps && !empty)
+                .map(|lines| lines.map(str::to_string).to_vec())
+        } else {
+            (!b.items.is_empty()).then(|| {
+                steps
+                    .get(&b.id)
+                    .cloned()
+                    .unwrap_or_else(|| FALLBACK_STEPS.map(str::to_string).to_vec())
+            })
+        };
+        if let Some(lines) = lines {
             b.scaffolds.push(Scaffold::procedural(
                 format!("{}-dv", b.id),
                 KIND_STEPS,
@@ -583,8 +840,8 @@ pub fn with_versions(
     out
 }
 
-/// The fixed-step sheets are all English: the Chinese glosses a 基礎版 adds come off again, and a
-/// wording with other Chinese is not used.
+/// A 單字學習單 is all English, as a gloss could tell a word's meaning: the Chinese glosses a
+/// 基礎版 adds come off again, and a wording with other Chinese is not used.
 fn english_only_versions(item: &mut Item) {
     let english = |text: &str| without_cjk_glosses(text).unwrap_or_default();
     for t in &mut item.tiers {
@@ -598,14 +855,26 @@ fn english_only_versions(item: &mut Item) {
         } else {
             Vec::new()
         };
+        t.start = t.start.iter().map(|l| english(l)).collect();
+        t.start.retain(|l| !l.is_empty());
+        if let Some(share) = without_cjk_glosses(&t.share) {
+            t.share = share;
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::worksheet::assemble::{project, Sheet};
-    use crate::worksheet::{Audience, BlockKind, Bloom, Gloss, Origin, SupportKind};
+    use crate::worksheet::assemble::{printed_answer, printed_option, project, Sheet};
+    use crate::worksheet::checks::pattern_leak::LeakRule;
+    use crate::worksheet::checks::pattern_words::{
+        fixed_words, in_order, is_everyday_word, is_fixed_word, word_spans,
+    };
+    use crate::worksheet::{
+        Audience, BlockKind, Bloom, Chosen, Gloss, Origin, PatternApproach, PatternAsk,
+        SupportKind, WordStep,
+    };
 
     fn item(id: &str, levels: &[Level]) -> Item {
         Item {
@@ -833,6 +1102,33 @@ mod tests {
     }
 
     #[test]
+    fn choices_saved_with_their_letters_print_them_once() {
+        let mut c = differentiate(&one_version());
+        let item = &mut c.blocks[0].items[0];
+        item.answer_format = Some("選擇題".into());
+        item.options = ["pay for", "care for", "wait"].map(str::to_string).to_vec();
+        item.tiers[0].options = ["(A) pay for", "(B) look after", "(A) again"]
+            .map(str::to_string)
+            .to_vec();
+        item.tiers[0].answer = "(B) look after".into();
+        let sheet = project("T", &c, Level::Basic, Audience::Teacher);
+        let printed = &sheet.blocks[0].items[0];
+        let lines: Vec<String> = printed
+            .options
+            .iter()
+            .enumerate()
+            .map(|(i, o)| printed_option(o, i))
+            .collect();
+        // 「(A) again」 is the third choice's own text.
+        assert_eq!(lines, ["(A) pay for", "(B) look after", "(C) (A) again"]);
+        let answer = printed.answer.as_deref().unwrap();
+        assert_eq!(
+            printed_answer(Some("選擇題"), answer, &printed.options),
+            "(B) look after"
+        );
+    }
+
+    #[test]
     fn suggestions_only_fill_what_is_missing() {
         let mut c = one_version();
         c.blocks[0].items[0].hint.clear();
@@ -879,6 +1175,297 @@ mod tests {
             middle_only("Here is my idea. The data would show ___. Thanks for listening."),
             "The data would show ___."
         );
+    }
+
+    #[test]
+    fn a_prompt_that_asks_for_a_sentence_of_the_students_own_is_known() {
+        for own in [
+            "\"waste\": write a sentence about something you waste at home.",
+            "Write your own sentence with \"protect\".",
+            "Write one sentence using so … that",
+            "Write a true sentence about your school day.",
+            "Use the whole phrase \"pay for\" to write a sentence.",
+            "Use “eventual” in a sentence.",
+            "Make two sentences of your own with the pattern.",
+            "用 waste 造句。",
+        ] {
+            assert!(asks_own_sentence(own), "{own}");
+        }
+        for not in [
+            "Answer in complete sentences.",
+            "Write two sentences to explain why Wei-ting counted.",
+            "Write one sentence that explains why the shop closed.",
+            "Why did the shop close? Answer in one sentence.",
+            "Which sentence is about the shop?",
+            "Explain it in your own words. Use one sentence.",
+            "Use details from the text to write one sentence.",
+            "Read your own sentence to your partner.",
+        ] {
+            assert!(!asks_own_sentence(not), "{not}");
+        }
+    }
+
+    #[test]
+    fn an_own_sentence_frame_reads_after_every_opening() {
+        assert_eq!(
+            share_frame(Level::Basic, 1, own_sentence_middle(Level::Basic)),
+            "Hi, everyone. My sentence is ___. I wrote it because ___. Thanks."
+        );
+        assert_eq!(
+            share_frame(Level::Standard, 2, own_sentence_middle(Level::Standard)),
+            "Here is my answer. My sentence is ___, and I wrote it because ___. Thank you."
+        );
+        assert_eq!(
+            share_frame(Level::Advanced, 3, own_sentence_middle(Level::Advanced)),
+            "I would like to present my answer. My sentence is ___. I wrote about this because \
+             ___, and it shows that ___. Thank you for considering my view."
+        );
+        // Every opening is still recognised when the model writes one anyway.
+        for level in Level::ALL {
+            for k in 0..20 {
+                assert_eq!(
+                    middle_only(&share_frame(level, k, "We say ___.")),
+                    "We say ___."
+                );
+            }
+        }
+    }
+
+    /// A 句型學習單 of `pattern` with a question of every kind its fixed steps ask.
+    fn pattern_sheet(pattern: &str, approach: PatternApproach) -> Content {
+        let s = [Level::Standard];
+        let ask = |step: PatternStep, prompts: &[&str]| Block {
+            id: format!("ps-{step:?}").to_lowercase(),
+            title: "Part A".into(),
+            pattern_step: Some(step),
+            items: prompts
+                .iter()
+                .enumerate()
+                .map(|(i, prompt)| Item {
+                    prompt: prompt.to_string(),
+                    hint: String::new(),
+                    frame: String::new(),
+                    ..item(&format!("{step:?}-i{i}"), &s)
+                })
+                .collect(),
+            ..Block::default()
+        };
+        let box_of = |id: &str| Scaffold {
+            heading: Some("Examples".into()),
+            ..verbal(id, "標示關鍵概念或字彙", "1. It rained.", &s)
+        };
+        let mut look = ask(PatternStep::Look, &[]);
+        look.scaffolds = vec![box_of("look-s1")];
+        let mut find = ask(
+            PatternStep::Find,
+            &[
+                "Which words do you see in every sentence?",
+                "What is missing in the last sentence?",
+                "Write the rule in your own words.",
+            ],
+        );
+        find.items[2].answer_format = Some(AnswerFormat::Table);
+        let mut check = ask(PatternStep::Check, &["Do we see a dog?", "One day or two?"]);
+        check.items[1].answer_format = Some(AnswerFormat::Choice);
+        check.items[1].options = vec!["One".into(), "Two".into()];
+        let mut share = ask(PatternStep::Share, &["Read one of your sentences."]);
+        share.items[0].frame = "My sentence is ______.".into();
+        let mut rule = ask(PatternStep::Rule, &[]);
+        rule.scaffolds = vec![box_of("rule-s1")];
+        let mut out = Content {
+            levels: s.to_vec(),
+            blocks: vec![
+                ask(
+                    PatternStep::Read,
+                    &[&format!("\"It rained.\" (Paragraph 1) {READ_QUESTION}")],
+                ),
+                look,
+                find,
+                check,
+                ask(PatternStep::Practice, &["Join the two sentences."]),
+                share,
+                rule,
+            ],
+            ..Content::default()
+        };
+        let mut chosen = Chosen::default();
+        chosen.settings.pattern = Some(PatternAsk {
+            pattern: pattern.into(),
+            form: format!("Use {pattern} in a sentence."),
+            approach,
+            ..PatternAsk::default()
+        });
+        out.chosen = Some(chosen);
+        out
+    }
+
+    fn versions_of(c: &Content) -> Content {
+        with_versions(standard_only(c), &[], &HashMap::new(), &[], 1)
+    }
+
+    #[test]
+    fn the_same_questions_of_a_pattern_sheet_get_fixed_help() {
+        let before = pattern_sheet("more + noun + than", PatternApproach::Discover);
+        let after = versions_of(&before);
+        assert_eq!(standard_sheet(&after), standard_sheet(&before));
+        let tier = |b: usize, i: usize, level| {
+            let item = &after.blocks[b].items[i];
+            item.tier(level).cloned().expect("a version")
+        };
+        let read = tier(0, 0, Level::Basic);
+        assert_eq!((read.prompt.as_str(), read.options.len()), ("", 0));
+        assert_eq!(read.answer, "Because it rained.");
+        assert_eq!(read.start[0], "Who or what is this sentence about?");
+        assert_eq!(
+            read.share,
+            "Hello, everyone. This sentence is about ___. It says that ___. Thank you."
+        );
+        assert!(tier(0, 0, Level::Advanced).start.is_empty());
+        // Each question of Find has help that fits it, and the openings take turns.
+        for (i, share) in [
+            "Hi, everyone. My answer is ___. I can see this in sentence ___. Thanks.",
+            "Hi, class. The last sentence needs ___. I can see this in sentence ___. Thank you \
+             for listening.",
+            "Hello, class. My rule is ___. We use it when ___. Thanks for listening.",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            assert_eq!(tier(2, i, Level::Basic).share, share);
+            assert_eq!(tier(2, i, Level::Basic).start.len(), 2);
+        }
+        assert!(tier(3, 0, Level::Basic).share.contains("My answer is ___."));
+        assert_eq!(
+            tier(3, 1, Level::Advanced).share,
+            "Here is my idea. I chose ___. My reason is ___, and this shows that ___. Thank you \
+             for your attention."
+        );
+        // The 一般版 gets the same as waiting suggestions.
+        let item = &after.blocks[2].items[1];
+        assert!(item.hint.is_empty() && item.frame.is_empty());
+        assert!(item
+            .suggested_share
+            .contains("The last sentence needs ___, and I can see this in sentence ___."));
+        assert!(!item.suggested_start.is_empty());
+        // A question of Practice the model did not write (an exam question the teacher picked)
+        // keeps its words and gets the program's help.
+        let picked = tier(4, 0, Level::Basic);
+        assert_eq!((picked.prompt.as_str(), picked.start.len()), ("", 2));
+        assert!(picked.share.contains("My answer is ___."));
+        // Share with a Partner has its frame in every version; The Rule asks nothing.
+        for b in &after.blocks[5..] {
+            assert!(b.items.iter().all(|i| i.tiers.is_empty()), "{}", b.id);
+            assert!(b.scaffolds.iter().all(|s| s.steps.is_empty()), "{}", b.id);
+        }
+        for b in &after.blocks[..4] {
+            let steps: Vec<_> = b.scaffolds.iter().filter(|s| !s.steps.is_empty()).collect();
+            assert_eq!(steps.len(), 1, "{}", b.id);
+            assert_eq!(steps[0].levels, [Level::Basic, Level::Advanced]);
+        }
+        // Again: nothing twice.
+        assert_eq!(versions_of(&after).blocks, after.blocks);
+    }
+
+    #[test]
+    fn the_teachers_steps_stay_and_an_empty_step_stays_empty() {
+        let mut c = pattern_sheet("more + noun + than", PatternApproach::Discover);
+        c.blocks[0].scaffolds.push(Scaffold::procedural(
+            "t1".into(),
+            KIND_STEPS,
+            vec!["Listen first.".into()],
+            &[Level::Standard],
+        ));
+        c.blocks[3].items.clear();
+        let after = versions_of(&c);
+        assert_eq!(after.blocks[0].scaffolds.len(), 1);
+        assert_eq!(after.blocks[0].scaffolds[0].levels, Level::ALL);
+        assert!(after.blocks[3].scaffolds.is_empty());
+        // The fixed steps of a 單字學習單 have no versions at all.
+        let mut c = one_version();
+        c.blocks[0].word_step = Some(WordStep::Rate);
+        let after = differentiate(&c);
+        assert!(after.blocks[0].items.iter().all(|i| i.tiers.is_empty()));
+        assert_eq!(after.blocks[0].scaffolds.len(), 3);
+    }
+
+    #[test]
+    fn the_fixed_help_says_nothing_about_the_rule() {
+        for pattern in [
+            "more + noun + than",
+            "as + adj. + as",
+            "the same as",
+            "be identical to",
+            "similar to that of",
+            "so + adj. + that + S + V",
+            "such + noun + that",
+            "too … to",
+            "adj. + enough + to V",
+            "not only … but also …",
+            "not … until …",
+            "neither … nor …",
+            "either … or …",
+            "because of",
+            "because",
+            "in order to",
+            "although + S + V",
+            "despite + V-ing",
+            "unless + S + V",
+            "used to + V",
+            "would rather … than …",
+            "had better + V",
+            "It is … that …",
+            "If + S + had + p.p., S + would have + p.p.",
+            "by the time",
+            "no sooner … than …",
+            "the + comparative, the + comparative",
+            "prevent … from + V-ing",
+            "instead of",
+            ", which + V",
+            "twice as … as",
+            "compared with",
+            "no matter how",
+            "as if",
+            "past perfect",
+        ] {
+            let before = pattern_sheet(pattern, PatternApproach::Discover);
+            let after = versions_of(&before);
+            let rule = LeakRule::of(&before).expect("the students find the rule");
+            assert!(!rule.adds_leak(&before, &after), "{pattern}");
+            let fixed = fixed_words(pattern);
+            let mut help: Vec<String> = Vec::new();
+            for b in &after.blocks[..4] {
+                help.extend(b.scaffolds.iter().flat_map(|s| s.steps.clone()));
+                for i in &b.items {
+                    help.extend(i.tiers.iter().flat_map(|t| t.start.clone()));
+                    help.push(i.suggested_start.clone());
+                    // The openings and thanks are those of every sheet.
+                    let shares = i.tiers.iter().map(|t| &t.share);
+                    help.extend(shares.chain([&i.suggested_share]).map(|s| middle_only(s)));
+                }
+            }
+            for text in &help {
+                assert!(
+                    fixed.len() < 2 || !in_order(text, &fixed),
+                    "{pattern}: {text}"
+                );
+                for (_, _, word) in word_spans(text) {
+                    let mut telling = fixed.iter().flatten().filter(|w| !is_everyday_word(w));
+                    assert!(
+                        !telling.any(|w| is_fixed_word(&word, w)),
+                        "{pattern}: {text}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_call_whose_blocks_have_their_steps_is_not_asked_for_them() {
+        let ids = ["q1".to_string()];
+        assert!(schema(&ids, &["b1".to_string()])["properties"]
+            .get("steps")
+            .is_some());
+        assert!(schema(&ids, &[])["properties"].get("steps").is_none());
     }
 
     #[test]

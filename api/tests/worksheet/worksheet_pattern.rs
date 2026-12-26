@@ -441,57 +441,137 @@ async fn an_older_sheet_gets_a_wrong_sentence_when_look_closely_is_made_again() 
     assert!(find.contains("What is missing in the last sentence?"));
 }
 
+/// The questions of a step on one version's sheet.
+fn questions<'a>(sheet: &'a Value, title: &str) -> &'a Vec<Value> {
+    let blocks = sheet["blocks"].as_array().unwrap();
+    let block = blocks
+        .iter()
+        .find(|b| b["title"].as_str().unwrap().ends_with(title))
+        .unwrap_or_else(|| panic!("no {title}: {sheet}"));
+    block["items"].as_array().unwrap()
+}
+
 #[tokio::test]
-async fn a_differentiated_sheet_changes_only_the_practice_and_the_tasks() {
+async fn a_differentiated_sheet_rewords_the_practice_and_helps_with_every_question() {
     let app = test_app!();
     let t = app.teacher("T-PAT-6", "general").await;
-    let state = made(&app, &t, "discover", "").await;
-    let id = state["id"].as_i64().unwrap();
-    let next = app.differentiate(&t, id).await;
-    assert_eq!(
-        next["content"]["levels"],
-        json!(["basic", "standard", "advanced"])
-    );
-    for step in ["read", "find", "check", "share"] {
-        for item in block(&next, step)["items"].as_array().unwrap() {
-            assert!(item.get("tiers").is_none_or(|t| t == &json!([])), "{item}");
+    for approach in ["discover", "rule_first"] {
+        let discover = approach == "discover";
+        let state = made(&app, &t, approach, "").await;
+        let id = state["id"].as_i64().unwrap();
+        let next = app.differentiate(&t, id).await;
+        assert_eq!(
+            next["content"]["levels"],
+            json!(["basic", "standard", "advanced"])
+        );
+        assert_eq!(next["content"]["notices"], state["content"]["notices"]);
+        // What was sent: the answers that came back are for the practice and the tasks alone.
+        let sent: Vec<Value> = sqlx::query_scalar(
+            "SELECT output FROM ai_interactions
+              WHERE worksheet_id = $1 AND module = 'worksheet_differentiate'",
+        )
+        .bind(id)
+        .fetch_all(&app.db)
+        .await
+        .unwrap();
+        let asked: std::collections::BTreeSet<String> = sent
+            .iter()
+            .flat_map(|o| o["items"].as_array().unwrap())
+            .map(|i| i["id"].as_str().unwrap().to_string())
+            .collect();
+        let practised: std::collections::BTreeSet<String> = ["practice", "use"]
+            .into_iter()
+            .flat_map(|step| block(&next, step)["items"].as_array().unwrap())
+            .map(|i| i["id"].as_str().unwrap().to_string())
+            .collect();
+        assert_eq!(asked, practised);
+
+        let mut sheets = Vec::new();
+        for level in ["basic", "standard", "advanced"] {
+            let student = app.sheet(&t, id, level, "student").await;
+            if discover {
+                assert_hidden(&Value::Array(
+                    student["blocks"].as_array().unwrap()[..4].to_vec(),
+                ));
+                assert_eq!(student["last_page"]["title"], "The Rule");
+            }
+            for format in ["docx", "pdf"] {
+                for audience in ["student", "teacher"] {
+                    let r = app.export_worksheet(&t, id, format, level, audience).await;
+                    assert!(r.body.len() > 1000);
+                }
+            }
+            sheets.push(student);
+        }
+        let [basic, standard, advanced] = &sheets[..] else {
+            unreachable!()
+        };
+        // The same words in every version, with help of the program's.
+        let fixed: &[&str] = if discover {
+            &[
+                "Read the Sentences",
+                "Find the Rule",
+                "Check Your Understanding",
+            ]
+        } else {
+            &["Read the Sentences", "Check Your Understanding"]
+        };
+        for title in fixed {
+            let plain = questions(standard, title);
+            assert!(!plain.is_empty());
+            for (i, q) in plain.iter().enumerate() {
+                let (b, a) = (&questions(basic, title)[i], &questions(advanced, title)[i]);
+                assert_eq!(b["prompt"], q["prompt"]);
+                assert_eq!(a["prompt"], q["prompt"]);
+                assert_eq!(b["start"].as_array().unwrap().len(), 2, "{b}");
+                assert!(a["start"].as_array().is_none_or(Vec::is_empty), "{a}");
+                assert!(q["share"].is_null(), "{q}");
+                for shared in [b, a] {
+                    assert!(shared["share"].as_str().unwrap().contains("___"));
+                }
+            }
+        }
+        for step in fixed_steps(discover) {
+            for item in block(&next, step)["items"].as_array().unwrap() {
+                assert!(item["suggested_start"].is_string(), "{item}");
+                assert!(item["suggested_share"].is_string(), "{item}");
+            }
+        }
+        // The 基礎版 keeps its glosses, apart from the words around them.
+        let practice = if discover {
+            "Compare and Practice"
+        } else {
+            "Practice"
+        };
+        for (b, a) in questions(basic, practice)
+            .iter()
+            .zip(questions(advanced, practice))
+        {
+            let prompt = b["prompt"].as_str().unwrap();
+            assert!(
+                prompt.starts_with("Think (想想看) about this: "),
+                "{prompt}"
+            );
+            assert!(a["prompt"].as_str().unwrap().is_ascii(), "{a}");
+        }
+        // The sharing step and the rule are the same in all versions.
+        let share = "Share with a Partner";
+        assert_eq!(questions(basic, share), questions(standard, share));
+        assert_eq!(questions(advanced, share), questions(standard, share));
+        if discover {
+            assert_eq!(basic["last_page"], standard["last_page"]);
+        } else {
+            assert_eq!(basic["blocks"][1], standard["blocks"][1]);
         }
     }
-    // What was sent: the answers that came back are for the practice and the tasks alone.
-    let sent: Vec<Value> = sqlx::query_scalar(
-        "SELECT output FROM ai_interactions
-          WHERE worksheet_id = $1 AND module = 'worksheet_differentiate'",
-    )
-    .bind(id)
-    .fetch_all(&app.db)
-    .await
-    .unwrap();
-    let asked: std::collections::BTreeSet<String> = sent
-        .iter()
-        .flat_map(|o| o["items"].as_array().unwrap())
-        .map(|i| i["id"].as_str().unwrap().to_string())
-        .collect();
-    let practised: std::collections::BTreeSet<String> = ["practice", "use"]
-        .into_iter()
-        .flat_map(|step| block(&next, step)["items"].as_array().unwrap())
-        .map(|i| i["id"].as_str().unwrap().to_string())
-        .collect();
-    assert_eq!(asked, practised);
-    let mut sheets = Vec::new();
-    for level in ["basic", "standard", "advanced"] {
-        let student = app.sheet(&t, id, level, "student").await;
-        assert_hidden(&Value::Array(
-            student["blocks"].as_array().unwrap()[..4].to_vec(),
-        ));
-        assert_eq!(student["last_page"]["title"], "The Rule");
-        sheets.push(student);
+}
+
+fn fixed_steps(discover: bool) -> &'static [&'static str] {
+    if discover {
+        &["read", "find", "check"]
+    } else {
+        &["read", "check"]
     }
-    for at in [0, 1, 2, 3, 6] {
-        assert_eq!(sheets[0]["blocks"][at], sheets[1]["blocks"][at], "{at}");
-        assert_eq!(sheets[2]["blocks"][at], sheets[1]["blocks"][at], "{at}");
-    }
-    assert_eq!(sheets[0]["last_page"], sheets[1]["last_page"]);
-    assert_ne!(sheets[0]["blocks"][4], sheets[1]["blocks"][4]);
 }
 
 #[tokio::test]

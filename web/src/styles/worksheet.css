@@ -1277,6 +1277,11 @@ button.bloom-seg:focus-visible {
   font-size: var(--text-sm);
 }
 
+/* All of them at once, a line of its own under the version tabs (#689). */
+.ws-suggest-all {
+  flex-basis: 100%;
+}
+
 .ws-hint-print {
   margin-top: var(--space-2xs);
   color: var(--color-ink-2);

@@ -18,7 +18,16 @@ import { versionLabel } from "../components/worksheet/VersionHistory";
 import { editorBlockText } from "../lib/blockText";
 import { prepConfig } from "../lib/prep";
 import { autosaveConfig } from "../lib/useAutosave";
-import { emptySettings, levelWithCode, madeTier, projectSheet, versionCode } from "../lib/worksheet";
+import {
+  decideSuggestions,
+  emptySettings,
+  levelWithCode,
+  madeTier,
+  projectSheet,
+  versionCode,
+  versionOptions,
+  waitingSuggestions,
+} from "../lib/worksheet";
 import { worksheetContent, worksheetState, wsBlock, wsItem, wsSheet } from "../test/fixtures/worksheet";
 import { worksheetServer } from "../test/fixtures/worksheetServer";
 import { mockWorksheetApi as mockApi } from "../test/fixtures/prep";
@@ -266,6 +275,46 @@ describe("差異化學習單: the three versions", () => {
     expect(within(screen.getByRole("combobox", { name: "作答方式 1" })).getByRole("option", { name: "選擇題" })).toBeInTheDocument();
   });
 
+  // 句型學習單: the server words these questions once and adds the program's own help (#689).
+  it("a fixed step asked in the same words still shows its help in every version", async () => {
+    const all: WsLevel[] = ["basic", "standard", "advanced"];
+    const sheet = worksheetContent(
+      [
+        wsBlock("ps-find", {
+          title: "Part C · Find the Rule",
+          pattern_step: "find",
+          items: [
+            wsItem("f1", "What is missing in the last sentence?", {
+              answer_format: "簡答題",
+              levels: all,
+              suggested_start: "Read a correct one.",
+              suggested_share: "Here is my answer. The last sentence needs ___.",
+              tiers: [
+                tier("basic", { start: ["What does it say?", "How do the others say it?"], share: "Hi, class. It needs ___." }),
+                tier("advanced", { share: "Here is my idea. It needs ___." }),
+              ],
+            }),
+          ],
+        }),
+      ],
+      { levels: all, differentiated_from: 1 },
+    );
+    worksheetServer(state(sheet));
+    const user = userEvent.setup();
+    renderApp("/worksheets/5");
+    expect(await screen.findByText("Read a correct one.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "加入怎麼分享建議 1" })).toBeInTheDocument();
+    expect(waitingSuggestions(sheet)).toBe(2);
+
+    await user.click(tabs().getByRole("tab", { name: /^基礎版/ }));
+    expect(box("題目 1")).toHaveValue("What is missing in the last sentence?");
+    expect(box("怎麼開始 1")).toHaveValue("What does it say?\nHow do the others say it?");
+    expect(box("怎麼分享 1")).toHaveValue("Hi, class. It needs ___.");
+    await user.click(tabs().getByRole("tab", { name: /^進階版/ }));
+    expect(box("題目 1")).toHaveValue("What is missing in the last sentence?");
+    expect(box("怎麼分享 1")).toHaveValue("Here is my idea. It needs ___.");
+  });
+
   it("editing a version leaves the 一般版 as it was", async () => {
     const srv = worksheetServer(state(threeVersions()));
     const user = userEvent.setup();
@@ -335,6 +384,60 @@ describe("差異化學習單: the three versions", () => {
     expect(item.suggested_start).toBeUndefined();
     expect(item.suggested_share).toBeUndefined();
     expect(item.frame).toBe("");
+  });
+
+  it("全部加入 takes every waiting suggestion in one saved change and keeps the focus", async () => {
+    const two = threeVersions();
+    two.blocks[0]!.items.push({ ...differentiatedItem(), id: "q2", frame: "We think ___." });
+    const srv = worksheetServer(state(two));
+    const user = userEvent.setup();
+    renderApp("/worksheets/5");
+    expect(await screen.findByText(/還有 3 個建議沒有加入。/)).toBeInTheDocument();
+    // On 一般版 only.
+    await user.click(tabs().getByRole("tab", { name: "基礎版（B）" }));
+    expect(screen.queryByRole("button", { name: "全部加入" })).not.toBeInTheDocument();
+    await user.click(tabs().getByRole("tab", { name: "一般版（C）" }));
+    await user.click(screen.getByRole("button", { name: "全部加入" }));
+    expect(screen.queryByText(/個建議沒有加入/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/AI 建議/)).not.toBeInTheDocument();
+    expect(tabs().getByRole("tab", { name: "一般版（C）" })).toHaveFocus();
+    await settle();
+    expect(srv.saves.filter((s) => s.content)).toHaveLength(1);
+    const items = srv.saves[0]!.content!.blocks[0]!.items;
+    expect(items.map((i) => [i.hint, i.frame])).toEqual([
+      ["Think about what Wei-ting counted.", "I'd like to share. We could count ___."],
+      ["Think about what Wei-ting counted.", "We think ___."],
+    ]);
+    expect(items[0]!.suggested_start).toBeUndefined();
+    expect(items[0]!.suggested_share).toBeUndefined();
+  });
+
+  it("全部不用 drops them all in one saved change", async () => {
+    const srv = worksheetServer(state(threeVersions()));
+    const user = userEvent.setup();
+    renderApp("/worksheets/5");
+    await user.click(await screen.findByRole("button", { name: "全部不用" }));
+    expect(screen.queryByText(/個建議沒有加入/)).not.toBeInTheDocument();
+    await settle();
+    expect(srv.saves.filter((s) => s.content)).toHaveLength(1);
+    const item = lastItem(srv.saves)!;
+    expect([item.hint ?? "", item.frame]).toEqual(["", ""]);
+    expect(item.suggested_start).toBeUndefined();
+    expect(item.suggested_share).toBeUndefined();
+  });
+
+  it("匯出 says what waits on 一般版 and can take it first", async () => {
+    const srv = worksheetServer(state(threeVersions()));
+    const user = userEvent.setup();
+    renderApp("/worksheets/5");
+    await screen.findByRole("tablist", { name: "版本" });
+    await user.click(screen.getByRole("button", { name: "匯出" }));
+    const dialog = within(screen.getByRole("dialog", { name: /^匯出/ }));
+    expect(dialog.getByText(/一般版還有 2 個建議沒有加入，匯出的檔案不會有這些內容。/)).toBeInTheDocument();
+    await user.click(dialog.getByRole("button", { name: "全部加入" }));
+    expect(dialog.queryByText(/個建議沒有加入/)).not.toBeInTheDocument();
+    await settle();
+    expect(lastItem(srv.saves)?.hint).toBe("Think about what Wei-ting counted.");
   });
 
   it("a question added later has no parts: every version shows the 一般版", async () => {
@@ -421,6 +524,31 @@ describe("差異化學習單: rules", () => {
       tiers: [tier("basic", {}), tier("standard", {}), tier("advanced", {})],
     });
     expect(madeTier(old, "basic")).toBeUndefined();
+  });
+
+  it("counts only the suggestions the 一般版 shows", () => {
+    expect(waitingSuggestions(threeVersions())).toBe(2);
+    // A frame of her own, and a question whose 一般版 has the old support: nothing waits there.
+    const item = differentiatedItem();
+    const mixed = threeVersions();
+    mixed.blocks[0]!.items = [
+      { ...item, frame: "We think ___." },
+      { ...item, id: "q2", tiers: [...item.tiers!, tier("standard", { support_kind: "sentence_starter" })] },
+    ];
+    // A block switched off is not on the sheet.
+    mixed.blocks.push(wsBlock("b2", { enabled: false, items: [{ ...item, id: "q3" }] }));
+    expect(waitingSuggestions(mixed)).toBe(1);
+    const after = decideSuggestions(mixed, true);
+    expect(after.blocks[0]!.items[0]!.hint).toBe("Think about what Wei-ting counted.");
+    expect(after.blocks[0]!.items[1]).toBe(mixed.blocks[0]!.items[1]);
+    expect(after.blocks[1]!.items[0]).toBe(mixed.blocks[1]!.items[0]);
+  });
+
+  it("a version's choices saved with their letters show them once", () => {
+    const item = standardItem();
+    const lettered = tier("basic", { options: ["(A) pay for", "(B) look after", "(A) and (B)"] });
+    // Only the letter of that very position goes.
+    expect(versionOptions(item, lettered)).toEqual(["pay for", "look after", "(A) and (B)"]);
   });
 
   it("複製 copies the words of the version shown", () => {

@@ -20,6 +20,7 @@ export function ExportMenu({
   beforeExport,
   onError,
   footnote,
+  suggestions,
   triggerClassName = "secondary-button small-button",
 }: {
   worksheetId: number;
@@ -30,6 +31,8 @@ export function ExportMenu({
   beforeExport?: () => Promise<string | null | undefined | void>;
   onError: (message: string | null) => void;
   footnote?: string;
+  /** Manna's suggestions still waiting on 一般版: said before 一般版 is exported without them (#689). */
+  suggestions?: { waiting: number; disabled: boolean; onTakeAll: () => void };
   /** The trigger's look; a toolbar passes its own (#570). */
   triggerClassName?: string;
 }) {
@@ -40,6 +43,7 @@ export function ExportMenu({
   const [activity, setActivity] = useState(false);
   const [activityError, setActivityError] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
+  const choices = useRef<HTMLFieldSetElement>(null);
   const returnFocus = useCallback(() => trigger.current, []);
 
   useEffect(() => {
@@ -107,7 +111,7 @@ export function ExportMenu({
           onClose={() => setOpen(false)}
           returnFocus={returnFocus}
         >
-          <fieldset className="ws-export-choices">
+          <fieldset className="ws-export-choices" ref={choices}>
             <legend>要匯出的項目</legend>
             {ITEMS.map(({ id, label }) => (
               <label key={id}>
@@ -127,6 +131,23 @@ export function ExportMenu({
             列印時附上課文
           </label>
           <p className="quiet-note">預設不附：課文可能有著作權，只在需要時附上。</p>
+          {suggestions && level === "standard" && suggestions.waiting > 0 && (
+            <p className="ws-suggest">
+              一般版還有 {suggestions.waiting} 個建議沒有加入，匯出的檔案不會有這些內容。
+              <button
+                type="button"
+                className="text-link is-plain"
+                disabled={suggestions.disabled}
+                onClick={() => {
+                  suggestions.onTakeAll();
+                  // The note goes with its button.
+                  choices.current?.querySelector("input")?.focus();
+                }}
+              >
+                全部加入
+              </button>
+            </p>
+          )}
           {activityError && <p role="status">無法確認是否有可匯出的課堂活動。</p>}
           {footnote && <p className="quiet-note">{footnote}</p>}
           <div className="button-row">
