@@ -47,14 +47,53 @@ pub fn without_topic(extras: &[WordExtra], got: &CleanExtras) -> Vec<WordExtra> 
 
 /// What the teacher is told about the activities that were made.
 pub fn extras_notices(got: &CleanExtras) -> Vec<String> {
-    let groups = got.sorting.iter().flat_map(|s| &s.groups);
-    groups
+    let mut notices: Vec<String> = got
+        .sorting
+        .iter()
+        .flat_map(|s| &s.groups)
         .filter(|name| vague_name(name))
         .map(|name| format!("分類裡的「{name}」不夠清楚，可以自己改成更明確的名稱。"))
-        .collect()
+        .collect();
+    if let Some(notice) = got.literal.notice() {
+        notices.push(notice);
+    }
+    notices
 }
 
 impl VocabSheet<'_> {
+    // 本義和比喻義 (#687) · meta-models/Muse-Glimmer-1.5-30B
+    pub(super) fn literal(&self) -> Option<Block> {
+        let step = WordStep::Literal;
+        let id = block_id(step);
+        if self.extras.literal.pairs.is_empty() {
+            return None;
+        }
+        let items = self
+            .extras
+            .literal
+            .pairs
+            .iter()
+            .enumerate()
+            .map(|(index, pair)| {
+                let mut it = item(
+                    id,
+                    index + 1,
+                    AnswerFormat::Short,
+                    format!("{}\nA. {}\nB. {}", pair.word, pair.literal, pair.metaphor),
+                );
+                it.answer = format!("A: literal. B: metaphorical. {}", pair.link);
+                it
+            })
+            .collect();
+        let mut b = block(
+            step,
+            "Read both sentences. Write literal or metaphorical for A and B. Then explain what the two meanings have in common.",
+            items,
+        );
+        b.teacher_notes = "義項核對採用 Open English WordNet 2026 (https://en-word.net/), Open English WordNet contributors and Princeton WordNet, CC BY 4.0.".to_string();
+        Some(b)
+    }
+
     pub(super) fn sorting(&self) -> Option<Block> {
         let step = WordStep::Sorting;
         let id = block_id(step);

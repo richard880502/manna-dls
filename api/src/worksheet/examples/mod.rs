@@ -4,6 +4,7 @@
 mod corpus;
 pub mod exams;
 pub mod hidden;
+pub mod literal;
 mod lookup;
 mod query;
 

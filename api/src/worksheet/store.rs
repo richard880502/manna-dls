@@ -551,7 +551,7 @@ pub enum VersionSource {
     },
     /// 「加選活動」 on a finished 單字學習單: `block_ids` are the new parts.
     AddActivities {
-        interaction_id: i64,
+        interaction_id: Option<i64>,
         block_ids: Vec<String>,
     },
     /// A 備課 turn's revision (`tool_chat` for the chat's tools).
@@ -1159,7 +1159,7 @@ mod tests {
             ),
             (
                 S::AddActivities {
-                    interaction_id: 7,
+                    interaction_id: Some(7),
                     block_ids: ids(),
                 },
                 "regenerate",

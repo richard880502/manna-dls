@@ -485,6 +485,7 @@ pub struct CleanExtras {
     /// The centre idea and (branch, words or short phrases).
     pub mind_map: Option<(String, Vec<Branch>)>,
     pub relation_map: Option<RelationMap>,
+    pub literal: crate::worksheet::examples::literal::LiteralPairs,
     /// The words have no topic in common: neither map was made, which is not a failure (#687).
     pub no_topic: bool,
 }

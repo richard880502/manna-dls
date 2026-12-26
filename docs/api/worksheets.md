@@ -1065,9 +1065,9 @@ interface WorksheetSettings {
   words?: string[];                 // 1–60 個英文單字或片語；沒有時 JSON 裡沒有這個欄位
   word_extras?: WordExtra[];        // 加選活動，依固定順序、去重；沒有時沒有這個欄位
 }
-type WordExtra = "synonyms" | "sorting" | "mind_map" | "relation_map";   // 同反義、分類、心智圖、概念圖
+type WordExtra = "synonyms" | "sorting" | "mind_map" | "relation_map" | "literal";   // 同反義、分類、心智圖、概念圖、本義和比喻義
 type WordStep = "rate" | "guess" | "family" | "chunks" | "synonyms" | "sorting"
-              | "mind_map" | "relation_map" | "exams" | "write" | "share" | "rate_again";
+              | "mind_map" | "relation_map" | "literal" | "exams" | "write" | "share" | "rate_again";
 interface WsBlock { /* …既有欄位… */ word_step?: WordStep; }   // 只有單字學習單的區塊有
 interface WsJob { step: /* …既有… */ | "words"; }
 ```
@@ -1086,7 +1086,7 @@ interface WsJob { step: /* …既有… */ | "words"; }
 | `guess` | 每個字一題（#687）：引用一句話，問「Which word helps you guess what … means here?」，3 選 1 的選項都是那一句裡的字，其中一個是線索，再自己寫意思。答案是線索字；每個線索為什麼有用寫在這一區的 `teacher_notes`（一個字一行，上限 20000 字）。程式決定選項順序，同一份學習單固定。沒有合格的線索字就改成開放題「What does … mean here? Which words helped you?」。以前做好的（選意思）照舊印，重新產生這一區才會換；區塊的 `vocabulary` 是這次的字（`vocabulary_at_end = true`，字詞表印在最後，只印英文解釋） |
 | `family` | 詞族框與字形題；只有詞典確認有詞族的字，都沒有就沒有這一區 |
 | `chunks` | 先讀片語，每個片語有一句例句，再把要教的字配到片語的空格裡（見下面「片語」）。每個字都沒有片語就沒有這一區 |
-| `synonyms`／`sorting`／`mind_map`／`relation_map` | 老師加選的活動（見下面「加選活動」） |
+| `synonyms`／`sorting`／`mind_map`／`relation_map`／`literal` | 老師加選的活動（見下面「加選活動」） |
 | `exams` | 老師勾選、沒有當成例句的真實例句（見「例句：歷屆試題、日常短句、文章、文學」）；沒有就沒有這一區 |
 | `write` | 每個字一題造句（示範句只在教師版） |
 | `share` | 選兩個字和同學口頭分享（沒有書寫行；分享句型一個字一行，只教一個字時是一個） |
@@ -1096,7 +1096,7 @@ interface WsJob { step: /* …既有… */ | "words"; }
 
 ## 產生
 
-工作步驟 `words`（進度「準備每個字的練習」，有加選活動時再加 `word_extras`「加上你選的活動」）。`vocab_sheet_words`：每 4 個字一次呼叫、同時最多 3 個；`vocab_sheet_extras`：有加選活動時一次；`vocab_sheet_phrase_check`：片語有 3 個以上時一次。檢查在 `worksheet::checks::vocab_sheet`，組裝在 `worksheet::assemble::vocab_sheet`。
+工作步驟 `words`（進度「準備每個字的練習」，有加選活動時再加 `word_extras`「加上你選的活動」）。`vocab_sheet_words`：每 4 個字一次呼叫、同時最多 3 個；勾選需要模型的活動時，合併為一次 `vocab_sheet_extras` 呼叫；`vocab_sheet_phrase_check`：片語有 3 個以上時一次。檢查在 `worksheet::checks::vocab_sheet`，組裝在 `worksheet::assemble::vocab_sheet`。
 
 ### 加選活動（#687，Migration `0133_extra_activities.sql`）
 
@@ -1106,15 +1106,18 @@ interface WsJob { step: /* …既有… */ | "words"; }
 | `sorting` | 分類 | 把字分到意思清楚的類別 |
 | `mind_map` | 心智圖 | 「Make a Mind Map」：主題在中間，整理同一個主題的字（圖像組織 `mind_map`） |
 | `relation_map` | 概念圖 | 「Make a Concept Map」：3–6 條關係，每條是「字 ─連接詞▶ 字或簡短的想法」（圖像組織 `concept_map`）。學生版給左邊的字和一框連接詞，自己選連接詞、填右邊；接著把圖念成完整的句子（不用寫），學生版的示範句和這次的字無關，教師版的答案是第一條關係的句子 |
+| `literal` | 本義和比喻義 | 「Literal and Metaphorical Meanings」：每字一題，先讀 A、B 兩句並各判斷是本義或比喻義，再寫出兩者有什麼相通的地方。教師版列出答案及相通點。 |
 
-一次呼叫（`vocab_sheet_extras`）寫出勾選的全部活動。檢查在 `worksheet::checks::vocab_extras`，組裝在 `worksheet::assemble::vocab_extras`：
+**本義和比喻義**由 `worksheet::examples::literal` 查表，不呼叫模型。每個單字依老師輸入的順序核對 [Open English WordNet 的義項配對表](../../research/literal/README.md)。先用「找例句」語料庫中已核對語意的原句並附出處。某個義項沒有適合的原句、原句被隱藏或已移除時，那一句才改用事先由 AI 編寫並校對的備用句，印「（AI 編寫）」。沒有核對過常用比喻義的字會略過，`content.notices` 列出略過的字。全部略過就不做這一區。單獨加入時若沒有可用的字，原版本保留，進度會說明原因。
+
+其餘活動合併成一次呼叫（`vocab_sheet_extras`）。檢查在 `worksheet::checks::vocab_extras`，組裝在 `worksheet::assemble::vocab_extras`：
 
 - **分類**：每個字一類、一句理由，真的說得通時再加另一個可以放的類別。Things、Other、Words、詞性（Nouns、Actions）這種說不出內容的類別名稱，或一半以上的字都有兩類可放 → 再問一次；還是這樣就照用，類別名稱的部分用 `content.notices` 請老師自己改。有字可以放兩類時，學習單多一題「Write one reason for each group.」，教師版列出「Also accepted: …」和理由。
 - **概念圖**：左邊或右邊要有一個要教的字，一個框裡最多一個；連接詞 1–3 個字、不含要教的字；整句 12 個字以內；同樣兩個字只留一條。不合的關係拿掉，剩不到 3 條才再問一次。
 - **共同主題**：勾了心智圖或概念圖時，模型先回答這些字有沒有共同主題（`shares_topic`、`topic`）。沒有就不做這兩張圖，`content.notices` 寫「這些字沒有共同的主題，這次沒有做心智圖。」（概念圖同）；這不算失敗。
 - 某個活動沒做好：`content.notices` 寫「…沒有產生成功，可以在「加選活動」再加一次。」。
 
-介面：「可以開始了」和設定頁直接列出四個活動（都可以不選），每個一句說明。同時勾分類和心智圖時提醒「這兩個活動內容相近，可以只選一個。」；材料是整個詞彙題或字彙題大題時，在兩張圖下面提醒字之間可能沒有共同主題。兩個提醒都不擋。
+介面：「可以開始了」和設定頁直接列出五個活動（都可以不選），每個一句說明。同時勾分類和心智圖時提醒「這兩個活動內容相近，可以只選一個。」；材料是整個詞彙題或字彙題大題時，在兩張圖下面提醒字之間可能沒有共同主題。兩個提醒都不擋。
 
 #### 同反義字的教師確認（#687，Migration `0136_synonym_review.sql`）
 
@@ -1135,15 +1138,15 @@ interface WsJob { step: /* …既有… */ | "words"; }
 
 回 202 與學習單狀態（同重新產生單一區塊，之後輪詢）。
 
-- 只做這幾個活動（同一個 `vocab_sheet_extras` 呼叫，用這份學習單產生時的字），工作步驟是 `words`，`block_id` 是 `add:sorting,relation_map` 這樣的記號。
+- 只做這幾個活動（用這份學習單產生時的字。只加本義和比喻義時不呼叫模型，版本來源的 `interaction_id` 為 `null`），工作步驟是 `words`，`block_id` 是 `add:sorting,relation_map` 這樣的記號。
 - 做好後放到固定順序的位置：緊接在它前面最近的一個步驟後面；老師自己加的區塊不動。所有「Part A · …」的字母重排，其他內容都不改。存成**一個**新版本（`source.cause = "add_activities"`，版本紀錄顯示「加入活動」），可以用版本紀錄還原。活動加進 `settings.word_extras` 與 `content.chosen.settings.word_extras`，之後整份重新產生時也有。用量紀錄 `worksheet_activities_added`。
 - 新區塊每次有自己的 id，刪掉後再加的不接舊的那一區的紀錄。差異化學習單：新的一區三版都有、題目相同。
 - 一個都沒做成：學習單不變，進度的步驟是 `failed`，寫出原因。
 - 400：「只有單字學習單可以加選活動。」「請先勾選要加的活動。」「你選的活動已經在學習單上了。」（關掉的區塊也算在學習單上。）409：「學習單正在產生，等它做完再加活動。」
 
-**重新產生單一區塊**：`rate`、`share`、`rate_again` 由程式重建（不呼叫模型，版本原因是 `edit`，`action = "rebuild_word_step"`）；其他區塊重跑對應的呼叫。用的字是這份學習單產生時的字（`content.chosen.settings.words`），所以各區的字一直一致；設定裡後來改的字，要重新產生整份才會用到。已經做成差異化學習單的，新的一區三版都有、題目相同。
+**重新產生單一區塊**：`rate`、`share`、`rate_again`、`literal` 由程式重建（不呼叫模型，版本原因是 `edit`，`action = "rebuild_word_step"`）；其他區塊重跑對應的呼叫。用的字是這份學習單產生時的字（`content.chosen.settings.words`），所以各區的字一直一致；設定裡後來改的字，要重新產生整份才會用到。已經做成差異化學習單的，新的一區三版都有、題目相同。
 
-**差異化學習單**：`rate`、`share`、`rate_again` 和 `chunks` 的配對題三版相同；其他題目照常做三版，基礎版加的中文註解會拿掉。
+**差異化學習單**：`rate`、`share`、`rate_again`、`literal` 和 `chunks` 的配對題三版相同；其他題目照常做三版，基礎版加的中文註解會拿掉。
 
 ### 片語（#687，Migration `0134_word_phrases.sql`）
 

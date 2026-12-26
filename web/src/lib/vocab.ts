@@ -19,11 +19,13 @@ export const WORDS_REQUIRED = "請先填這次要教的字。";
 export const EXTRAS_LABEL = "加選活動";
 export const EXTRAS_OPTIONAL = "可以不選。想加的活動打勾就好。";
 /** The stored id of an activity, its name and what it is for. */
+// 本義和比喻義 (#687) · meta-models/Muse-Glimmer-1.5-30B
 export const EXTRAS: ReadonlyArray<readonly [WsWordExtra, string, string]> = [
   ["synonyms", "同反義", "Manna 建議相似字和相反字，由你挑選後加入"],
   ["sorting", "分類", "把字分到意思清楚的類別"],
   ["mind_map", "心智圖", "整理同一個主題的字"],
   ["relation_map", "概念圖", "說明字和字之間的關係"],
+  ["literal", "本義和比喻義", "比較同一個字在兩句話裡的意思，找出相通點"],
 ];
 /** Said when both 分類 and 心智圖 are chosen; both can stay. */
 export const EXTRAS_ALIKE = "這兩個活動內容相近，可以只選一個。";

@@ -1,0 +1,62 @@
+# #687 · Open English WordNet 2026, Open English WordNet contributors and Princeton WordNet, CC BY 4.0. See research/literal/README.md.
+# lemma	literal_synset	metaphorical_synset	literal_key	metaphorical_key	literal_fallback	metaphorical_fallback	link_zh
+absorb	02771422-v	00603650-v	tatoeba:10890931	-	The sponge absorbed the water.	Children absorb new knowledge fast.	從吸入水分到吸收知識，兩者都是把東西吸入內部。
+assault	01122487-v	00864347-v	-	-	The man assaulted the guard in the street.	The critic assaulted the film in a long review.	身體攻擊和言語抨擊都把猛烈的力量指向對方。
+attack	01121587-v	00348264-v	tatoeba:5445622	tatoeba:9833759	The soldiers attacked the enemy camp at dawn.	We need to attack this math problem step by step.	從攻打陣地到著手解決難題，都要把力量集中在要克服的目標上。
+bitter	02404683-s	00117555-s	tatoeba:62239	tatoeba:314237	The medicine tastes bitter.	He felt bitter after losing an unfair game.	舌頭感到苦味時會不舒服，心裡怨恨時也會留下難受的感覺。
+blind	02166241-a	01750714-s	tatoeba:48217	-	The blind man used a cane.	She is blind to her own faults.	從看不見到對缺點視而不見，兩者都是無法看清。
+branch	13184148-n	08418205-n	tatoeba:10802492	tatoeba:681987	The tree has a long branch.	Biology is a branch of science.	從樹枝到學科分支，兩者都是從主體分出的部分。
+break	00335806-v	02572443-v	tatoeba:296157	tatoeba:7734766	He broke the glass.	She broke her promise.	玻璃碎了就不再完整，違反規則或承諾也破壞了原有的約定。
+bridge	02901994-n	02629275-v	tatoeba:307014	-	Workers built a bridge across the river.	A good translator can bridge the gap between two languages.	橋讓人跨越河流，翻譯讓人跨越語言隔閡，兩者都能連接原本分開的兩端。
+bright	00271888-s	01338411-s	tatoeba:18276	tatoeba:310756	The lamp is bright in the evening.	Mia is bright and learns new words quickly.	光線使人看清眼前的事物，聰明的頭腦也能很快看懂問題。
+build	01658171-v	01659048-v	tatoeba:2358860	tatoeba:12770379	They built a house.	We built trust slowly.	蓋房子要逐步組合材料，建立信心或信任也需要一點一滴地累積。
+burden	03685312-n	05841069-n	-	tatoeba:5737337	He carried a heavy burden on his back.	Debt is a burden for many families.	負擔可能是背上的重物，也可能是生活中的責任，都要花力氣承擔。
+burn	00377673-v	01833234-v	tatoeba:23868	tatoeba:315974	The fire burned brightly.	He burned with anger.	從火焰燃燒到怒火燃燒，兩者都是熾熱強烈的狀態。
+capture	01217985-v	01810472-v	tatoeba:238237	-	Police captured the criminal.	The bright poster captured my attention.	從逮捕罪犯到抓住注意力，兩者都是成功抓住目標。
+chain	03003017-n	08392981-n	tatoeba:681370	tatoeba:27178	The chain held the door.	A chain of events led to the crash.	從金屬鏈條到事件連鎖，兩者都是環環相扣。
+climb	01927862-v	00249903-v	tatoeba:1095251	tatoeba:7902563	He climbed the ladder to the roof.	She climbed the ranks at work.	從爬梯子到職位晉升，兩者都是往上攀登。
+cold	01254201-a	01073210-s	tatoeba:455068	tatoeba:1866531	The ice water is cold.	The trail has gone cold, so we lost the clues.	氣溫會降低，線索也像失去熱度一樣，不再新鮮、難以追查。
+consume	01159300-v	00602298-v	global_voices:746982:30	tatoeba:6978082	They consume a lot of fruit.	She was consumed by jealousy.	人吃下食物，情緒則像把整個人吞沒，兩者都有吞食、占滿的感覺。
+crash	01564601-v	00435872-v	tatoeba:11882981	tatoeba:3241501	The car crashed into a tree.	My computer crashed again.	交通工具撞毀和電腦當機都會突然中斷原來的運作。
+crush	01596858-v	01106247-v	tatoeba:680610	-	He crushed the empty can.	The bad news crushed my dreams.	從壓碎罐子到擊碎夢想，兩者都是徹底壓壞。
+dark	00273948-a	01135435-s	tatoeba:53425	-	It is dark outside at night.	The man had a dark heart and often lied.	黑暗的地方缺少光線，陰暗的心思也像躲在光照不到的地方。
+deep	00693335-a	00404462-s	tatoeba:239977	tatoeba:10238344	The water is deep here.	She felt deep sadness when her friend moved away.	水深是到水底的距離大，悲傷很深則表示情緒的程度很強。
+defend	01132302-v	00896689-v	tatoeba:681551	tatoeba:2323379	The player defended the goal.	She defended her opinion calmly.	防守領地和捍衛意見，都是在受到攻擊時保護自己重視的事物。
+digest	01199976-v	00592319-v	tatoeba:6989040	-	He digested his lunch slowly.	I need time to digest this lesson.	從消化食物到理解知識，兩者都是慢慢分解並吸收。
+drop	01981715-v	01989937-v	tatoeba:39930	tatoeba:1313722	I dropped my phone.	Prices dropped today.	物品往下掉，數量也可以從高變低，都是往下的變化。
+fall	01976312-v	00151509-v	tatoeba:29632	tatoeba:651766	The leaf fell from the tree.	Prices fell after the holiday.	物體從樹上掉落，價格也會下降，兩者都有從高到低的變化。
+fatal	00996879-a	01053787-s	tatoeba:12061102	-	A deep cut can be fatal.	That mistake was fatal to our plan.	傷口可能致命，錯誤則可能使計畫失敗，兩者都可能讓事情無法挽回。
+feed	01180862-v	02561495-v	tatoeba:11870627	-	Feed the hungry animals.	Books feed my imagination.	從餵養動物到滋養想像力，兩者都是提供養分使成長。
+field	08587527-n	06005806-n	tatoeba:10935500	tatoeba:2757448	The farmer walked in his field.	Physics is a field of science.	農田有明確的範圍，研究領域也有各自探討的範圍。
+fight	01092746-v	01093838-v	tatoeba:306423	-	Two boxers fought for the title.	Doctors fight disease every day.	從對抗對手到對抗疾病，兩者都是努力抵抗。
+flood	11475008-n	13797906-n	tatoeba:240918	-	The flood hit the street.	We got a flood of messages.	從洪水氾濫到訊息湧入，兩者都是大量湧現難以控制。
+foundation	03391862-n	13812924-n	tatoeba:60134	tatoeba:1787055	The house needs a strong foundation.	Education is the foundation of society.	從房子的地基到社會基礎，兩者都是支撐上層的根本。
+freeze	00374806-v	01838672-v	tatoeba:3030948	tatoeba:2253277	Water froze in the cold night.	She froze with fear.	從水結冰到害怕僵住，兩者都是完全停止動作。
+fuel	02343382-v	01766030-v	-	tatoeba:285529	Wood fueled the fire.	Their insults fueled the conflict.	從助燃火焰到激化衝突，兩者都是讓事物更強烈。
+grasp	01218568-v	00589616-v	tatoeba:299186	tatoeba:1198859	She grasped the rope tightly with both hands.	I could not grasp the meaning of the joke at first.	手能抓緊實物，頭腦也能抓住字義或重點。
+green	00377031-s	02280235-s	tatoeba:1225247	-	The leaves are green.	The new player is still green.	未熟的果實常是綠色，經驗不足的新手也像尚未成熟的果實。
+grow	00231983-v	00231172-v	tatoeba:3631901	tatoeba:286520	The plant grew tall in spring.	Her small business grew fast.	從植物長大到事業擴展，兩者都是逐漸變大。
+hard	01154418-a	00748528-a	-	tatoeba:3725253	This rock is very hard.	It was a hard decision to make.	石頭堅硬，難以壓出凹痕。決定很難，也要費力才能做出。
+heart	05396148-n	08540894-n	tatoeba:868735	-	My heart beats fast.	The market is the heart of the city.	從身體器官到城市中心，兩者都是最核心的部分。
+heavy	01188475-a	01194226-a	tatoeba:2728184	tatoeba:681159	This box is heavy.	Teachers have a heavy workload.	重物需要力氣搬動，大量工作也需要花費心力，兩者都是負荷。
+key	03618503-n	05802065-n	tatoeba:1024513	tatoeba:1664092	The key opens the lock.	Hard work is the key to success.	鑰匙能打開鎖，關鍵因素也能打開通往成功的門。
+launch	01517287-v	01517828-v	tatoeba:29383	voa:6509560:52	They launched a rocket into space.	We will launch our project in May.	發射火箭和啟動專案都是讓準備好的事物開始運作。
+melt	00376777-v	00255372-v	tatoeba:7965163	gutenberg:902:409	The ice melted in the sun.	His heart melted at her smile.	從冰融化到心軟化，兩者都是變得柔軟。
+path	03905025-n	00416689-n	tatoeba:12131925	tatoeba:1662031	We walked on a dirt path.	She chose a new career path.	從走路的小徑到生涯方向，兩者都是前進的路線。
+rise	01972576-v	00154951-v	tatoeba:275076	tatoeba:620115	The sun rises in the east.	Prices rose this month.	從太陽升起到價格上漲，兩者都是往上升高。
+rock	09438954-n	10554923-n	tatoeba:5273777	-	The rock is by the sea.	He is a rock for his family.	從堅硬的石頭到可靠的人，兩者都是堅固穩定的依靠。
+root	13145876-n	08524579-n	tatoeba:521016	tatoeba:6063889	The roots of the tree grow deep underground.	Let's find the root of the problem in our study group.	植物根在土裡吸水，問題的根像源頭藏在底下。
+rough	02246206-a	00751523-s	tatoeba:2985507	tatoeba:7113293	The bark of the tree is rough.	Yesterday was a rough day full of problems.	表面粗糙時摸起來凹凸不平，日子不好過也像走在崎嶇的路上。
+seed	11704458-n	05843082-n	tatoeba:282319	-	Plant a seed in soil and water it every day.	A kind story can plant seeds of hope in children's minds.	種子萌芽後會長成植物，心中的希望也能從一點想法慢慢成長。
+sharp	00804397-a	00440649-s	tatoeba:2267967	tatoeba:10537351	The knife has a sharp blade.	Ben is sharp and finds answers quickly.	鋒利的刀能迅速切開物體，敏銳的人也能很快看出重點。
+sink	01993887-v	00433792-v	tatoeba:33732	-	The boat sank in the sea.	My heart sank when I heard the news.	船沉到水面下，心情也像往下沉，表示感到失望。
+soft	01156249-a	01767671-s	tatoeba:9947508	tatoeba:3030938	The cat's fur is soft to touch.	He is too soft on students who arrive late.	柔軟的物體受力容易變形，態度太軟的人也容易讓步。
+source	08524579-n	05843082-n	tatoeba:2268491	tatoeba:1852	The source of the river is in the mountains.	Music is a source of inspiration for me.	從河流源頭到靈感來源，兩者都是最初的出發點。
+spark	09465245-n	13795739-n	tatoeba:3045715	-	A small spark started the fire.	Her words gave me a spark of hope.	小火星能點燃火焰，一絲希望也可能帶來更大的改變。
+storm	11482925-n	14001791-n	tatoeba:680543	-	The storm broke many trees.	He faced a storm of criticism.	從暴風雨到批評浪潮，兩者都是強烈猛烈的衝擊。
+swallow	01204494-v	01585330-v	tatoeba:1648228	tatoeba:5540472	Please swallow the medicine with a glass of water.	The big wave swallowed the small boat.	吞嚥時食物進入體內，物體被吞沒時也像被整個包住而消失。
+sweet	02376904-a	01462871-s	tatoeba:5442685	tatoeba:7112879	This candy tastes sweet.	Lily is a sweet girl who shares her toys.	甜味讓人覺得愉快，親切的人也能帶給別人同樣的感受。
+umbrella	04514450-n	00531080-s	tatoeba:7762925	-	She opened her umbrella when it started to rain.	Fruit is an umbrella term for apples, bananas and grapes.	傘能罩住許多東西，概括性的名稱也能涵蓋許多項目。
+wall	04554878-n	09497292-n	tatoeba:10112802	-	The wall is made of bricks.	She faced a wall of fear.	從磚牆到恐懼屏障，兩者都是阻擋前進的界線。
+warm	02539669-a	02541266-a	tatoeba:1079442	tatoeba:533132	The room feels warm.	The teacher gave us a warm welcome.	溫暖的環境使身體舒適，熱情的招呼也讓人心裡感到溫暖。
+wave	07366790-n	07367435-n	tatoeba:275929	-	The wave hit the shore.	A wave of sadness came over me.	海浪會湧上來又退去，情緒也可能突然湧現再慢慢消退。

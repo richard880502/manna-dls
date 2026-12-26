@@ -358,7 +358,45 @@ fn extra_words(data: &[SheetWordData]) -> String {
 
 /// Call B: the chosen extras, one call for all words. `family`: the words' families, which no
 /// synonym may be.
+// #687 · meta-models/Muse-Glimmer-1.5-30B · Resolve reviewed examples locally, even in a mixed request.
 pub(super) async fn call_extras(
+    run: &Run,
+    job_id: i64,
+    extras: &[WordExtra],
+    family: &[String],
+    data: &[SheetWordData],
+) -> AppResult<Result<(CleanExtras, Option<i64>), Failed>> {
+    let has_literal = extras.contains(&WordExtra::Literal);
+    let mut local = CleanExtras::default();
+    if has_literal {
+        local.literal = crate::worksheet::examples::literal::prepare(
+            run.db(),
+            &run.input.worksheet.settings.words,
+        )
+        .await?;
+    }
+    let model_extras: Vec<WordExtra> = extras
+        .iter()
+        .copied()
+        .filter(|e| *e != WordExtra::Literal)
+        .collect();
+    if model_extras.is_empty() {
+        return Ok(Ok((local, None)));
+    }
+    match call_model_extras(run, job_id, &model_extras, family, data).await? {
+        Ok((mut got, id)) => {
+            got.literal = local.literal;
+            Ok(Ok((got, Some(id))))
+        }
+        Err(failed) if has_literal => {
+            // The local pairs stand; missing_extras reports the model extras.
+            Ok(Ok((local, failed.interaction_id)))
+        }
+        Err(failed) => Ok(Err(failed)),
+    }
+}
+
+async fn call_model_extras(
     run: &Run,
     job_id: i64,
     extras: &[WordExtra],
@@ -423,6 +461,7 @@ fn missing_extras(extras: &[WordExtra], got: &CleanExtras) -> Vec<WordExtra> {
             WordExtra::Sorting => got.sorting.is_none(),
             WordExtra::MindMap => got.mind_map.is_none() && !got.no_topic,
             WordExtra::RelationMap => got.relation_map.is_none() && !got.no_topic,
+            WordExtra::Literal => false,
         })
         .collect()
 }
@@ -624,7 +663,13 @@ pub(super) async fn begin_block(
         // The steps the code writes by itself need no sentence.
         let fixed = matches!(
             block.word_step,
-            Some(WordStep::Rate | WordStep::Exams | WordStep::Share | WordStep::RateAgain)
+            Some(
+                WordStep::Rate
+                    | WordStep::Exams
+                    | WordStep::Share
+                    | WordStep::RateAgain
+                    | WordStep::Literal
+            )
         );
         let exam = if fixed {
             ExamRead::default()
@@ -657,21 +702,35 @@ async fn regenerate(run: &Run, job_id: i64, old: &Block, filled: &[Filled]) -> A
         WordStep::Rate | WordStep::Exams | WordStep::Share | WordStep::RateAgain => {
             bare_words(run, filled)
         }
-        WordStep::Synonyms | WordStep::Sorting | WordStep::MindMap | WordStep::RelationMap => {
+        WordStep::Synonyms
+        | WordStep::Sorting
+        | WordStep::MindMap
+        | WordStep::RelationMap
+        | WordStep::Literal => {
             let extra: Vec<WordExtra> = extra_of(step).into_iter().collect();
             let data = review_data(run, filled);
             match call_extras(run, job_id, &extra, &sheet_family(run), &data).await? {
                 Ok((got, id)) if got.no_topic => {
                     failure = Some(Failed {
                         outcome: "blocked",
-                        interaction_id: Some(id),
+                        interaction_id: id,
                         reason: "這些字沒有共同的主題".to_string(),
+                    });
+                }
+                Ok((got, id)) if step == WordStep::Literal && got.literal.pairs.is_empty() => {
+                    failure = Some(Failed {
+                        outcome: "blocked",
+                        interaction_id: id,
+                        reason: got
+                            .literal
+                            .notice()
+                            .unwrap_or_else(|| "沒有產生成功".to_string()),
                     });
                 }
                 Ok((got, id)) => {
                     notices.extend(extras_notices(&got));
                     extras = got;
-                    interaction_id = Some(id);
+                    interaction_id = id;
                 }
                 Err(e) => failure = Some(e),
             }

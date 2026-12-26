@@ -120,24 +120,23 @@ async fn add(run: &Run, job_id: i64, extras: &[WordExtra]) -> AppResult<()> {
         match sheet.block(extra.step()) {
             Some(block) => blocks.push((*extra, block)),
             None if unrelated.contains(extra) => missing.push(no_topic_notice(*extra)),
+            // Literal with no matches is reported through extras_notices, not a
+            // generic failure.
+            None if *extra == WordExtra::Literal => {}
             None => missing.push(failed_notice(*extra)),
         }
     }
     if blocks.is_empty() {
-        let message = missing.concat();
+        let mut all_missing = missing;
+        all_missing.extend(extras_notices(&got));
+        let message = all_missing.concat();
         run.progress.fail(PROGRESS_EXTRAS, &message).await;
         return Ok(run
-            .record_outcome(
-                job_id,
-                "blocked",
-                Some(&message),
-                Some(interaction_id),
-                &context,
-            )
+            .record_outcome(job_id, "blocked", Some(&message), interaction_id, &context)
             .await?);
     }
     run.progress.done(PROGRESS_EXTRAS).await;
-    run.record_outcome(job_id, "shown", None, Some(interaction_id), &context)
+    run.record_outcome(job_id, "shown", None, interaction_id, &context)
         .await?;
     let mut notices = missing;
     notices.extend(extras_notices(&got));
@@ -149,7 +148,7 @@ async fn add(run: &Run, job_id: i64, extras: &[WordExtra]) -> AppResult<()> {
 async fn put_in(
     run: &Run,
     blocks: Vec<(WordExtra, Block)>,
-    interaction_id: i64,
+    interaction_id: Option<i64>,
     notices: Vec<String>,
 ) -> AppResult<()> {
     let db = run.db();
