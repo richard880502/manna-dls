@@ -118,7 +118,7 @@ pub fn specs() -> Vec<ToolSpec> {
         },
         ToolSpec {
             name: T_VOCAB,
-            description: "增減 Key Vocabulary（字詞表）的字，或切換字義語言。add 的字要出現在教材或這一區裡；級別由平台查詞彙表，不用寫。block_id 給 null 表示有 Key Vocabulary 的那一區。language 給 null 表示不改字義語言（en 英文、zh 中文）。",
+            description: "增減 Key Vocabulary（字詞表）的字，或切換字義語言。add 的字要出現在教材或這一區裡；級別由平台查詞彙表，不用寫。block_id 給 null 表示有 Key Vocabulary 的那一區。language 給 null 表示不改字義語言（en 英文、zh 中文、both 中英雙語：先英文再中文）；學習單有好幾個版本時，每一版都改成這一種。",
             parameters: obj(vec![
                 ("block_id", nullable(block_id())),
                 (
@@ -131,7 +131,7 @@ pub fn specs() -> Vec<ToolSpec> {
                     ]) }),
                 ),
                 ("remove", strings_max(MAX_VOCAB_ADD, WORD_CHARS)),
-                ("language", nullable(enum_of(&["en", "zh"]))),
+                ("language", nullable(enum_of(&["en", "zh", "both"]))),
             ]),
         },
         ToolSpec {
@@ -1067,8 +1067,9 @@ impl<'a> Work<'a> {
             None | Some("") => None,
             Some("en") => Some(VocabLang::En),
             Some("zh") => Some(VocabLang::Zh),
+            Some("both") => Some(VocabLang::Both),
             Some(_) => {
-                problems.push("language 只能是 en 或 zh".to_string());
+                problems.push("language 只能是 en、zh 或 both".to_string());
                 None
             }
         };
@@ -1080,20 +1081,27 @@ impl<'a> Work<'a> {
             block.vocabulary_removed = self.content.blocks[pos].vocabulary.clone();
         }
         let unchanged = block == self.content.blocks[pos]
-            && language.is_none_or(|l| l == self.content.vocabulary_language);
+            && language.is_none_or(|l| {
+                self.content
+                    .printed_levels()
+                    .into_iter()
+                    .all(|v| self.content.vocabulary_language_for(v) == l)
+            });
         if unchanged {
             return ToolResult::ok("Key Vocabulary 和現在一樣，沒有任何變動。", Some(block_id));
         }
         let before = self.content.clone();
         self.content.blocks[pos] = block;
         if let Some(l) = language {
+            // Every version: the teacher asked for the sheet, not for one of its versions.
             self.content.vocabulary_language = l;
+            self.content.vocabulary_language_by_level.clear();
         }
         if let Err(r) = self.validated(before, &block_id) {
             return r;
         }
         let mut text = "已修改 Key Vocabulary。".to_string();
-        if matches!(language, Some(VocabLang::Zh)) {
+        if language.is_some_and(|l| !l.is_en()) {
             let missing = key_vocab::missing_zh(&self.content);
             if !missing.is_empty() {
                 text.push_str(&format!(

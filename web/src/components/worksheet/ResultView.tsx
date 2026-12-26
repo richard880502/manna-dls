@@ -320,7 +320,7 @@ export function ResultView({
         })}
 
         {content.vocabulary_at_end && filter === null && (
-          <EndWordTables ws={ws} views={sheet.blocks} locked={locked} />
+          <EndWordTables ws={ws} views={sheet.blocks} level={current} locked={locked} />
         )}
 
         <p className="ws-add" lang="zh-Hant">

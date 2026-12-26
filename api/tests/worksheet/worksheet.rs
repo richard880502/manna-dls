@@ -2307,6 +2307,85 @@ async fn the_language_switch_is_saved_and_versioned_and_chinese_is_filled_once()
 }
 
 #[tokio::test]
+async fn the_meanings_print_in_both_languages_and_each_version_can_have_its_own() {
+    let app = test_app!();
+    let t = app.teacher("T-001", "general").await;
+    let rows = json!([
+        { "word": "umbrella", "level": 2, "pos": "n.", "definition": "a thing that keeps rain off you",
+          "meaning_zh": "雨傘", "context": "", "paragraph_id": null },
+        { "word": "trust", "level": 3, "pos": "v.", "definition": "to believe someone is honest",
+          "context": "", "paragraph_id": null },
+    ]);
+    let (id, saved) = with_block(
+        &app,
+        &t,
+        rows,
+        json!([]),
+        json!({ "levels": ["basic", "standard", "advanced"] }),
+    )
+    .await;
+    // Saved without the new keys: none is added.
+    for key in ["vocabulary_language", "vocabulary_language_by_level"] {
+        assert!(saved["content"].get(key).is_none(), "{key}");
+    }
+    let english = "a thing that keeps rain off you";
+    let both = "a thing that keeps rain off you 雨傘";
+
+    let mut content = saved["content"].clone();
+    content["vocabulary_language"] = json!("both");
+    let state = app
+        .save_content(&t, id, &content, &saved["version_no"])
+        .await;
+    assert_eq!(state["content"]["vocabulary_language"], "both");
+    for level in ["basic", "standard", "advanced"] {
+        for audience in ["student", "teacher"] {
+            let sheet = app.sheet(&t, id, level, audience).await;
+            assert_eq!(row_of(&sheet, "umbrella")["definition"], both);
+            // No Chinese yet: the English one alone, with nothing after it.
+            assert_eq!(
+                row_of(&sheet, "trust")["definition"],
+                "to believe someone is honest"
+            );
+        }
+    }
+    let xml = app.export_docx(&t, id, "standard", "student").await;
+    assert!(xml.contains(both), "{xml}");
+
+    // One choice per version; 一般版 has none of its own and follows the sheet.
+    let mut content = state["content"].clone();
+    content["vocabulary_language_by_level"] = json!({ "basic": "zh", "advanced": "en" });
+    let state = app
+        .save_content(&t, id, &content, &state["version_no"])
+        .await;
+    assert_eq!(
+        state["content"]["vocabulary_language_by_level"],
+        json!({ "basic": "zh", "advanced": "en" })
+    );
+    for (level, printed) in [("basic", "雨傘"), ("standard", both), ("advanced", english)] {
+        let sheet = app.sheet(&t, id, level, "student").await;
+        assert_eq!(row_of(&sheet, "umbrella")["definition"], printed, "{level}");
+        let xml = app.export_docx(&t, id, level, "teacher").await;
+        assert!(xml.contains(printed), "{level}");
+        assert_eq!(xml.contains("雨傘"), level != "advanced", "{level}");
+        assert_eq!(xml.contains(english), level != "basic", "{level}");
+    }
+
+    // Anything but the three languages and the three versions is refused.
+    for bad in [json!({ "basic": "fr" }), json!({ "expert": "en" })] {
+        let mut content = state["content"].clone();
+        content["vocabulary_language_by_level"] = bad;
+        let (s, v) = app
+            .put(
+                &format!("/api/worksheets/{id}"),
+                Some(&t),
+                json!({ "content": content, "base_version_no": state["version_no"] }),
+            )
+            .await;
+        assert!(s.is_client_error(), "{s} {v}");
+    }
+}
+
+#[tokio::test]
 async fn with_ai_off_the_switch_still_works_and_the_teacher_is_told() {
     let app = test_app!(|c: &mut manna_api::config::Config| {
         c.ai_provider = manna_api::config::AiProviderKind::None;

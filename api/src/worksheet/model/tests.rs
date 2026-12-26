@@ -409,6 +409,80 @@ fn old_vocabulary_content_reads_in_the_new_shape() {
 }
 
 #[test]
+fn both_meanings_print_english_first_and_a_missing_one_leaves_no_gap() {
+    for (en, zh, printed) in [
+        (
+            "not doing something as a job",
+            "業餘的",
+            "not doing something as a job 業餘的",
+        ),
+        (" a thing for rain ", " 雨傘 ", "a thing for rain 雨傘"),
+        ("a thing for rain", " ", "a thing for rain"),
+        ("", "雨傘", "雨傘"),
+        ("", "", ""),
+        // Chinese typed into the English field is not said twice.
+        ("雨傘", "雨傘", "雨傘"),
+        ("a thing for rain 雨傘", "雨傘", "a thing for rain 雨傘"),
+    ] {
+        let v = Vocab {
+            definition: en.into(),
+            meaning_zh: zh.into(),
+            ..Vocab::default()
+        };
+        assert_eq!(v.meaning(VocabLang::Both), printed, "{en:?} {zh:?}");
+    }
+}
+
+#[test]
+fn a_version_prints_its_own_language_or_the_worksheets() {
+    use serde_json::json;
+    // Content made before: no keys, English everywhere, and nothing new is written.
+    let old: Content = serde_json::from_value(json!({ "levels": ["standard"] })).unwrap();
+    for level in Level::ALL {
+        assert_eq!(old.vocabulary_language_for(level), VocabLang::En);
+    }
+    let written = serde_json::to_value(&old).unwrap();
+    assert!(written.get("vocabulary_language").is_none());
+    assert!(written.get("vocabulary_language_by_level").is_none());
+
+    let stored = json!({
+        "levels": ["basic", "standard", "advanced"],
+        "vocabulary_language": "zh",
+        "vocabulary_language_by_level": { "basic": "both", "advanced": "en" },
+    });
+    let mut c: Content = serde_json::from_value(stored.clone()).unwrap();
+    c.normalise().unwrap();
+    assert_eq!(c.vocabulary_language_for(Level::Basic), VocabLang::Both);
+    assert_eq!(c.vocabulary_language_for(Level::Standard), VocabLang::Zh);
+    assert_eq!(c.vocabulary_language_for(Level::Advanced), VocabLang::En);
+    let written = serde_json::to_value(&c).unwrap();
+    for key in ["vocabulary_language", "vocabulary_language_by_level"] {
+        assert_eq!(written[key], stored[key]);
+    }
+    // Only the known versions and languages are read.
+    for bad in [json!({ "expert": "zh" }), json!({ "basic": "fr" })] {
+        assert!(
+            serde_json::from_value::<Content>(json!({ "vocabulary_language_by_level": bad }))
+                .is_err()
+        );
+    }
+}
+
+#[test]
+fn a_word_bank_prints_one_language_only() {
+    use serde_json::json;
+    let mut c: Content = serde_json::from_value(json!({
+        "levels": ["standard"],
+        "blocks": [{ "id": "b1", "kind": "activity", "scaffolds": [{
+            "id": "s1", "type": "verbal", "kind": "字詞表", "content": "plain",
+            "bank": { "lang": "both", "words": [{ "word": "plain" }] },
+        }] }],
+    }))
+    .unwrap();
+    assert!(c.normalise().unwrap_err().contains("英文或中文"));
+}
+
+#[test]
 fn a_plain_text_word_bank_is_read_as_its_words() {
     use serde_json::json;
     let s: Scaffold = serde_json::from_value(json!({

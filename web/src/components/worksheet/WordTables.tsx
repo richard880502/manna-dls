@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
-import type { WsBlock, WsVocab } from "../../api/types";
-import { BLOCK_KIND_LABEL, POS_OPTIONS, type SheetBlock } from "../../lib/worksheet";
+import type { WsBlock, WsLevel, WsVocab } from "../../api/types";
+import { BLOCK_KIND_LABEL, POS_OPTIONS, vocabLanguage, type SheetBlock } from "../../lib/worksheet";
 import { SheetText } from "./SheetText";
 import { KeyVocabulary } from "./KeyVocabulary";
 import type { WorksheetController } from "./useWorksheet";
@@ -52,11 +52,14 @@ export function WordTable({
   ws,
   block,
   name,
+  level,
   locked,
 }: {
   ws: WorksheetController;
   block: WsBlock;
   name: string;
+  /** The version shown: its meanings can be in a language of their own. */
+  level: WsLevel;
   locked: boolean;
 }) {
   const root = useRef<HTMLDivElement>(null);
@@ -71,8 +74,8 @@ export function WordTable({
   }, [count]);
 
   if (block.vocabulary.length === 0) return null;
-  // The table's language is the worksheet's (one switch, next to 字詞表放在學習單最後).
-  const zh = ws.state?.content.vocabulary_language === "zh";
+  // What this version prints (顯示): one meaning to edit, or both.
+  const lang = ws.state ? vocabLanguage(ws.state.content, level) : "en";
   const { patch } = blockPatch(ws, block.id);
   const full = block.vocabulary.length >= MAX_VOCAB_ROWS;
   return (
@@ -154,21 +157,36 @@ export function WordTable({
               </select>
             ),
             meaning: (
-              <SheetText
-                label={zh ? `${rowName} 的中文解釋` : `${rowName} 的解釋`}
-                value={zh ? (v.meaning_zh ?? "") : v.definition}
-                placeholder={zh ? `還沒有中文字義，先印英文：${v.definition}` : undefined}
-                lang={zh ? "zh-Hant" : "en"}
-                disabled={locked}
-                onChange={(text) =>
-                  patch((b) => ({
-                    ...b,
-                    vocabulary: b.vocabulary.map((x, j) =>
-                      j === i ? (zh ? { ...x, meaning_zh: text } : { ...x, definition: text }) : x,
-                    ),
-                  }))
-                }
-              />
+              <>
+                {lang !== "zh" && (
+                  <SheetText
+                    label={`${rowName} 的解釋`}
+                    value={v.definition}
+                    disabled={locked}
+                    onChange={(text) =>
+                      patch((b) => ({
+                        ...b,
+                        vocabulary: b.vocabulary.map((x, j) => (j === i ? { ...x, definition: text } : x)),
+                      }))
+                    }
+                  />
+                )}
+                {lang !== "en" && (
+                  <SheetText
+                    label={`${rowName} 的中文解釋`}
+                    value={v.meaning_zh ?? ""}
+                    placeholder={lang === "zh" ? `還沒有中文字義，先印英文：${v.definition}` : "還沒有中文字義，先只印英文"}
+                    lang="zh-Hant"
+                    disabled={locked}
+                    onChange={(text) =>
+                      patch((b) => ({
+                        ...b,
+                        vocabulary: b.vocabulary.map((x, j) => (j === i ? { ...x, meaning_zh: text } : x)),
+                      }))
+                    }
+                  />
+                )}
+              </>
             ),
             extra: (
               <span lang="zh-Hant" className="ws-vocab-level">
@@ -241,10 +259,12 @@ export function RestoreWordTable({
 export function EndWordTables({
   ws,
   views,
+  level,
   locked,
 }: {
   ws: WorksheetController;
   views: SheetBlock[];
+  level: WsLevel;
   locked: boolean;
 }) {
   const withWords = views.filter((v) => v.block.vocabulary.length > 0);
@@ -258,6 +278,7 @@ export function EndWordTables({
           ws={ws}
           block={v.block}
           name={v.label || BLOCK_KIND_LABEL[v.block.kind]}
+          level={level}
           locked={locked}
         />
       ))}

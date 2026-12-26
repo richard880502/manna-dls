@@ -217,8 +217,8 @@ export interface WsVocab {
   meaning_zh?: string;
 }
 
-/** Key Vocabulary 字義的語言：en（預設）或 zh */
-export type WsVocabLang = "en" | "zh";
+/** Key Vocabulary 字義的語言：en（預設）、zh，或 both（先英文再中文） */
+export type WsVocabLang = "en" | "zh" | "both";
 
 /** 字詞表鷹架（Word bank）的一個字 */
 export interface WsBankWord {
@@ -233,8 +233,8 @@ export interface WsBankWord {
 
 /** 字詞表鷹架的字（每個字都印詞性；勾選的字才印字義）。純文字的字詞表由伺服器讀成這個；不是一串單字的（Linking words for …）沒有 */
 export interface WsWordBank {
-  /** 印出來的字義語言（預設 en） */
-  lang?: WsVocabLang;
+  /** 印出來的字義語言（預設 en；沒有 both） */
+  lang?: Exclude<WsVocabLang, "both">;
   words: WsBankWord[];
 }
 
@@ -536,6 +536,8 @@ export interface WorksheetContent {
   vocabulary_at_end?: boolean;
   /** Key Vocabulary 印哪一種字義：沒有這個鍵就是英文 */
   vocabulary_language?: WsVocabLang;
+  /** 差異化學習單：自己選了字義語言的版本；沒列出的版本照 vocabulary_language（讀的時候用 `vocabLanguage`） */
+  vocabulary_language_by_level?: Partial<Record<WsLevel, WsVocabLang>>;
   chosen: WsChosen | null;
   notices: string[];
   /** 依班級特性做的安排與理由（#635）；班級沒有寫特性時沒有這個鍵。只給老師看 */

@@ -12,7 +12,7 @@ use super::tools::Work;
 use crate::text::clip_chars;
 use crate::worksheet::images::{actions, SlotState};
 use crate::worksheet::AnswerFormat;
-use crate::worksheet::{Block, Content, ScaffoldType, VocabLang};
+use crate::worksheet::{Block, Content, ScaffoldType};
 
 /// One line of 「這一輪改了」 (`PrepChatResult.changes`).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -109,11 +109,7 @@ pub fn compact(
         if !b.vocabulary.is_empty() {
             out.push(format!(
                 "  Key Vocabulary（字義語言：{}）：{}",
-                if content.vocabulary_language == VocabLang::Zh {
-                    "中文"
-                } else {
-                    "英文"
-                },
+                vocabulary_languages(content),
                 b.vocabulary
                     .iter()
                     .map(|v| v.word.as_str())
@@ -326,19 +322,39 @@ pub fn changes(work: &Work<'_>) -> Vec<Change> {
             }
         }
     }
-    if before.vocabulary_language != after.vocabulary_language {
+    if vocabulary_languages(before) != vocabulary_languages(after) {
         out.push(Change {
             target: "vocabulary".into(),
             block_id: None,
             label: "Key Vocabulary".into(),
-            summary: if after.vocabulary_language == VocabLang::Zh {
-                "字義改成中文".into()
-            } else {
-                "字義改成英文".into()
-            },
+            summary: format!("字義改成{}", vocabulary_languages(after)),
         });
     }
     out
+}
+
+/// The language of the Key Vocabulary meanings: 「中文」, or each version's own (「基礎版中英雙語、
+/// 一般版英文」) when they differ.
+fn vocabulary_languages(content: &Content) -> String {
+    let levels = content.printed_levels();
+    let first = content.vocabulary_language_for(levels[0]);
+    if levels
+        .iter()
+        .all(|l| content.vocabulary_language_for(*l) == first)
+    {
+        return first.label().to_string();
+    }
+    levels
+        .iter()
+        .map(|l| {
+            format!(
+                "{}{}",
+                l.label(),
+                content.vocabulary_language_for(*l).label()
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("、")
 }
 
 /// Whether `id` is somewhere else among the blocks both versions have.
@@ -373,6 +389,30 @@ mod tests {
             ..Default::default()
         });
         content
+    }
+
+    #[test]
+    fn the_language_of_the_meanings_is_named_for_the_sheet_or_for_each_version() {
+        use crate::worksheet::{Level, VocabLang};
+        let mut content = Content {
+            levels: Level::ALL.to_vec(),
+            vocabulary_language: VocabLang::Both,
+            ..Content::default()
+        };
+        assert_eq!(vocabulary_languages(&content), "中英雙語");
+        content.vocabulary_language = VocabLang::En;
+        content
+            .vocabulary_language_by_level
+            .insert(Level::Basic, VocabLang::Both);
+        assert_eq!(
+            vocabulary_languages(&content),
+            "基礎版中英雙語、一般版英文、進階版英文"
+        );
+        // A choice for a version the sheet does not have says nothing.
+        content.levels = vec![Level::Standard];
+        assert_eq!(vocabulary_languages(&content), "英文");
+        content.levels.clear();
+        assert_eq!(vocabulary_languages(&content), "英文");
     }
 
     /// A block shows the teacher's notice and the material she supplied; a block without either

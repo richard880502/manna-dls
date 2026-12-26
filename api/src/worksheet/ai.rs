@@ -494,6 +494,7 @@ async fn content_from_latest(
         // 字詞表的位置是老師選的，重新產生也留著。
         vocabulary_at_end: latest.content.vocabulary_at_end,
         vocabulary_language: latest.content.vocabulary_language,
+        vocabulary_language_by_level: latest.content.vocabulary_language_by_level,
         chosen: Some(chosen),
         // A new generation is the 一般版 alone.
         differentiated_from: None,

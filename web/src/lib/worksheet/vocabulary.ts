@@ -1,6 +1,8 @@
 import type {
   WorksheetContent,
+  WsLevel,
   WsVocab,
+  WsVocabLang,
   WsWordBank,
 } from "../../api/types";
 
@@ -8,6 +10,23 @@ import type {
 
 /** The parts of speech a row may carry (the server keeps the same set). */
 export const POS_OPTIONS = ["n.", "v.", "adj.", "adv.", "prep.", "conj.", "pron.", "det.", "aux.", "interj.", "phr."] as const;
+
+/** The languages of the meanings a teacher can choose, in the order they are offered. */
+export const VOCAB_LANGS: readonly WsVocabLang[] = ["en", "zh", "both"];
+export const VOCAB_LANG_LABEL: Record<WsVocabLang, string> = { en: "英文", zh: "中文", both: "中英雙語" };
+
+/** The language one version prints its meanings in (the server's `vocabulary_language_for`). */
+export const vocabLanguage = (content: WorksheetContent, level: WsLevel): WsVocabLang =>
+  content.vocabulary_language_by_level?.[level] ?? content.vocabulary_language ?? "en";
+
+/** The meaning printed in `lang` out of the English and the Chinese one (the server's `pick_meaning`). */
+export function pickMeaning(english: string | undefined, chinese: string | undefined, lang: WsVocabLang): string {
+  const en = (english ?? "").trim();
+  const zh = (chinese ?? "").trim();
+  if (lang === "zh" && zh) return zh;
+  if (lang === "both" && en && !en.includes(zh)) return `${en} ${zh}`;
+  return en || zh;
+}
 
 /** One row of Key Vocabulary as every printed form shows it. */
 export interface KeyWordRow {

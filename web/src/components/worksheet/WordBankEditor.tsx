@@ -1,17 +1,8 @@
 import { useId, useState } from "react";
-import type { WsBankWord, WsScaffold, WsVocabLang, WsWordBank } from "../../api/types";
-import { POS_OPTIONS, bankWithText } from "../../lib/worksheet";
+import type { WsBankWord, WsScaffold, WsWordBank } from "../../api/types";
+import { POS_OPTIONS, VOCAB_LANG_LABEL, bankWithText, pickMeaning } from "../../lib/worksheet";
 import { SheetText } from "./SheetText";
 import type { WorksheetController } from "./useWorksheet";
-
-const LANG_LABEL: Record<WsVocabLang, string> = { en: "英文", zh: "中文" };
-
-/** The meaning a ticked word prints, in the bank's language (the other one when it has none). */
-export function bankMeaning(w: WsBankWord, lang: WsVocabLang): string {
-  const en = (w.definition ?? "").trim();
-  const zh = (w.meaning_zh ?? "").trim();
-  return lang === "zh" && zh ? zh : en || zh;
-}
 
 /**
  * 字詞表鷹架 (Word bank): every word prints with its part of speech; the teacher ticks the words
@@ -36,7 +27,7 @@ export function WordBankEditor({
 }) {
   const radio = useId();
   const [notice, setNotice] = useState<string | null>(null);
-  const lang: WsVocabLang = bank.lang ?? "en";
+  const lang = bank.lang ?? "en";
   const setBank = (next: WsWordBank) => onChange((s) => ({ ...s, bank: next, content: next.words.map((w) => w.word).join(", ") }));
   const patchWord = (i: number, change: Partial<WsBankWord>) =>
     setBank({ ...bank, words: bank.words.map((w, j) => (j === i ? { ...w, ...change } : w)) });
@@ -88,7 +79,7 @@ export function WordBankEditor({
             </select>
             {w.show_meaning === true && (
               <span className="ws-vocab-level" lang={lang === "zh" ? "zh-Hant" : "en"}>
-                {bankMeaning(w, lang) || "（還沒有字義）"}
+                {pickMeaning(w.definition, w.meaning_zh, lang) || "（還沒有字義）"}
               </span>
             )}
           </li>
@@ -105,7 +96,7 @@ export function WordBankEditor({
               disabled={locked}
               onChange={() => setBank({ ...bank, lang: l })}
             />
-            <span>{LANG_LABEL[l]}</span>
+            <span>{VOCAB_LANG_LABEL[l]}</span>
           </label>
         ))}
       </div>

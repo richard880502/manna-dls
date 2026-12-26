@@ -165,9 +165,10 @@ describe("the worksheet pane of the 備課對話", () => {
     const button = screen.getByRole("button", { name: "顯示" });
     await user.click(button);
     const panel = within(screen.getByRole("group", { name: "顯示設定" }));
-    for (const name of ["顯示學習目標", "Key Vocabulary 放在學習單最後", "Key Vocabulary 的字義用中文"]) {
+    for (const name of ["顯示學習目標", "Key Vocabulary 放在學習單最後"]) {
       expect(panel.getByRole("checkbox", { name })).toBeInTheDocument();
     }
+    expect(panel.getByRole("group", { name: "Key Vocabulary 的字義" })).toBeInTheDocument();
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("group", { name: "顯示設定" })).not.toBeInTheDocument();
     expect(button).toHaveFocus();

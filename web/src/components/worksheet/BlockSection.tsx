@@ -305,7 +305,7 @@ export function BlockSection({
         />
       ))}
 
-      {!ws.state?.content.vocabulary_at_end && <WordTable ws={ws} block={block} name={name} locked={locked} />}
+      {!ws.state?.content.vocabulary_at_end && <WordTable ws={ws} block={block} name={name} level={level} locked={locked} />}
       <RestoreWordTable ws={ws} block={block} name={name} locked={locked} />
 
       {supports.map((scaffold) => (

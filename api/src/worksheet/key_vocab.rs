@@ -1,11 +1,12 @@
 //! Key Vocabulary (the worksheet's word table): part of speech and the two meaning languages.
 //!
 //! Every row keeps an English meaning (`Vocab::definition`) and a Chinese one
-//! (`Vocab::meaning_zh`); the worksheet's `vocabulary_language` only chooses which one is
-//! printed, so switching back and forth loses neither. New worksheets get both from the warm-up
-//! step (content words) or from [`super::task_words`] (academic words). A row without a Chinese
+//! (`Vocab::meaning_zh`); the worksheet's `vocabulary_language` (or a version's own choice) only
+//! chooses which one is printed, or both, so switching back and forth loses neither. New
+//! worksheets get both from the warm-up step (content words) or from [`super::task_words`]
+//! (academic words). A row without a Chinese
 //! meaning (an older worksheet, a word the teacher added) is filled by ONE call of the existing
-//! gloss prompt when the teacher switches to Chinese ([`fill`]); when that cannot be
+//! gloss prompt when the teacher switches to Chinese or both ([`fill`]); when that cannot be
 //! done the row keeps its English meaning and the teacher is told so.
 
 use std::collections::{BTreeMap, HashMap};
@@ -188,8 +189,8 @@ fn fill_task_words(content: &mut Content) -> bool {
     changed
 }
 
-/// What to fill: the Key Vocabulary tables' Chinese meanings (the teacher switched to Chinese)
-/// and/or the part of speech and meanings of the word banks.
+/// What to fill: the Key Vocabulary tables' Chinese meanings (the teacher switched to Chinese
+/// or both) and/or the part of speech and meanings of the word banks.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Deserialize)]
 #[serde(default)]
 pub struct Scope {

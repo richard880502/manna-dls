@@ -24,6 +24,7 @@
 //! | `FAKE_CHAT_PICTURE`    | chat: `redraw_picture` of the first picture the worksheet has |
 //! | `FAKE_CHAT_SCAFFOLD`   | chat: `edit_scaffolds` gives the first 簡答題 a sentence frame and the block a hint |
 //! | `FAKE_CHAT_VOCAB`      | chat: `edit_key_vocabulary` adds "trust" and switches the meanings to Chinese |
+//! | `FAKE_CHAT_GLOSS_BOTH` | chat: `edit_key_vocabulary` switches the meanings to English and Chinese |
 //! | `FAKE_CHAT_TELL`       | chat: `edit_block` writes 「S + V」 into the first question, which a 自己找規則 句型學習單 refuses |
 //! | `FAKE_CHAT_MISQUOTE`   | chat: `edit_block` puts a word into the first question's sentence, refused when it is a past exam's |
 //! | `FAKE_CHAT_BLOCKS`     | chat: `add_block` after the first block with items (or the first block, when none has items), then `move_block` of it to the front |
@@ -616,6 +617,13 @@ pub fn chat(req: &ChatRequest, model: &str) -> Result<ChatResponse, ProviderErro
                               "meaning_zh": "信任" }],
                     "remove": [], "language": "zh",
                 }),
+            )
+        })
+    } else if has("FAKE_CHAT_GLOSS_BOTH") {
+        (steps == 0).then(|| {
+            call(
+                "edit_key_vocabulary",
+                json!({ "block_id": null, "add": [], "remove": [], "language": "both" }),
             )
         })
     } else if has("FAKE_CHAT_BLOCKS") {

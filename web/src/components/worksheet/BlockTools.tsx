@@ -1,7 +1,7 @@
 import { useCallback, useRef, useState } from "react";
 import type { WsLevel } from "../../api/types";
 import { flushSync } from "react-dom";
-import { BLOCK_KIND_LABEL, moveBlock, type SheetBlock } from "../../lib/worksheet";
+import { BLOCK_KIND_LABEL, moveBlock, vocabLanguage, type SheetBlock } from "../../lib/worksheet";
 import { InlineConfirm } from "../InlineConfirm";
 import type { SheetSelection } from "../../lib/blockRevise";
 import { editorBlockText } from "../../lib/blockText";
@@ -95,7 +95,7 @@ export function BlockTools({
       </span>
       <SectionTools
         name={`區塊 ${name}`}
-        text={editorBlockText(view, level)}
+        text={editorBlockText(view, level, ws.state ? vocabLanguage(ws.state.content, level) : "en")}
         interactionId={interactionId}
         ratingTarget={{ itemIndex: ratingNo }}
         more={

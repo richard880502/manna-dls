@@ -187,6 +187,11 @@ pub fn standard_only(content: &Content) -> Content {
         out.blocks = from_text::split(out.blocks, &levels);
     }
     out.levels = vec![Level::Standard];
+    // The version that becomes the 一般版 keeps the language it printed its words in.
+    if source != Level::Standard && !out.vocabulary_language_by_level.is_empty() {
+        out.vocabulary_language_by_level
+            .insert(Level::Standard, content.vocabulary_language_for(source));
+    }
     out.differentiated_from = None;
     out.blocks.retain_mut(|b| {
         let had = !b.items.is_empty();
@@ -714,6 +719,36 @@ mod tests {
             &["because".to_string()],
             3,
         )
+    }
+
+    #[test]
+    fn the_versions_keep_their_language_of_meanings_when_made_again() {
+        use crate::worksheet::VocabLang;
+        let mut c = differentiate(&one_version());
+        c.vocabulary_language_by_level = [
+            (Level::Basic, VocabLang::Both),
+            (Level::Standard, VocabLang::Zh),
+        ]
+        .into();
+        // Alone, the 一般版 prints what it printed; made again, every version does.
+        let alone = standard_only(&c);
+        assert_eq!(
+            alone.vocabulary_language_for(Level::Standard),
+            VocabLang::Zh
+        );
+        let again = differentiate(&c);
+        for level in Level::ALL {
+            assert_eq!(
+                again.vocabulary_language_for(level),
+                c.vocabulary_language_for(level)
+            );
+        }
+        // A sheet with a 基礎版 only: that version becomes the 一般版, with its language.
+        c.levels = vec![Level::Basic];
+        assert_eq!(
+            standard_only(&c).vocabulary_language_for(Level::Standard),
+            VocabLang::Both
+        );
     }
 
     fn standard_sheet(c: &Content) -> Sheet {

@@ -1,8 +1,11 @@
-import type { WsLevel } from "../api/types";
-import { printedItem, printedOption, keyVocabularyText, type SheetBlock } from "./worksheet";
+import type { WsLevel, WsVocabLang } from "../api/types";
+import { printedItem, printedOption, keyVocabularyText, pickMeaning, type SheetBlock } from "./worksheet";
 
-/** One block of the editor as plain text, for 複製 (the title, instructions, steps, words and questions). */
-export function editorBlockText(view: SheetBlock, level: WsLevel): string {
+/**
+ * One block of the editor as plain text, for 複製 (the title, instructions, steps, words and
+ * questions); `lang`: the language this version prints its Key Vocabulary meanings in.
+ */
+export function editorBlockText(view: SheetBlock, level: WsLevel, lang: WsVocabLang = "en"): string {
   const { block } = view;
   const lines: string[] = [`${view.label ? `${view.label}. ` : ""}${block.title}`];
   if (block.instructions.trim()) lines.push(block.instructions);
@@ -23,7 +26,8 @@ export function editorBlockText(view: SheetBlock, level: WsLevel): string {
           word: v.word,
           pos: v.pos ?? "",
           task: v.task_word === true,
-          meaning: v.definition,
+          // A 單字學習單 in English has no Chinese in place of a missing meaning (the server's rule).
+          meaning: block.word_step && lang === "en" ? v.definition : pickMeaning(v.definition, v.meaning_zh, lang),
         })),
     ),
   );

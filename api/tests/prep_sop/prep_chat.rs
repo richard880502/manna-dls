@@ -451,6 +451,20 @@ async fn scaffolds_vocabulary_and_blocks_have_their_tools() {
     assert_eq!(umbrella["meaning_zh"], "信任");
     assert_eq!(umbrella["pos"], "n.");
 
+    // 中英雙語 is for the whole sheet: a version's own choice goes.
+    let mut content = w["content"].clone();
+    content["vocabulary_language_by_level"] = json!({ "standard": "en" });
+    app.save_content(&t, ws, &content, &w["version_no"]).await;
+    let turn = chat(&app, &t, id, "字義中英都要 FAKE_CHAT_GLOSS_BOTH").await;
+    assert_eq!(turn["status"], "done", "{turn}");
+    let r = &turn["result"];
+    assert_eq!(r["not_applied"], json!([]), "{r}");
+    assert_eq!(r["changes"][0]["label"], "Key Vocabulary");
+    assert_eq!(r["changes"][0]["summary"], "字義改成中英雙語");
+    let w = app.worksheet(&t, ws).await;
+    assert_eq!(w["content"]["vocabulary_language"], "both");
+    assert!(w["content"].get("vocabulary_language_by_level").is_none());
+
     let count = |w: &Value| w["content"]["blocks"].as_array().unwrap().len();
     let n = count(&before);
     let turn = chat(&app, &t, id, "加一區再移到最前面 FAKE_CHAT_BLOCKS").await;
