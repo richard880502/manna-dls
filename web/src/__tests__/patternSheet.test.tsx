@@ -26,9 +26,9 @@ type User = ReturnType<typeof userEvent.setup>;
 const ruleAnswer = (change: Partial<PatternRuleResult> = {}): PatternRuleResult => ({
   status: "shown",
   message: null,
-  form: "so + adjective + that + clause",
-  meaning: "very, with a result",
-  function: "say what happens because of something",
+  form: "Put so before an adjective, then add that and a full sentence.",
+  meaning: "One thing is so strong that another thing happens.",
+  function: "We use this pattern to say what happens because of something.",
   article_sentences: [TEXT],
   in_article: true,
   ...change,
@@ -100,7 +100,7 @@ describe("from the article to the request", () => {
     await pick(user, "好了");
 
     expect(await heading(CHECK)).toHaveFocus();
-    await waitFor(() => expect(formValue()).toHaveValue("so + adjective + that + clause"));
+    await waitFor(() => expect(formValue()).toHaveValue("Put so before an adjective, then add that and a full sentence."));
     expect(api.lastBody("POST", RULE)).toEqual({
       material: { title: "", text: TEXT },
       pattern: "so + adj. + that",
@@ -131,9 +131,9 @@ describe("from the article to the request", () => {
         pattern: {
           pattern: "so + adj. + that",
           examples: ["It was so hot that we swam."],
-          form: "so + adjective + that + clause",
+          form: "Put so before an adjective, then add that and a full sentence.",
           meaning: "so much that something happens",
-          function: "say what happens because of something",
+          function: "We use this pattern to say what happens because of something.",
           approach: "discover",
         },
       },
@@ -321,7 +321,7 @@ describe("drafts", () => {
       pattern: "so that",
       examples: "A.",
       approach: "rule_first",
-      patternRule: { form: "so + adjective + that + clause too", confirmed: true },
+      patternRule: { form: "Put so before an adjective, then add that and a full sentence. too", confirmed: true },
     });
     view.unmount();
     renderApp("/");
