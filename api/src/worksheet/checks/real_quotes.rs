@@ -143,6 +143,39 @@ fn invents_a_source(before: &Content, after: &Content, examples: &[RealExample])
         .any(|b| foreign(b) > before.block(&b.id).map_or(0, foreign))
 }
 
+// #687 · meta-models/Muse-Glimmer-1.5-30B
+fn literal_examples(block: &Block) -> Vec<RealExample> {
+    if block.word_step != Some(crate::worksheet::WordStep::Literal) {
+        return Vec::new();
+    }
+    let mut examples = Vec::new();
+    for item in &block.items {
+        for line in item.prompt.lines() {
+            let Some(line) = line
+                .strip_prefix("A. ")
+                .or_else(|| line.strip_prefix("B. "))
+            else {
+                continue;
+            };
+            let Some((text, label)) = line.strip_suffix('）').and_then(|s| s.rsplit_once('（'))
+            else {
+                continue;
+            };
+            if text.is_empty() || label.is_empty() || label == "AI 編寫" {
+                continue;
+            }
+            examples.push(RealExample {
+                text: text.to_owned(),
+                label: label.to_owned(),
+                note: true,
+                source: RealSource::Tatoeba,
+                ..RealExample::default()
+            });
+        }
+    }
+    examples
+}
+
 /// [`misquotes`] against the picks the sheet was made with and the corpus sentences its phrases
 /// are shown in. On the fixed-step sheets, where every exam source is the server's, a source no
 /// pick has is refused too.
@@ -150,9 +183,14 @@ pub fn rewrites_a_quote(before: &Content, after: &Content) -> Option<&'static st
     let c = before.chosen.as_ref()?;
     let picks = &c.settings.real_examples;
     let fixed_steps = matches!(c.settings.output, Output::Vocabulary | Output::Pattern);
-    let phrases: Vec<RealExample> = before.blocks.iter().flat_map(shown_examples).collect();
+    let automatic: Vec<RealExample> = before
+        .blocks
+        .iter()
+        .flat_map(shown_examples)
+        .chain(before.blocks.iter().flat_map(literal_examples))
+        .collect();
     misquotes(before, after, picks)
-        .or_else(|| misquotes(before, after, &phrases))
+        .or_else(|| misquotes(before, after, &automatic))
         .or_else(|| (fixed_steps && invents_a_source(before, after, picks)).then_some(MSG_MISQUOTE))
 }
 
@@ -160,6 +198,42 @@ pub fn rewrites_a_quote(before: &Content, after: &Content) -> Option<&'static st
 mod tests {
     use super::*;
     use crate::worksheet::{ExampleKind, Item};
+
+    #[test]
+    fn reworded_literal_example_rejected_but_deletion_and_ai_edit_allowed() {
+        let mut before = content(
+        "A. The cat sat on the mat.（CK, Tatoeba #1, CC BY 2.0 FR）\nB. A dog barked loudly.（AI 編寫）",
+        &[],
+    );
+        before.blocks[0].word_step = Some(crate::worksheet::WordStep::Literal);
+
+        let mut reworded = content(
+        "A. A cat was sitting on the mat.（CK, Tatoeba #1, CC BY 2.0 FR）\nB. A dog barked loudly.（AI 編寫）",
+        &[],
+    );
+        reworded.blocks[0].word_step = Some(crate::worksheet::WordStep::Literal);
+        assert_eq!(
+            misquotes(&before, &reworded, &literal_examples(&before.blocks[0])),
+            Some(MSG_REWORDED)
+        );
+
+        let mut deleted = content("B. A dog barked loudly.（AI 編寫）", &[]);
+        deleted.blocks[0].word_step = Some(crate::worksheet::WordStep::Literal);
+        assert_eq!(
+            misquotes(&before, &deleted, &literal_examples(&before.blocks[0])),
+            None
+        );
+
+        let mut ai_only = content(
+        "A. The cat sat on the mat.（CK, Tatoeba #1, CC BY 2.0 FR）\nB. A dog barked very loudly indeed.（AI 編寫）",
+        &[],
+    );
+        ai_only.blocks[0].word_step = Some(crate::worksheet::WordStep::Literal);
+        assert_eq!(
+            misquotes(&before, &ai_only, &literal_examples(&before.blocks[0])),
+            None
+        );
+    }
 
     fn content(prompt: &str, options: &[&str]) -> Content {
         Content {

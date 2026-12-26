@@ -386,14 +386,17 @@ pub enum WordExtra {
     MindMap,
     /// 概念圖: pairs of words joined by a linking phrase (#687).
     RelationMap,
+    /// 本義和比喻義: literal and metaphorical meanings.
+    Literal,
 }
 
 impl WordExtra {
-    pub const ALL: [WordExtra; 4] = [
+    pub const ALL: [WordExtra; 5] = [
         Self::Synonyms,
         Self::Sorting,
         Self::MindMap,
         Self::RelationMap,
+        Self::Literal,
     ];
 
     pub fn label(self) -> &'static str {
@@ -402,6 +405,7 @@ impl WordExtra {
             Self::Sorting => "分類",
             Self::MindMap => "心智圖",
             Self::RelationMap => "概念圖",
+            Self::Literal => "本義和比喻義",
         }
     }
 
@@ -412,6 +416,7 @@ impl WordExtra {
             Self::Sorting => WordStep::Sorting,
             Self::MindMap => WordStep::MindMap,
             Self::RelationMap => WordStep::RelationMap,
+            Self::Literal => WordStep::Literal,
         }
     }
 }

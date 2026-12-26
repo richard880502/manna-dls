@@ -659,6 +659,8 @@ pub enum WordStep {
     #[serde(alias = "concept_map")]
     MindMap,
     RelationMap,
+    /// 本義和比喻義: literal and metaphorical meanings.
+    Literal,
     /// 例句: the picks the teacher made beyond the words' own sentences.
     Exams,
     Write,
@@ -671,7 +673,7 @@ impl WordStep {
     pub fn same_in_all_versions(self) -> bool {
         matches!(
             self,
-            Self::Rate | Self::Exams | Self::Share | Self::RateAgain
+            Self::Rate | Self::Exams | Self::Share | Self::RateAgain | Self::Literal
         )
     }
 }

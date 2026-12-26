@@ -771,6 +771,141 @@ fn unlettered(block: &Value) -> Value {
 }
 
 #[tokio::test]
+async fn literal_examples_and_pending_synonyms_coexist() {
+    let app = test_app!();
+    let t = app.teacher("T-LIT-MIX", "general").await;
+    let state = made(
+        &app,
+        &t,
+        json!({ "words": ["consume", "umbrella"], "word_extras": ["synonyms", "literal"] }),
+        "",
+    )
+    .await;
+    let lit = block(&state, "literal").expect("literal block");
+    assert_eq!(lit["items"].as_array().unwrap().len(), 2);
+    let pending = block(&state, "synonyms").unwrap();
+    assert_eq!(pending["enabled"], json!(false));
+    assert_eq!(pending["synonym_review"].as_array().unwrap().len(), 2);
+}
+
+#[tokio::test]
+async fn literal_activity_teaches_known_words_and_skips_unknown_ones() {
+    let app = test_app!();
+    let t = app.teacher("T-LIT-A", "general").await;
+    let state = made(
+        &app,
+        &t,
+        json!({ "words": ["consume", "zzunknown"], "word_extras": ["literal"] }),
+        "",
+    )
+    .await;
+    let lit = block(&state, "literal").expect("literal block");
+    assert_eq!(lit["items"].as_array().unwrap().len(), 1);
+    let item = &lit["items"][0];
+    let prompt = item["prompt"].as_str().unwrap_or_default();
+    assert!(
+        prompt.contains("consumed 82 kg of rice") && prompt.contains("Global Voices"),
+        "{prompt}"
+    );
+    assert!(
+        prompt.contains("Tom was consumed by hatred.") && prompt.contains("Tatoeba"),
+        "{prompt}"
+    );
+    let text = item["answer"].as_str().unwrap();
+    assert!(
+        text.contains("A: literal") && text.contains("B: metaphorical") && chinese(text),
+        "{text}"
+    );
+    let id = state["id"].as_i64().unwrap();
+    assert_student_sheet(&app.sheet(&t, id, "standard", "student").await);
+    let teacher = app.sheet(&t, id, "standard", "teacher").await;
+    assert!(teacher.to_string().contains(text));
+    assert!(
+        !prompt.contains("A: literal") && !prompt.contains("B: metaphorical"),
+        "{prompt}"
+    );
+    let notices = strings(&state["content"]["notices"]);
+    assert!(
+        notices.iter().any(|n| n.contains("zzunknown")),
+        "{notices:?}"
+    );
+
+    let base = made(&app, &t, json!({ "words": ["consume"] }), "").await;
+    assert!(block(&base, "literal").is_none());
+    let base_id = base["id"].as_i64().unwrap();
+    let after = added(&app, &t, base_id, json!(["literal"])).await;
+    assert_eq!(
+        block(&after, "literal").unwrap()["items"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    for step in steps(&base) {
+        assert_eq!(
+            unlettered(block(&after, step).unwrap()),
+            unlettered(block(&base, step).unwrap())
+        );
+    }
+    let old = block(&after, "literal").unwrap();
+    let next = app
+        .regenerate_block(&t, base_id, old["id"].as_str().unwrap())
+        .await;
+    assert_eq!(
+        next["version_no"],
+        after["version_no"].as_i64().unwrap() + 1
+    );
+    assert_eq!(
+        block(&next, "literal").unwrap()["items"][0]["prompt"],
+        prompt
+    );
+    let calls: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM ai_interactions WHERE worksheet_id = $1 AND module = 'vocab_sheet_extras'",
+    )
+    .bind(base_id)
+    .fetch_one(&app.db)
+    .await
+    .unwrap();
+    assert_eq!(calls, 0);
+}
+
+#[tokio::test]
+async fn literal_activity_is_not_made_when_no_word_is_supported() {
+    let app = test_app!();
+    let t = app.teacher("T-LIT-B", "general").await;
+    let state = made(
+        &app,
+        &t,
+        json!({ "words": ["zzunknown", "qwerty"], "word_extras": ["literal"] }),
+        "",
+    )
+    .await;
+    let id = state["id"].as_i64().unwrap();
+    assert!(block(&state, "literal").is_none());
+    assert!(!steps(&state).contains(&"literal"));
+    let notices = strings(&state["content"]["notices"]);
+    assert!(
+        notices
+            .iter()
+            .any(|n| n.contains("zzunknown") && n.contains("qwerty")),
+        "{notices:?}"
+    );
+
+    let (s, _) = add(&app, &t, id, json!(["literal"])).await;
+    assert_eq!(s, StatusCode::ACCEPTED);
+    let same = app.wait_worksheet(&t, id).await;
+    assert_eq!(same["version_no"], state["version_no"]);
+    let step = same["progress"]["steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["key"] == "word_extras")
+        .unwrap();
+    assert_eq!(step["status"], "failed", "{step}");
+    assert!(step.to_string().contains("zzunknown"), "{step}");
+}
+
+#[tokio::test]
 async fn activities_are_added_to_a_finished_sheet_and_nothing_else_changes() {
     let app = test_app!();
     let t = app.teacher("T-VOC-8", "general").await;

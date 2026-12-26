@@ -43,8 +43,8 @@ export interface WsPatternAsk {
 /** 句型學習單的區塊是哪一步 */
 export type WsPatternStep = "read" | "look" | "find" | "rule" | "check" | "practice" | "use" | "share";
 
-/** 單字學習單的加選活動：同反義、分類、心智圖、概念圖 */
-export type WsWordExtra = "synonyms" | "sorting" | "mind_map" | "relation_map";
+/** 單字學習單的加選活動：同反義、分類、心智圖、概念圖、本義和比喻義 */
+export type WsWordExtra = "synonyms" | "sorting" | "mind_map" | "relation_map" | "literal";
 
 /** 單字學習單的區塊是哪一步 */
 export type WsWordStep =
@@ -56,6 +56,7 @@ export type WsWordStep =
   | "sorting"
   | "mind_map"
   | "relation_map"
+  | "literal"
   | "exams"
   | "write"
   | "share"

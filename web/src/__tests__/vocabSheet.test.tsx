@@ -287,6 +287,7 @@ describe("開始產生", () => {
     const extras = within(await screen.findByRole("group", { name: "加選活動" }));
     await user.click(extras.getByRole("checkbox", { name: "概念圖" }));
     await user.click(extras.getByRole("checkbox", { name: "同反義" }));
+    await user.click(extras.getByRole("checkbox", { name: "本義和比喻義" }));
     await pick(user, "開始產生");
     await waitFor(() => expect(api.callsTo("POST", SESSIONS)).toHaveLength(1));
     expect(api.lastBody("POST", SESSIONS)).toEqual({
@@ -294,7 +295,7 @@ describe("開始產生", () => {
       kind: "vocabulary",
       request: "單字學習單",
       material: { title: "", text: TEXT },
-      options: { words: ["waste", "give up"], word_extras: ["synonyms", "relation_map"] },
+      options: { words: ["waste", "give up"], word_extras: ["synonyms", "relation_map", "literal"] },
     });
     expect(api.callsTo("POST", "/api/objective-drafts")).toHaveLength(0);
   });
@@ -315,6 +316,7 @@ describe("加選活動 on 可以開始了", () => {
       ["分類", "把字分到意思清楚的類別"],
       ["心智圖", "整理同一個主題的字"],
       ["概念圖", "說明字和字之間的關係"],
+      ["本義和比喻義", "比較同一個字在兩句話裡的意思，找出相通點"],
     ]) {
       expect(list.getByRole("checkbox", { name })).not.toBeChecked();
       expect(list.getByRole("checkbox", { name })).toHaveAccessibleDescription(hint);
@@ -480,16 +482,17 @@ describe("加選活動 under a finished sheet", () => {
     const user = userEvent.setup();
     renderApp("/worksheets/5");
     const region = within(await screen.findByRole("region", { name: "加選活動" }));
-    expect(region.getAllByRole("checkbox").map((c) => c.getAttribute("aria-labelledby"))).toHaveLength(3);
+    expect(region.getAllByRole("checkbox").map((c) => c.getAttribute("aria-labelledby"))).toHaveLength(4);
     expect(region.queryByRole("checkbox", { name: "分類" })).not.toBeInTheDocument();
     const add = region.getByRole("button", { name: "加入" });
     expect(add).toBeDisabled();
     // 分類 is on the sheet already, so the mind map is like something it has.
     await user.click(region.getByRole("checkbox", { name: "心智圖" }));
+    await user.click(region.getByRole("checkbox", { name: "本義和比喻義" }));
     expect(region.getByRole("status")).toHaveTextContent("這兩個活動內容相近，可以只選一個。");
     await user.click(add);
     await waitFor(() => expect(api.callsTo("POST", `${WS}/word-extras`)).toHaveLength(1));
-    expect(api.lastBody("POST", `${WS}/word-extras`)).toEqual({ extras: ["mind_map"] });
+    expect(api.lastBody("POST", `${WS}/word-extras`)).toEqual({ extras: ["mind_map", "literal"] });
   });
 
   it("saves a confirmed selection without the other suggestions or teacher review", async () => {
@@ -526,7 +529,7 @@ describe("加選活動 under a finished sheet", () => {
 
   it("is not there on a sheet that has them all, or on another kind", async () => {
     serve(
-      made([part("a", "synonyms"), part("b", "sorting"), part("c", "mind_map"), part("d", "relation_map")]),
+      made([part("a", "synonyms"), part("b", "sorting"), part("c", "mind_map"), part("d", "relation_map"), part("e", "literal")]),
     );
     const { unmount } = renderApp("/worksheets/5");
     await screen.findByRole("article", { name: /學生版/ });
