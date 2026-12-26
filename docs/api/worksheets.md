@@ -1092,7 +1092,7 @@ interface WsJob { step: /* …既有… */ | "words"; }
 
 # 句型學習單
 
-老師指定一個英文句型並確認它的規則，Manna 做一份步驟固定、只教這個句型的學習單（#642）。`output = "pattern"`，Migration `0124_pattern_sheet.sql`。版型不適用。
+老師指定一個英文句型並確認它的規則，Manna 做一份步驟固定、只教這個句型的學習單（#642）。`output = "pattern"`，Migration `0124_pattern_sheet.sql`；規則寫成句子、錯句（#690）是 `0129_pattern_rule_sentences.sql`。版型不適用。
 
 ## 型別
 
@@ -1123,16 +1123,16 @@ interface WsJob { step: /* …既有… */ | "pattern"; }
 
 | `pattern_step` | 內容 |
 |---|---|
-| `read` | 讀課文裡用到句型的句子（附段落），每句一題「在說什麼」；沒有找到時改用課本例句或 Manna 寫的，並在 `content.notices` 告訴老師 |
-| `look` | 編號例句 4–6 句（課本、課文、Manna 寫的，依此順序，出處由程式判定；課文的句子只收 Manna 指出、而且真的在課文裡、有固定字的，因為只有固定字不代表用了這個句型）和一句「Different:」對照句（只有自己找規則） |
-| `find` | 3–4 個引導問題，再用表格自己寫 Form／Meaning／When we use it（只有自己找規則） |
+| `read` | 讀課文裡用到句型的句子，每句一題「在說什麼」；沒有找到時改用課本例句或 Manna 寫的，並在 `content.notices` 告訴老師。指示語依句數用單數或複數。「(Paragraph n)」只在學生自己數得到時印（`Material::countable_no`）：用的是整份教材、不是考卷，而且從第一段到那一段都是正文（8 個字以上、有句尾標點），前面沒有標題、圖說或題目；`paragraph_ids` 不受影響 |
+| `look` | 編號例句 4–6 句（課本、課文、Manna 寫的，依此順序，出處由程式判定；課文的句子只收 Manna 指出、而且真的在課文裡、有固定字的，因為只有固定字不代表用了這個句型），最後一句是錯句「✘ Not correct: …（AI 編寫）」（只有自己找規則），指示語是「Sentences 1–5 are correct. The last one is not. What is missing?」 |
+| `find` | 3–4 個引導問題（有錯句時，一題問最後一句少了什麼），再用表格自己寫 Form／Meaning／When we use it（只有自己找規則） |
 | `check` | 2–3 題理解檢查 |
 | `practice` | 有引導的練習（選擇、完成句子、改寫） |
 | `use` | 一題和課文有關、一題和自己有關 |
 | `share` | 和同學口頭分享 |
-| `rule` | 老師確認的規則。自己找規則：標題「The Rule」、沒有字母，印在最後一頁；先看規則再練習：`read` 之後，附例句 |
+| `rule` | 老師確認的規則。自己找規則：標題「The Rule」、沒有字母，印在最後一頁，規則下面是「Correct and Not Correct」：✔ 原本的例句、✘ 錯句、Why；先看規則再練習：`read` 之後，附例句。「When we use it」一定印成句子：`function` 是片語時由程式補成「We use this pattern to …」或「We use this pattern when …」，`form`、`meaning` 照老師寫的印 |
 
-自己找規則的順序是 `read`、`look`、`find`、`check`、`practice`、`use`、`share`、`rule`；先看規則再練習是 `read`、`rule`、`check`、`practice`、`use`、`share`。學習目標由程式寫一條（`I can use "<form>" to <function>.`）。不寫暖身、Exit ticket、字詞表，不配圖，不呼叫評審。標題 `<教材標題>: Sentence Pattern`，檔名 `<教材標題> 句型學習單`，都不含句型。
+自己找規則的順序是 `read`、`look`、`find`、`check`、`practice`、`use`、`share`、`rule`；先看規則再練習是 `read`、`rule`、`check`、`practice`、`use`、`share`。學習目標由程式寫一條（`I can use "<pattern>" to …`，接 `function` 裡「We use this pattern to」後面的字；接不上時寫 `in my own sentences`）。不寫暖身、Exit ticket、字詞表，不配圖，不呼叫評審。標題 `<教材標題>: Sentence Pattern`，檔名 `<教材標題> 句型學習單`，都不含句型。
 
 ## 自己找規則
 
@@ -1144,9 +1144,13 @@ interface WsJob { step: /* …既有… */ | "pattern"; }
 
 ## 產生
 
-工作步驟 `pattern`（進度「準備句型的例句和練習」），一次呼叫 `pattern_sheet`（沒通過檢查時修正一次）。檢查在 `worksheet::checks::pattern_sheet`，組裝在 `worksheet::assemble::pattern_sheet`。呼叫失敗時仍做出學習單（課本的句子，句型有兩個以上固定字時加上課文裡有這些字的句子，固定的引導問題、規則、分享），`content.notices` 說缺什麼；缺的區塊可以按「重新產生」。
+工作步驟 `pattern`（進度「準備句型的例句和練習」），一次呼叫 `pattern_sheet`（沒通過檢查時修正一次）。檢查在 `worksheet::checks::pattern_sheet`，組裝在 `worksheet::assemble::pattern_sheet`。
 
-**重新產生單一區塊**：`read`、`rule`、`share` 由程式重建（版本原因 `edit`，`action = "rebuild_pattern_step"`），其他重跑一次呼叫、只取那一區；沒有可用的內容就保留原本的。用的是 `content.chosen.settings.pattern`。`look` 重做後對照句換了，規則頁的對照句跟著換（老師改過的不動）。
+**錯句**：把學習單上的一句例句拿掉句型的關鍵部分，其他字不動。程式自己找出它來自哪一句（`checks::pattern_sheet::made_from`）：不計大小寫和標點，錯句的字要按順序全部在那一句裡，少 1 到 5 個字，句型有固定字時至少少一個固定字，固定字有兩個以上時至少留下一個（全部拿掉常會變成正確的句子）；說明 `contrast_point` 最多 25 個字。修正一次後仍不符合，這份學習單就沒有錯句，`content.notices` 告訴老師。`content.chosen.pattern_memo` 記 `contrast`、`contrast_point` 和來源例句 `contrast_from`（#690 以前的學習單沒有這個欄位：那時的對照句可能是正確的句子，所以照舊印「Different: …」，不標 ✘；重做 `look` 才會有新的錯句）。
+
+呼叫失敗時仍做出學習單（課本的句子，句型有兩個以上固定字時加上課文裡有這些字的句子，固定的引導問題、規則、分享），`content.notices` 說缺什麼；缺的區塊可以按「重新產生」。
+
+**重新產生單一區塊**：`read`、`rule`、`share` 由程式重建（版本原因 `edit`，`action = "rebuild_pattern_step"`），其他重跑一次呼叫、只取那一區；沒有可用的內容就保留原本的。用的是 `content.chosen.settings.pattern`。`look` 重做後錯句換了，規則頁的例句、錯句和說明跟著換（老師改過的不動；原本沒有的會補上）。
 
 **差異化學習單**：只有 `practice`、`use` 做三版，其他步驟三版相同、不送給模型。
 
@@ -1172,13 +1176,13 @@ interface WsJob { step: /* …既有… */ | "pattern"; }
 {
   status: "shown" | "error" | "timeout" | "disabled" | "blocked";
   message: string | null;
-  form: string; meaning: string; function: string;
+  form: string; meaning: string; function: string;   // 完整的英文句子，各 ≤ 200
   article_sentences: string[];   // 逐字出自課文、含有句型的固定字
   in_article: boolean;           // article_sentences 是否非空
 }
 ```
 
-課文沒有這個句型時 `message` 是「這篇文章裡沒有這個句型，會改用你貼的課本例句。」，沒有貼例句時「這篇文章裡沒有這個句型，你也沒有貼課本例句，例句會由 AI 編寫。」。prompt `pattern_rule`，用量紀錄 `pattern_rule_asked`。
+課文沒有這個句型時 `message` 是「這篇文章裡沒有這個句型，會改用你貼的課本例句。」，沒有貼例句時「這篇文章裡沒有這個句型，你也沒有貼課本例句，例句會由 AI 編寫。」。三欄都要是完整的句子（開頭大寫、句尾有標點），`function` 用「We use」開頭，而且不能和 `meaning` 說同一件事；不符合時請模型重寫一次，還是不符合就由程式補成句子（`checks::pattern_rule`）。prompt `pattern_rule`，用量紀錄 `pattern_rule_asked`。
 
 ---
 
@@ -1300,7 +1304,7 @@ interface ExampleHit {
 該區的 `teacher_notes`「出處：…」列出考卷的句子（含題號）和有註記的語料句子（出處註記和網址），用句子開頭的四個字指認（學習單自己的題號是整份連著編的）：「出處："The air is cool…" 114 統測 第 9–10 題；…」。考題沒有附答案。
 
 - **單字學習單**：課文沒有的字，第一句勾選的、含有該字本身、沒有空格的句子就是它的例句（猜意思題與字詞表，不再有「例句由 AI 編寫」）；其他勾選的放在步驟 `exams`（在造句之前）。這一步全是考卷的句子時是「See the Words in Real Exams」「These come from past exams. Read each one and answer.」，否則是「See the Words in Real Sentences」「These are real sentences. Read each one and answer.」。能乾淨拆成 (A)–(D) 的整題做成選擇題。給模型的提示詞裡，考卷的句子標「歷屆試題裡的句子：」，語料的標「真實例句：」。
-- **句型學習單**：例句順序是課本、勾選的句子（全部都放）、課文、AI；勾選的整題放在練習最後。讀句子那一步用勾選的句子時，只要有一句是語料的，指示語是「Read these real sentences. What does each one say?」。
+- **句型學習單**：例句順序是課本、勾選的句子（全部都放）、課文、AI；勾選的整題放在練習最後。讀句子那一步用勾選的句子時，只要有一句是語料的，指示語是「Read these real sentences. What does each one say?」（只有一句時「Read this real sentence. What does it say?」）。
 - **Manna 不能改寫**：和 Manna 對話、逐區修改時（`worksheet::checks::real_quotes`），下列情形不套用：
   - 「（出處）」出現次數多過一字不差的原句。
   - 沒印出處的語料句子：原句在該區出現次數變少，而該區有一行新的字含有原句七成以上的字。刪掉句子可以。

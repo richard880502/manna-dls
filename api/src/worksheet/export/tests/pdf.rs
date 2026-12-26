@@ -866,6 +866,32 @@ fn the_reading_text_starts_on_a_page_of_its_own() {
     );
 }
 
+// 句型學習單 (#690): a character no font has is drawn as an empty box, so the tick and cross must
+// be in the sheet's own font (✓ and ✗ are in none).
+#[test]
+fn the_tick_and_cross_are_in_the_font_they_are_drawn_with() {
+    let regular = include_bytes!("../../../../assets/fonts/LibertinusSerif-Regular.otf");
+    let font = ttf_parser::Face::parse(regular, 0).unwrap();
+    let mut s = sheet(Audience::Student);
+    s.blocks[0].supports[0].heading = "Correct and Not Correct".into();
+    s.blocks[0].supports[0].content =
+        "✔ It was so hot that we swam.\n✘ It was hot that we swam.".into();
+    let fonts = Fonts::new(None).unwrap();
+    let bank = ImageBank::new();
+    let mut l = Layout::new(&fonts, &bank);
+    layout_sheet(&mut l, &s);
+    for mark in ['✔', '✘'] {
+        assert!(font.glyph_index(mark).is_some(), "{mark}");
+        let drawn = l.pages.iter().flatten().find_map(|op| match op {
+            Op::Text { face, text, .. } if text.contains(mark) => Some(*face),
+            _ => None,
+        });
+        assert_eq!(drawn, Some(Weight::Regular as u8), "{mark}");
+    }
+    let xml = document(docx(&s).unwrap());
+    assert!(xml.contains("✔ It was so hot") && xml.contains("✘ It was hot"));
+}
+
 // 句型學習單 (#642): the rule is on a page after everything else, the reading text included.
 #[test]
 fn the_rule_prints_on_a_last_page_of_its_own() {

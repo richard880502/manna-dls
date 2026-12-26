@@ -734,8 +734,13 @@ pub struct PatternMemo {
     /// What grammar books call the pattern.
     pub names: Vec<String>,
     pub examples: Vec<PatternExample>,
+    /// A wrong sentence: an example with the key part of the pattern taken out.
     pub contrast: String,
     pub contrast_point: String,
+    /// The example `contrast` is made from. Sheets made before #690 have none: their contrast is
+    /// any sentence that differs.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub contrast_from: Option<PatternExample>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

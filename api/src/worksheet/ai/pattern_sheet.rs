@@ -13,6 +13,7 @@ use crate::error::{AppError, AppResult};
 use crate::progress::Step;
 use crate::worksheet::assemble::pattern_sheet::{follow_contrast, PatternSheet};
 use crate::worksheet::checks::pattern_leak::{student_texts, LeakRule};
+use crate::worksheet::checks::pattern_rule::{as_sentence, use_sentence};
 use crate::worksheet::checks::pattern_sheet::{
     evaluate, level_cap, schema, without_model, ArticleSentence, CleanPattern, PatternFacts,
     RawPatternSheet,
@@ -73,19 +74,26 @@ fn picks_of(settings: &Settings) -> Vec<RealExample> {
     picks.filter(|e| e.word.is_none()).cloned().collect()
 }
 
+/// How a rule's 「when we use it」 begins when what follows can follow 「I can use it to」.
+const USED_TO: [&str; 5] = [
+    "We use this pattern to ",
+    "We use this pattern when we want to ",
+    "We use this pattern when you want to ",
+    "We use it to ",
+    "This pattern is used to ",
+];
+
 /// The one objective of the sheet, written by code from the confirmed rule.
 fn objective(ask: &PatternAsk) -> Objective {
-    let function = ask.function.trim_end_matches(['.', ' ']);
-    // 「Say what …」 reads on after 「to」; 「I」 and names keep their capital.
-    let mut chars = function.chars();
-    let function = match (chars.next(), chars.next()) {
-        (Some(a), Some(b)) if a.is_uppercase() && b.is_lowercase() => {
-            format!("{}{}", a.to_lowercase(), &function[a.len_utf8()..])
-        }
-        _ => function.to_string(),
-    };
-    let function = function.strip_prefix("to ").unwrap_or(&function);
-    fixed_sheet::objective(format!("I can use \"{}\" to {function}.", ask.form))
+    let sentences = whole_sentences(&use_sentence(&ask.function));
+    let used_to = sentences
+        .first()
+        .and_then(|s| USED_TO.iter().find_map(|start| s.strip_prefix(start)));
+    let what = used_to.map_or("in my own sentences".to_string(), |what| {
+        format!("to {what}")
+    });
+    let line = format!("I can use \"{}\" {what}", ask.pattern);
+    fixed_sheet::objective(as_sentence(&line))
 }
 
 fn facts(run: &Run, ask: &PatternAsk, picked: Vec<RealExample>) -> PatternFacts {
@@ -110,6 +118,7 @@ fn facts(run: &Run, ask: &PatternAsk, picked: Vec<RealExample>) -> PatternFacts 
         article,
         picked,
         level_cap: level_cap(&run.request),
+        shows_wrong: None,
     }
 }
 
@@ -165,6 +174,7 @@ fn memo_of(clean: &CleanPattern) -> PatternMemo {
         examples: clean.examples.clone(),
         contrast: clean.contrast.clone(),
         contrast_point: clean.contrast_point.clone(),
+        contrast_from: clean.contrast_from.clone(),
     }
 }
 
@@ -230,7 +240,7 @@ async fn generate(run: &Run, job_id: i64) -> AppResult<()> {
         ask: &ask,
         memo: &memo,
         clean: &clean,
-        paragraphs: &run.input.worksheet.material.paragraphs,
+        material: &run.input.worksheet.material,
         picks: &picks,
     };
     let blocks = sheet.blocks(OBJECTIVE_ID);
@@ -300,7 +310,10 @@ async fn regenerate(run: &Run, job_id: i64, old: &Block) -> AppResult<()> {
     let mut interaction_id = None;
     let mut failure = None;
     if !by_code {
-        match call(run, job_id, &facts(run, &ask, picks.clone())).await? {
+        let mut facts = facts(run, &ask, picks.clone());
+        // The guiding questions ask about the last sentence the sheet has.
+        facts.shows_wrong = (step == PatternStep::Find).then_some(memo.contrast_from.is_some());
+        match call(run, job_id, &facts).await? {
             Ok((got, id)) => {
                 clean = got;
                 interaction_id = Some(id);
@@ -316,6 +329,7 @@ async fn regenerate(run: &Run, job_id: i64, old: &Block) -> AppResult<()> {
             if !clean.contrast.is_empty() {
                 memo.contrast = clean.contrast.clone();
                 memo.contrast_point = clean.contrast_point.clone();
+                memo.contrast_from = clean.contrast_from.clone();
             }
         }
     }
@@ -331,7 +345,7 @@ async fn regenerate(run: &Run, job_id: i64, old: &Block) -> AppResult<()> {
         ask: &ask,
         memo: &memo,
         clean: &clean,
-        paragraphs: &run.input.worksheet.material.paragraphs,
+        material: &run.input.worksheet.material,
         picks: &picks,
     };
     let block = (failure.is_none() && !nothing)
@@ -353,11 +367,12 @@ async fn regenerate(run: &Run, job_id: i64, old: &Block) -> AppResult<()> {
         Vec::new(),
         "rebuild_pattern_step",
         move |next: &mut Content, previous: &Block, block: &mut Block| {
-            // The look block's note says why its new contrast differs.
-            if block.pattern_step != Some(PatternStep::Look) {
+            // The look block's note says what is wrong in its new last sentence.
+            if block.pattern_step == Some(PatternStep::Look) {
+                follow_contrast(&mut next.blocks, &old_memo, &memo);
+            } else {
                 block.teacher_notes = previous.teacher_notes.clone();
             }
-            follow_contrast(&mut next.blocks, &old_memo, &memo);
             if let Some(chosen) = &mut next.chosen {
                 chosen.pattern_memo = Some(memo);
             }
@@ -372,14 +387,33 @@ mod tests {
 
     #[test]
     fn the_objective_is_the_confirmed_rule() {
-        let ask = PatternAsk {
-            form: "so + adj. + that".to_string(),
-            function: "To say what happens.".to_string(),
-            ..PatternAsk::default()
-        };
-        assert_eq!(
-            objective(&ask).student_facing_en,
-            "I can use \"so + adj. + that\" to say what happens."
-        );
+        for (function, objective_line) in [
+            ("To say what happens.", "to say what happens."),
+            ("compare two amounts", "to compare two amounts."),
+            (
+                "We use this pattern to say why. It is common in news.",
+                "to say why.",
+            ),
+            (
+                "We use this pattern when we want to say why.",
+                "to say why.",
+            ),
+            (
+                "We use this pattern when we are not sure.",
+                "in my own sentences.",
+            ),
+            ("比較兩件事", "in my own sentences."),
+        ] {
+            let ask = PatternAsk {
+                pattern: "so + adj. + that".to_string(),
+                form: "Use \"so\" before an adjective.".to_string(),
+                function: function.to_string(),
+                ..PatternAsk::default()
+            };
+            assert_eq!(
+                objective(&ask).student_facing_en,
+                format!("I can use \"so + adj. + that\" {objective_line}")
+            );
+        }
     }
 }

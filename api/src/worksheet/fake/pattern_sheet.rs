@@ -7,8 +7,9 @@
 //! | `FAKE_PATTERN_LEAK`              | a guiding question names the pattern, a check         |
 //! |                                  | question and a version's support use 「S + V」         |
 //!
-//! Every new sentence has the fixed words in their order. The rule offers one sentence the
-//! article does not have.
+//! Every new sentence has the fixed words in their order; the wrong sentence is one of them (of
+//! the textbook's when these fill the sheet) without the first. The rule offers one sentence
+//! the article does not have.
 
 use serde_json::{json, Value};
 
@@ -21,6 +22,19 @@ fn fixed(ctx: &Value) -> Vec<Slot> {
 
 fn pair(question: &str, answer: &str) -> Value {
     json!({ "question": question, "answer": answer })
+}
+
+/// `sentence` without its first fixed word (its first word when the pattern has none).
+fn without(sentence: &str, slots: &[Slot]) -> String {
+    let is_key = |w: &str| {
+        let bare = w.trim_matches(|c: char| !c.is_alphanumeric());
+        slots.is_empty() || slots.iter().flatten().any(|f| f.eq_ignore_ascii_case(bare))
+    };
+    let mut words: Vec<&str> = sentence.split_whitespace().collect();
+    if let Some(at) = words.iter().position(|w| is_key(w)) {
+        words.remove(at);
+    }
+    words.join(" ")
 }
 
 pub fn sheet(ctx: &Value, has: &dyn Fn(&str) -> bool) -> Value {
@@ -38,6 +52,11 @@ pub fn sheet(ctx: &Value, has: &dyn Fn(&str) -> bool) -> Value {
         .filter(|s| !slots.is_empty() && in_order(s, &slots))
         .take(4)
         .collect();
+    let textbook = strings(&ctx["textbook"]);
+    let from = match textbook.first() {
+        Some(first) if textbook.len() + examples.len() >= 5 => first.clone(),
+        _ => format!("Today {middle} we see picture 1 of try {run}."),
+    };
     examples.extend((1..=5).map(|n| format!("Today {middle} we see picture {n} of try {run}.")));
     let leak = has("FAKE_PATTERN_LEAK");
     let first = if leak {
@@ -48,12 +67,13 @@ pub fn sheet(ctx: &Value, has: &dyn Fn(&str) -> bool) -> Value {
     json!({
         "names": ["sample structure"],
         "examples": examples,
-        "contrast": format!("Today we only see picture {run}."),
-        "contrast_point": "This sentence only tells what we see.",
+        "contrast_from": from,
+        "contrast": without(&from, &slots),
+        "contrast_point": "This sentence has lost a key word. Put the word back.",
         "questions": [
             pair(&first, "The same words."),
             pair("What do they tell us about the day?", "Something about it."),
-            pair("Where do they stand?", "In the middle."),
+            pair("What is missing in the last sentence?", "A key word."),
         ],
         "checks": [
             pair("Do we see a picture?", "Yes."),
@@ -111,9 +131,9 @@ pub fn rule(ctx: &Value) -> Value {
         .collect();
     article.push("This sentence is not in the text.".to_string());
     json!({
-        "form": format!("{pattern} (in a sentence)"),
+        "form": format!("Put \"{pattern}\" in the middle of a sentence."),
         "meaning": "It adds one more thing about the idea.",
-        "function": "say more about one idea",
+        "function": "We use this pattern to compare two amounts.",
         "article_sentences": article,
     })
 }

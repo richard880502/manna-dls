@@ -169,7 +169,32 @@ async fn the_students_find_the_rule_and_it_prints_last() {
         "{look}"
     );
     assert!(look.contains("（AI 編寫）"), "{look}");
-    assert!(look.contains("\nDifferent: "), "{look}");
+    // The last sentence is a numbered one without a key word, and the instructions say so.
+    let (numbered, wrong) = look.split_once("\n✘ Not correct: ").unwrap();
+    assert_eq!(
+        wrong,
+        "Today big than we see picture 1 of try 1.（AI 編寫）"
+    );
+    let right = "Today more big than we see picture 1 of try 1.";
+    assert!(numbered.contains(right), "{numbered}");
+    assert_eq!(
+        block(&state, "look")["instructions"],
+        "Sentences 1–5 are correct. The last one is not. What is missing?"
+    );
+    let rule = &block(&state, "rule")["scaffolds"];
+    assert!(rule[0]["content"]
+        .as_str()
+        .unwrap()
+        .ends_with("\nWhen we use it: We use this pattern to compare two amounts."));
+    assert_eq!(rule[1]["heading"], "Correct and Not Correct");
+    assert!(rule[1]["content"]
+        .as_str()
+        .unwrap()
+        .starts_with(&format!("✔ {right}（AI 編寫）\n✘ {wrong}\nWhy: ")));
+    assert_eq!(
+        block(&state, "read")["instructions"],
+        "Read the sentence from the text. What does it say?"
+    );
     let read = block(&state, "read")["items"][0]["prompt"]
         .as_str()
         .unwrap();
@@ -206,7 +231,7 @@ async fn the_students_find_the_rule_and_it_prints_last() {
     let teacher = app.sheet(&t, id, "standard", "teacher").await;
     assert_eq!(
         teacher["objectives"],
-        json!([format!("I can use \"{FORM}\" to compare two amounts.")])
+        json!([format!("I can use \"{PATTERN}\" to compare two amounts.")])
     );
 
     assert_eq!(calls(&app, id).await, 1);
@@ -316,7 +341,7 @@ async fn each_step_can_be_made_again_from_what_the_sheet_was_made_with() {
     .await;
     let mut last = state.clone();
     let mut expected = 1;
-    let first_contrast = "Today we only see picture 1.";
+    let first_contrast = "Today big than we see picture 1 of try 1.";
     assert!(block(&state, "rule").to_string().contains(first_contrast));
     for (step, called) in [
         ("read", 0),
@@ -357,6 +382,58 @@ async fn each_step_can_be_made_again_from_what_the_sheet_was_made_with() {
     assert!(rule.contains(FORM));
     assert!(rule.contains(contrast), "{rule}");
     assert_hidden(&app.sheet(&t, id, "standard", "student").await["blocks"]);
+}
+
+// A sheet made before #690: its contrast is a sentence that differs, made from no example.
+#[tokio::test]
+async fn an_older_sheet_gets_a_wrong_sentence_when_look_closely_is_made_again() {
+    let app = test_app!();
+    let t = app.teacher("T-PAT-10", "general").await;
+    let state = made(&app, &t, "discover", "").await;
+    let id = state["id"].as_i64().unwrap();
+    let mut content = state["content"].clone();
+    let memo = content["chosen"]["pattern_memo"].as_object_mut().unwrap();
+    memo.remove("contrast_from");
+    memo["contrast"] = json!("The stand is empty.");
+    memo["contrast_point"] = json!("It compares nothing.");
+    let rule = content["blocks"]
+        .as_array_mut()
+        .unwrap()
+        .last_mut()
+        .unwrap();
+    rule["scaffolds"][1]["heading"] = json!("Different");
+    rule["scaffolds"][1]["content"] = json!("The stand is empty.\nWhy: It compares nothing.");
+    // Saved versions never change: the older sheet is a version of its own.
+    sqlx::query(
+        "INSERT INTO worksheet_versions (worksheet_id, version_no, content, cause)
+         VALUES ($1, $2, $3, 'edit')",
+    )
+    .bind(id)
+    .bind(state["version_no"].as_i64().unwrap() as i32 + 1)
+    .bind(&content)
+    .execute(&app.db)
+    .await
+    .unwrap();
+    let old = app.worksheet(&t, id).await;
+    assert_eq!(block(&old, "rule")["scaffolds"][1]["heading"], "Different");
+    assert_exports(&app, &t, id).await;
+
+    // Nothing is missing in its last sentence, so no question asks what is.
+    let next = regenerate(&app, &t, id, &old, "find").await;
+    let find = block(&next, "find").to_string();
+    assert!(!find.contains("missing"), "{find}");
+    let look = regenerate(&app, &t, id, &next, "look").await;
+    let shown = block(&look, "look").to_string();
+    assert!(shown.contains("✘ Not correct: Today big than"), "{shown}");
+    let page = &block(&look, "rule")["scaffolds"][1];
+    assert_eq!(page["heading"], "Correct and Not Correct");
+    assert!(page["content"]
+        .as_str()
+        .unwrap()
+        .starts_with("✔ Today more"));
+    let next = regenerate(&app, &t, id, &look, "find").await;
+    let find = block(&next, "find").to_string();
+    assert!(find.contains("What is missing in the last sentence?"));
 }
 
 #[tokio::test]
@@ -484,8 +561,9 @@ async fn manna_suggests_patterns_and_writes_the_rule() {
     assert_eq!(v["in_article"], true);
     assert_eq!(v["message"], Value::Null);
     for field in ["form", "meaning", "function"] {
-        assert!(!v[field].as_str().unwrap().is_empty(), "{v}");
+        assert!(v[field].as_str().unwrap().ends_with('.'), "{v}");
     }
+    assert!(v["function"].as_str().unwrap().starts_with("We use"), "{v}");
 
     let absent = json!({ "material": material, "pattern": "not only … but also …" });
     let (_, v) = post("/api/pattern-rule", absent.clone()).await;

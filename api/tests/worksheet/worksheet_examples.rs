@@ -400,7 +400,7 @@ async fn a_pattern_sheet_uses_the_picks_and_manna_may_not_rewrite_them() {
     let read = block(&state, "pattern_step", "read");
     assert_eq!(
         read["instructions"],
-        "Read these sentences from past exams. What does each one say?"
+        "Read this sentence from a past exam. What does it say?"
     );
     let prompt = read["items"][0]["prompt"].as_str().unwrap();
     assert!(

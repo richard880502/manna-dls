@@ -6,6 +6,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use super::pattern_leak::LeakRule;
+use super::pattern_rule::as_sentence;
 use super::pattern_words::{self, Slot};
 use super::sheet_text::{english, same_sentence, tokens};
 use super::Eval;
@@ -16,7 +17,7 @@ use crate::worksheet::{
     ExampleKind, ExampleSource, PatternApproach, PatternAsk, PatternExample, RealExample,
 };
 
-const ABOUT_CONTRAST: &str = "How is the last sentence different?";
+const ABOUT_CONTRAST: &str = "What is missing in the last sentence?";
 
 /// The guiding questions used when the model's give the rule away or are missing.
 pub const FIXED_QUESTIONS: [&str; 4] = [
@@ -38,6 +39,9 @@ const ANSWER_WORDS: usize = 40;
 const CCQ_WORDS: usize = 12;
 const TASK_WORDS: usize = 60;
 const NAME_WORDS: usize = 6;
+const POINT_WORDS: usize = 25;
+/// Most words the wrong sentence may lack of the example it is made from.
+const MOST_MISSING: usize = 5;
 
 /// A sentence of the article and its paragraph.
 #[derive(Debug, Clone, PartialEq)]
@@ -55,6 +59,9 @@ pub struct PatternFacts {
     pub picked: Vec<RealExample>,
     /// Words above this level of the 大考中心 list make a check question too hard.
     pub level_cap: u8,
+    /// Whether the sheet's last sentence is a wrong one, when only the questions about it are
+    /// made again; `None`: what this call writes decides.
+    pub shows_wrong: Option<bool>,
 }
 
 /// The class's level for the check questions: what the request states, else level 4.
@@ -87,6 +94,8 @@ pub struct RawPractice {
 pub struct RawPatternSheet {
     pub names: Vec<String>,
     pub examples: Vec<String>,
+    /// The example the model says it used: asked for so that it copies one, never trusted.
+    pub contrast_from: String,
     pub contrast: String,
     pub contrast_point: String,
     pub questions: Vec<RawQuestion>,
@@ -115,6 +124,8 @@ pub struct Practice {
 pub struct CleanPattern {
     pub names: Vec<String>,
     pub examples: Vec<PatternExample>,
+    /// The example the wrong sentence `contrast` is made from.
+    pub contrast_from: Option<PatternExample>,
     pub contrast: String,
     pub contrast_point: String,
     /// Empty when the call delivered nothing at all: the fixed ones are used.
@@ -137,6 +148,7 @@ pub fn schema() -> Value {
     obj(vec![
         ("names", list(s_max(60), 1, 4)),
         ("examples", list(s_max(250), 1, 8)),
+        ("contrast_from", s_max(250)),
         ("contrast", s_max(250)),
         ("contrast_point", s_max(250)),
         ("questions", list(pair.clone(), 3, 4)),
@@ -247,6 +259,74 @@ fn too_hard(text: &str, facts: &PatternFacts, seen: &str, lex: Option<&Lexicon>)
     })
 }
 
+/// The words of a sentence without case and punctuation, numbers too.
+fn plain_words(text: &str) -> Vec<String> {
+    text.to_lowercase()
+        .replace('’', "'")
+        .replace(['—', '–'], " ")
+        .split_whitespace()
+        .map(|w| w.trim_matches(|c: char| !c.is_alphanumeric()).to_string())
+        .filter(|w| !w.is_empty())
+        .collect()
+}
+
+/// The words `whole` has and `part` has not, when `part` is `whole` with only words taken out.
+fn taken_out(part: &str, whole: &str) -> Option<Vec<String>> {
+    let part = plain_words(part);
+    let mut left = part.iter().peekable();
+    let mut gone = plain_words(whole);
+    gone.retain(|w| left.next_if(|l| *l == w).is_none());
+    left.peek().is_none().then_some(gone)
+}
+
+/// The example `wrong` is made from by taking out the key part of the pattern: 1 to 5 words,
+/// one of them fixed when the pattern has fixed words. With two fixed words or more one has to
+/// stay: 「It was hot.」 made from 「It was so hot that we swam.」 has lost the whole pattern and is
+/// a correct sentence. The closest example when several fit.
+fn made_from(wrong: &str, examples: &[PatternExample], fixed: &[Slot]) -> Option<PatternExample> {
+    let is_key = |word: &String| {
+        let spans = pattern_words::word_spans(word);
+        let mut parts = spans.iter().map(|(_, _, part)| part);
+        parts.any(|p| {
+            fixed
+                .iter()
+                .flatten()
+                .any(|f| pattern_words::is_fixed_word(p, f))
+        })
+    };
+    if fixed.len() > 1 && !plain_words(wrong).iter().any(is_key) {
+        return None;
+    }
+    examples
+        .iter()
+        .filter_map(|e| Some((taken_out(wrong, &e.text)?, e)))
+        .filter(|(gone, _)| {
+            (1..=MOST_MISSING).contains(&gone.len())
+                && (fixed.is_empty() || gone.iter().any(is_key))
+        })
+        .min_by_key(|(gone, _)| gone.len())
+        .map(|(_, e)| e.clone())
+}
+
+/// Whether `text` speaks of 「the example」 or 「the contrast」, words the students do not see.
+fn names_the_fields(text: &str) -> bool {
+    let words = plain_words(text);
+    words.iter().enumerate().any(|(i, w)| {
+        let before = i.checked_sub(1).map_or("", |b| words[b].as_str());
+        match w.as_str() {
+            "example" | "examples" => before != "for",
+            "contrast" => matches!(before, "the" | "this"),
+            _ => false,
+        }
+    })
+}
+
+/// Whether a guiding question is about the wrong sentence at the end.
+fn asks_of_last(question: &str) -> bool {
+    let words = plain_words(question);
+    words.iter().any(|w| w == "last" || w == "missing")
+}
+
 pub fn evaluate(
     raw: &RawPatternSheet,
     facts: &PatternFacts,
@@ -272,16 +352,28 @@ pub fn evaluate(
             "examples 要讓例句湊到 {FILL} 句：新寫的句子要按順序含有固定字。"
         ));
     }
-    out.contrast = english(&raw.contrast, SENTENCE_WORDS)
-        .filter(|c| !out.examples.iter().any(|e| same_sentence(&e.text, c)))
-        .unwrap_or_default();
-    out.contrast_point = english(&raw.contrast_point, TASK_WORDS).unwrap_or_default();
-    if out.contrast.is_empty() || out.contrast_point.is_empty() {
-        out.contrast.clear();
-        out.contrast_point.clear();
-        problems.push(
-            "contrast 要是一句和例句不同的英文句子，contrast_point 用英文說明差別。".to_string(),
-        );
+    // Only a sheet whose students find the rule shows a wrong sentence.
+    if discover {
+        let wrong = english(&raw.contrast, SENTENCE_WORDS)
+            .map(|c| as_sentence(&c))
+            .filter(|c| !out.examples.iter().any(|e| same_sentence(&e.text, c)))
+            .and_then(|c| Some((made_from(&c, &out.examples, &facts.fixed)?, c)));
+        let point = english(&raw.contrast_point, POINT_WORDS).filter(|p| !names_the_fields(p));
+        if wrong.is_none() {
+            problems.push(format!(
+                "contrast 要和學習單上的一句例句一樣，只拿掉 1 到 {MOST_MISSING} 個字（至少一個是固定字；固定字不只一個時要留下一個），不可以加字、改字或換順序。"
+            ));
+        }
+        if point.is_none() {
+            problems.push(format!(
+                "contrast_point 要是 {POINT_WORDS} 個字以內的英文，說哪裡錯、怎麼改，不可以寫 the example 或 the contrast。"
+            ));
+        }
+        if let (Some((from, wrong)), Some(point)) = (wrong, point) {
+            out.contrast_from = Some(from);
+            out.contrast = wrong;
+            out.contrast_point = point;
+        }
     }
 
     let rule = LeakRule::new(
@@ -295,10 +387,13 @@ pub fn evaluate(
     let leaks = |text: &str| discover && rule.gives_away(text);
 
     if discover {
-        let fixed = fixed_questions(!out.contrast.is_empty());
+        let shows_wrong = facts.shows_wrong.unwrap_or(!out.contrast.is_empty());
+        let fixed = fixed_questions(shows_wrong);
         for (i, raw) in raw.questions.iter().take(4).enumerate() {
             match question(raw, QUESTION_WORDS).filter(|q| !leaks(&q.prompt)) {
-                Some(q) => out.questions.push(q),
+                Some(q) if shows_wrong || !asks_of_last(&q.prompt) => out.questions.push(q),
+                // There is no last sentence to ask about.
+                Some(_) => out.questions.extend(unused(&fixed, i, &out.questions)),
                 None => {
                     problems.push(format!(
                         "questions 第 {} 題要是英文問題和答案，而且不可以說出句型、它的名稱或文法代號。",
@@ -484,6 +579,7 @@ mod tests {
             ],
             level_cap: 4,
             picked: Vec::new(),
+            shows_wrong: None,
             ask,
         }
     }
@@ -565,5 +661,133 @@ mod tests {
             .unwrap();
         assert!(out.questions.is_empty());
         assert_eq!(out.checks.len(), 2);
+    }
+
+    fn example(text: &str) -> PatternExample {
+        PatternExample {
+            text: text.to_string(),
+            ..PatternExample::default()
+        }
+    }
+
+    #[test]
+    fn the_wrong_sentence_is_an_example_with_only_the_key_part_taken_out() {
+        let fixed = pattern_words::fixed_words("be similar to that of");
+        let phone = "The price of this phone is similar to that of a bike.";
+        let list = [
+            example("Ann’s room, in fact, is similar to that of her 2 sisters."),
+            example(phone),
+        ];
+        let from = |wrong: &str| made_from(wrong, &list, &fixed).map(|e| e.text);
+        assert_eq!(
+            from("The price of this phone is similar to a bike.").as_deref(),
+            Some(phone)
+        );
+        // Case, marks and the kind of apostrophe do not count; a number does.
+        assert_eq!(
+            from("ann's room in fact is similar to her 2 sisters"),
+            Some(list[0].text.clone())
+        );
+        assert_eq!(
+            from("Ann's room, in fact, is similar to her 3 sisters."),
+            None
+        );
+        for wrong in [
+            phone,
+            "The price of this phone is similar to a car.",
+            "The price of this phone is very similar to a bike.",
+            "The price of this phone is to similar a bike.",
+            "The price of the phone is similar to a bike.",
+            // No fixed word is missing, or too many words are.
+            "The price of phone is similar to that of a bike.",
+            "The price of a bike.",
+        ] {
+            assert_eq!(from(wrong), None, "{wrong}");
+        }
+        // The whole pattern is gone: what is left is right.
+        let swam = [example("It was so hot that we swam.")];
+        let so_that = pattern_words::fixed_words("so + adj. + that");
+        assert!(made_from("It was hot.", &swam, &so_that).is_none());
+        assert!(made_from("It was hot that we swam.", &swam, &so_that).is_some());
+        // One fixed word is the whole pattern.
+        let rain = [example("Although it rained, we went out.")];
+        let although = pattern_words::fixed_words("although + S + V");
+        assert!(made_from("It rained, we went out.", &rain, &although).is_some());
+        // Without fixed words any missing word will do.
+        assert!(made_from(
+            "She before I came.",
+            &[example("She had left before I came.")],
+            &[]
+        )
+        .is_some());
+        // The closest of two.
+        let two = [
+            example("It was so very hot that we swam."),
+            example("It was so hot that we swam."),
+        ];
+        let so = pattern_words::fixed_words("so + adj. + that");
+        assert_eq!(
+            made_from("It was hot that we swam.", &two, &so),
+            Some(two[1].clone())
+        );
+    }
+
+    #[test]
+    fn a_sheet_without_a_good_wrong_sentence_asks_nothing_about_it() {
+        let raw = |contrast: &str, point: &str| RawPatternSheet {
+            examples: vec!["She ran so fast that she won.".to_string()],
+            contrast_from: "not trusted".to_string(),
+            contrast: contrast.to_string(),
+            contrast_point: point.to_string(),
+            questions: vec![
+                q("Which words repeat?"),
+                q("What is missing in the last sentence?"),
+                q("Where do they stand?"),
+            ],
+            ..RawPatternSheet::default()
+        };
+        let point = "We cannot tell how fast. Put the small word back.";
+        let run = |raw: &RawPatternSheet, facts: &PatternFacts| {
+            let got = evaluate(raw, facts, None);
+            let about = |p: &&String| p.starts_with("contrast");
+            let told = got.problems.iter().filter(about).count();
+            (got.output.unwrap(), told)
+        };
+        let mut facts = facts(PatternApproach::Discover);
+        let (out, told) = run(&raw("she ran fast that she won", point), &facts);
+        assert_eq!(
+            (out.contrast.as_str(), told),
+            ("She ran fast that she won.", 0)
+        );
+        assert_eq!(out.contrast_from.unwrap().source, ExampleSource::Ai);
+        assert_eq!(
+            out.questions[1].prompt,
+            "What is missing in the last sentence?"
+        );
+
+        let long = "word ".repeat(26);
+        for (contrast, point) in [
+            ("She ran fast and won.", point),
+            (
+                "She ran fast that she won.",
+                "The example has one more word.",
+            ),
+            ("She ran fast that she won.", long.as_str()),
+        ] {
+            let (out, told) = run(&raw(contrast, point), &facts);
+            assert_eq!(told, 1, "{contrast} {point}");
+            assert!(out.contrast.is_empty() && out.contrast_from.is_none());
+            assert_eq!(out.questions[1].prompt, FIXED_QUESTIONS[1]);
+        }
+        // The questions made again alone go by the sentence the sheet already shows.
+        facts.shows_wrong = Some(true);
+        let (out, _) = run(&raw("", ""), &facts);
+        assert_eq!(
+            out.questions[1].prompt,
+            "What is missing in the last sentence?"
+        );
+        // With the rule given first there is no wrong sentence, and none is asked for.
+        facts.ask.approach = PatternApproach::RuleFirst;
+        assert_eq!(run(&raw("", ""), &facts).1, 0);
     }
 }

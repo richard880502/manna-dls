@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::error::{AppError, AppResult};
+use crate::lesson_text::wrap::ends_sentence;
 use crate::lesson_text::{assign_paragraph_ids, split_paragraphs, Paragraph};
 use crate::materials::exam;
 use crate::materials::store::{self as material_store, MaterialText, MSG_BAD_SELECTION};
@@ -52,6 +53,9 @@ pub struct MaterialSource {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub section: Option<String>,
 }
+
+/// Fewest words of a paragraph of running text.
+const PROSE_WORDS: usize = 8;
 
 /// At most this many paragraph ids are accepted in a selection.
 pub const MAX_SELECTED: usize = 1000;
@@ -261,6 +265,27 @@ impl Material {
         self.paragraphs.is_empty()
     }
 
+    /// The number of the paragraph `id` when the students can count to it on their own copy.
+    /// `None` for an exam paper or a part of a material, and when a title, a caption or a
+    /// question stands before it, which they would not count.
+    pub fn countable_no(&self, id: &str) -> Option<usize> {
+        let at = self.paragraphs.iter().position(|p| p.id == id)?;
+        let part = self.source.section.is_some()
+            || self
+                .source
+                .selected_ids
+                .as_ref()
+                .is_some_and(|s| !s.is_empty());
+        let texts: Vec<&str> = self.paragraphs.iter().map(|p| p.text.trim()).collect();
+        let prose = |t: &&str| {
+            t.split_whitespace().count() >= PROSE_WORDS
+                && ends_sentence(t)
+                && !t.starts_with(|c: char| c.is_ascii_digit() || matches!(c, '(' | '（'))
+        };
+        (!part && texts[..=at].iter().all(prose) && !exam::looks_like_exam(&texts))
+            .then_some(at + 1)
+    }
+
     /// The whole text, paragraphs separated by a blank line.
     pub fn text(&self) -> String {
         self.paragraphs
@@ -446,6 +471,50 @@ mod tests {
 
     fn ids(m: &Material) -> Vec<&str> {
         m.paragraphs.iter().map(|p| p.id.as_str()).collect()
+    }
+
+    #[test]
+    fn a_paragraph_is_numbered_only_when_the_students_can_count_to_it() {
+        let prose = "The old bus stopped at the end of the long road.";
+        let of = |texts: &[&str]| Material {
+            paragraphs: (1..)
+                .zip(texts)
+                .map(|(n, text)| MaterialParagraph {
+                    id: format!("p{n}"),
+                    text: text.to_string(),
+                })
+                .collect(),
+            ..Material::default()
+        };
+        let story = of(&[prose, prose, "A short line", prose]);
+        assert_eq!(story.countable_no("p2"), Some(2));
+        // A caption before it, or no such paragraph.
+        assert_eq!(story.countable_no("p4"), None);
+        assert_eq!(story.countable_no("p9"), None);
+        for before in [
+            "The Last Bus",
+            "1. Why did the old bus stop at the end of the road?",
+            "(A) It stopped because the road was long and very old.",
+        ] {
+            assert_eq!(of(&[before, prose]).countable_no("p2"), None, "{before}");
+        }
+        // Only a part of the material is used.
+        let mut part = of(&[prose, prose]);
+        part.source.selected_ids = Some(Vec::new());
+        assert_eq!(part.countable_no("p2"), Some(2));
+        part.source.selected_ids = Some(vec!["p1".into(), "p2".into()]);
+        assert_eq!(part.countable_no("p2"), None);
+        part.source.selected_ids = None;
+        part.source.section = Some("閱讀測驗".into());
+        assert_eq!(part.countable_no("p2"), None);
+        // An exam paper, whatever stands first.
+        let paper = of(&[
+            prose,
+            "第 1 至 2 題為題組",
+            "1. Where did it stop? (A) Here (B) There",
+            "2. When did it stop? (A) Now (B) Then",
+        ]);
+        assert_eq!(paper.countable_no("p1"), None);
     }
 
     #[test]

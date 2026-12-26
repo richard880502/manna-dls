@@ -32,6 +32,7 @@ mod exit;
 mod items;
 mod objective;
 pub mod pattern_leak;
+pub mod pattern_rule;
 pub mod pattern_sheet;
 pub mod pattern_words;
 pub mod real_quotes;

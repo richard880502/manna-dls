@@ -9,7 +9,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use super::ai::whole_sentences;
-use super::checks::pattern_words::{fixed_words, in_order};
+use super::checks::pattern_rule::{as_sentence, rule_problems, use_sentence};
+use super::checks::pattern_words::{fixed_words, in_order, Slot};
 use super::checks::sheet_text::{english, same_sentence, tidy};
 use super::material::Material;
 use super::{PATTERN_CHARS, PATTERN_RULE_CHARS};
@@ -17,7 +18,7 @@ use crate::ai::schema::{obj, s_max, strings_max};
 use crate::error::AppResult;
 use crate::generation::{self, Checked};
 use crate::teaching_context::{resolved_profile, track_label};
-use crate::text::{clip_chars, collapse_ws, contains_cjk, or_none};
+use crate::text::{clip_chars, collapse_ws, contains_cjk, one_line, or_none};
 use crate::AppState;
 
 pub const SUGGEST_KEY: &str = "pattern_suggestions";
@@ -287,6 +288,56 @@ pub async fn suggest(
     })
 }
 
+/// A field of the rule within its limit: the whole sentences that fit, else the first one cut at
+/// a word.
+fn fit(text: &str) -> String {
+    let mut out = String::new();
+    for s in whole_sentences(text) {
+        let longer = format!("{out} {s}").trim_start().to_string();
+        if longer.chars().count() > PATTERN_RULE_CHARS {
+            break;
+        }
+        out = longer;
+    }
+    if out.is_empty() {
+        let cut = one_line(text, PATTERN_RULE_CHARS - 1);
+        out = as_sentence(
+            cut.rsplit_once(' ')
+                .map_or(cut.as_str(), |(whole, _)| whole),
+        );
+    }
+    out
+}
+
+/// The rule as the teacher sees it: full sentences, also where the model's fall short.
+fn evaluate_rule(raw: &RawRule, article: &[String], fixed: &[Slot]) -> Checked<Rule> {
+    let line = |text: &str| english(text, 50);
+    let (Some(form), Some(meaning), Some(function)) =
+        (line(&raw.form), line(&raw.meaning), line(&raw.function))
+    else {
+        return Checked {
+            output: None,
+            problems: vec!["form、meaning、function 各要一段簡單的英文。".to_string()],
+        };
+    };
+    Checked {
+        problems: rule_problems(&form, &meaning, &function),
+        output: Some(Rule {
+            status: "shown",
+            message: None,
+            form: fit(&as_sentence(&form)),
+            meaning: fit(&as_sentence(&meaning)),
+            function: fit(&use_sentence(&function)),
+            // With fixed words, a copied sentence without them does not use the pattern.
+            article_sentences: copied(&raw.article_sentences, article, MOST_ARTICLE)
+                .into_iter()
+                .filter(|s| in_order(s, fixed))
+                .collect(),
+            in_article: false,
+        }),
+    }
+}
+
 /// The pattern's rule for the teacher to confirm, and the call that wrote it.
 pub async fn rule(
     state: &AppState,
@@ -315,33 +366,7 @@ pub async fn rule(
         }),
         max_tokens: 1500,
     };
-    let eval = |raw: &RawRule| {
-        let line = |text: &str| english(text, 50).map(|t| clip_chars(&t, PATTERN_RULE_CHARS));
-        let mut problems = Vec::new();
-        let rule = match (line(&raw.form), line(&raw.meaning), line(&raw.function)) {
-            (Some(form), Some(meaning), Some(function)) => Some(Rule {
-                status: "shown",
-                message: None,
-                form,
-                meaning,
-                function,
-                // With fixed words, a copied sentence without them does not use the pattern.
-                article_sentences: copied(&raw.article_sentences, &article, MOST_ARTICLE)
-                    .into_iter()
-                    .filter(|s| in_order(s, &fixed))
-                    .collect(),
-                in_article: false,
-            }),
-            _ => {
-                problems.push("form、meaning、function 各要一段簡單的英文。".to_string());
-                None
-            }
-        };
-        Checked {
-            output: rule,
-            problems,
-        }
-    };
+    let eval = |raw: &RawRule| evaluate_rule(raw, &article, &fixed);
     let result = call(state, asked, spec, MSG_RULE_FAILED, eval).await?;
     Ok(match result {
         Ok((mut rule, id)) => {
@@ -365,4 +390,40 @@ pub async fn rule(
             (failed, id)
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_rule_that_stays_short_of_sentences_is_mended() {
+        let raw = RawRule {
+            form: "so + adjective + that".to_string(),
+            meaning: "one thing is very strong, with a result".to_string(),
+            function: "say what happens".to_string(),
+            article_sentences: Vec::new(),
+        };
+        let got = evaluate_rule(&raw, &[], &[]);
+        assert_eq!(got.problems.len(), 4, "{:?}", got.problems);
+        let rule = got.output.unwrap();
+        assert_eq!(rule.form, "So + adjective + that.");
+        assert_eq!(rule.meaning, "One thing is very strong, with a result.");
+        assert_eq!(rule.function, "We use this pattern to say what happens.");
+    }
+
+    #[test]
+    fn a_field_over_the_limit_keeps_whole_sentences() {
+        let first = "We use this pattern to say what happens.";
+        let kept = fit(&format!("{first} {}", "It goes on. ".repeat(20)));
+        assert!(
+            kept.starts_with(first) && kept.ends_with("goes on."),
+            "{kept}"
+        );
+        let cut = fit(&format!("We say {}end.", "word ".repeat(60)));
+        assert!(cut.ends_with(" word."), "{cut}");
+        for text in [kept, cut] {
+            assert!(text.chars().count() <= PATTERN_RULE_CHARS, "{text}");
+        }
+    }
 }
