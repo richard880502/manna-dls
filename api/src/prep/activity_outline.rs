@@ -7,7 +7,30 @@ use std::collections::HashMap;
 
 use crate::text::clip_chars;
 use crate::worksheet::AnswerFormat;
-use crate::worksheet::{Block, Content, ScaffoldType};
+use crate::worksheet::{Block, Content, PatternStep, ScaffoldType};
+
+/// The rule a 句型學習單 teaches, as its page prints it: the script asks about the pattern the way
+/// the rule does, since a question about anything else misleads the students (#702).
+fn rule_lines(b: &Block) -> Vec<String> {
+    if b.pattern_step != Some(PatternStep::Rule) {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    for s in b.scaffolds.iter().filter(|s| !s.content.trim().is_empty()) {
+        if out.is_empty() {
+            out.push("  這份學習單教的句型規則（問句型時照這裡寫的問）：".to_string());
+        }
+        out.push(format!("  {}：", s.heading.as_deref().unwrap_or(&s.kind)));
+        out.extend(
+            s.content
+                .lines()
+                .map(str::trim)
+                .filter(|line| !line.is_empty())
+                .map(|line| format!("    {}", clip_chars(line, 300))),
+        );
+    }
+    out
+}
 
 /// Summarize scaffolds without including any reference answers.
 pub(crate) fn scaffolds_line(b: &Block) -> Option<String> {
@@ -71,7 +94,7 @@ pub fn outline(title: &str, content: &Content, labels: &HashMap<String, String>)
             .map(|l| l.trim())
             .filter(|l| !l.is_empty())
         {
-            Some(l) => format!("【{l} 區】"),
+            Some(l) => format!("【{l} 區，學習單上印 Part {l}】"),
             None => "【沒有字母】".to_string(),
         };
         out.push(format!(
@@ -119,6 +142,7 @@ pub fn outline(title: &str, content: &Content, labels: &HashMap<String, String>)
                     .join(", ")
             ));
         }
+        out.extend(rule_lines(b));
     }
     if !any {
         out.push("（學習單還沒有區塊）".to_string());
@@ -129,7 +153,7 @@ pub fn outline(title: &str, content: &Content, labels: &HashMap<String, String>)
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::worksheet::{BlockKind, Item, Objective};
+    use crate::worksheet::{BlockKind, Item, Objective, Scaffold};
 
     fn block(id: &str, kind: BlockKind, title: &str, items: Vec<Item>) -> Block {
         Block {
@@ -178,14 +202,55 @@ mod tests {
         );
         assert!(text.starts_with("學習單標題：L8\n各區：\n"), "{text}");
         assert!(
-            text.contains("【A 區】暖身｜標題：Think of a store"),
+            text.contains("【A 區，學習單上印 Part A】暖身｜標題：Think of a store"),
             "{text}"
         );
         assert!(
-            text.contains("【B 區】活動｜標題：Plan and result"),
+            text.contains("【B 區，學習單上印 Part B】活動｜標題：Plan and result"),
             "{text}"
         );
         assert!(!text.contains("Hidden"), "{text}");
+    }
+
+    #[test]
+    fn a_rule_block_shows_the_rule_it_teaches() {
+        let scaffold = |heading: &str, content: &str| Scaffold {
+            kind: "Rule".into(),
+            heading: Some(heading.into()),
+            content: content.into(),
+            ..Scaffold::default()
+        };
+        let mut b = block("b1", BlockKind::Activity, "Rule", vec![]);
+        b.pattern_step = Some(PatternStep::Rule);
+        b.scaffolds = vec![
+            scaffold(
+                "The rule",
+                "Form: A is almost identical to that/those of B.\nMeaning: Two things are nearly the same.\nWhen we use it: We use this pattern to compare two things without repeating the noun.",
+            ),
+            scaffold(
+                "Right and wrong",
+                "✓ The ears of a hare are longer than those of a rabbit.\n✗ The ears of a hare are longer than a rabbit.",
+            ),
+        ];
+        let content = Content {
+            blocks: vec![b],
+            ..Content::default()
+        };
+        let text = outline("L8", &content, &labels(&[("b1", "A")]));
+        let rule =
+            "\n  這份學習單教的句型規則（問句型時照這裡寫的問）：\n  The rule：\n    Form: A is \
+                    almost identical to that/those of B.\n    Meaning: Two things are nearly the \
+                    same.\n    When we use it: We use this pattern to compare two things without \
+                    repeating the noun.\n  Right and wrong：\n    ✓ The ears of a hare are longer \
+                    than those of a rabbit.\n    ✗ The ears of a hare are longer than a rabbit.";
+        assert!(text.ends_with(rule), "{text}");
+
+        // Another block's support is named, not printed.
+        let mut other = content.clone();
+        other.blocks[0].pattern_step = None;
+        let text = outline("L8", &other, &labels(&[("b1", "A")]));
+        assert!(!text.contains("句型規則"), "{text}");
+        assert!(!text.contains("almost identical"), "{text}");
     }
 
     #[test]

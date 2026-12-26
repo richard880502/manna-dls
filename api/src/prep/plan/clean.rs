@@ -477,7 +477,11 @@ pub fn clean_plan(
         .steps
         .iter()
         .filter(|s| PHASES.contains(&s.phase.trim()))
-        .map(clean_step)
+        .map(|s| {
+            let mut step = clean_step(s);
+            tidy_script(&mut step, None);
+            step
+        })
         .filter(|s| !s.title.is_empty() || !s.idea.is_empty())
         .take(STEPS_MAX)
         .collect();
