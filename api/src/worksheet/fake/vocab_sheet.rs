@@ -12,6 +12,7 @@
 //! | `FAKE_VAGUE_GROUPS`              | the groups have names that say nothing                |
 //! | `FAKE_NO_PHRASE:<word>`          | the article has no phrase with that word              |
 //! | `FAKE_TWO_ANSWERS:<word>`        | that word's gap takes every other word of its set too |
+//! | `FAKE_NO_FIT:<word>`             | that word's gap has no approved words                 |
 //! | `FAKE_PHRASE_CHECK_FAIL`         | the check of the pairs delivers nothing               |
 //!
 //! Every word is also offered an unrelated family member (「banana」), which the dictionary
@@ -172,7 +173,9 @@ pub fn phrase_check(ctx: &Value, has: &dyn Fn(&str) -> bool) -> Value {
         .map(|gap| {
             let answer = gap["answer"].as_str().unwrap_or_default();
             let two = has(&format!("FAKE_TWO_ANSWERS:{answer}"));
-            let words = if two {
+            let words = if has(&format!("FAKE_NO_FIT:{answer}")) {
+                json!([])
+            } else if two {
                 gap["words"].clone()
             } else {
                 json!([answer])

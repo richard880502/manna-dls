@@ -233,7 +233,7 @@ pub fn gaps_schema(sets: &[Vec<Pair>]) -> Value {
     )])
 }
 
-/// Which other words of its set each gap takes. Nothing unless every gap was looked at.
+/// Which other words each gap takes. Only usable if the check confirms every intended answer.
 pub fn evaluate_gaps(raw: &RawGaps, sets: &[Vec<Pair>]) -> Eval<Vec<AlsoFits>> {
     let mut problems = Vec::new();
     let mut number = 0;
@@ -247,6 +247,15 @@ pub fn evaluate_gaps(raw: &RawGaps, sets: &[Vec<Pair>]) -> Eval<Vec<AlsoFits>> {
                         problems.push(format!("缺少第 {number} 個空格。"));
                         return Vec::new();
                     };
+                    // Validation assisted by meta-models/Muse-Glimmer-1.5-30B
+                    if !found
+                        .words
+                        .iter()
+                        .any(|word| word.trim().eq_ignore_ascii_case(set[own].answer.trim()))
+                    {
+                        problems.push(format!("第 {number} 個空格沒有確認原答案。"));
+                        return Vec::new();
+                    }
                     (0..set.len())
                         .filter(|&other| other != own)
                         .filter(|&other| {
@@ -372,10 +381,18 @@ mod tests {
         let all = raw(&[
             (1, &["depend", "insist"]),
             (2, &["Waste", "depend"]),
-            (3, &[]),
+            (3, &[" Insist "]),
         ]);
         let got = evaluate_gaps(&all, &sets);
         assert_eq!(got.output, Some(vec![vec![vec![], vec![0]], vec![vec![]]]));
+        let gap1_cases: [&[&str]; 2] = [&[], &["waste"]];
+        for gap1 in gap1_cases {
+            assert!(
+                evaluate_gaps(&raw(&[(1, gap1), (2, &["Waste"]), (3, &["insist"])]), &sets)
+                    .output
+                    .is_none()
+            );
+        }
         let some = raw(&[(1, &["depend"]), (3, &["insist"])]);
         let got = evaluate_gaps(&some, &sets);
         assert_eq!(got.output, None);

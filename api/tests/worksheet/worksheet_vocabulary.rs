@@ -1051,7 +1051,11 @@ async fn only_pairs_with_one_answer_are_matched() {
     );
 
     // Too few pairs, and a check that says nothing: the list alone.
-    for (words, request) in [(&WORDS[..2], ""), (&WORDS[..], "FAKE_PHRASE_CHECK_FAIL")] {
+    for (words, request) in [
+        (&WORDS[..2], ""),
+        (&WORDS[..], "FAKE_PHRASE_CHECK_FAIL"),
+        (&WORDS[..], "FAKE_NO_FIT:umbrella"),
+    ] {
         let state = made(&app, &t, json!({ "words": words }), request).await;
         let chunks = block(&state, "chunks").unwrap();
         assert_eq!(phrase_lines(chunks).len(), words.len());
