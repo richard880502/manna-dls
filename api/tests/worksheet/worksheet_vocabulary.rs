@@ -90,6 +90,20 @@ fn assert_same_words(state: &Value, words: &[&str]) {
     }
 }
 
+/// The lines of the list of phrases: each phrase and its sentence with the source.
+fn phrase_lines(chunks: &Value) -> Vec<(String, String)> {
+    chunks["scaffolds"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|s| s["content"].as_str().unwrap().lines())
+        .map(|line| {
+            let (form, sentence) = line.split_once(" — ").unwrap();
+            (form.to_string(), sentence.to_string())
+        })
+        .collect()
+}
+
 /// `n` different words of letters only.
 fn many_words(n: u8) -> Vec<String> {
     (0..n)
@@ -329,16 +343,42 @@ async fn the_words_become_a_worksheet_with_fixed_steps() {
         assert!(strings(&item["options"]).contains(&item["answer"].as_str().unwrap().to_string()));
     }
 
-    // Chunks: copied from the article.
-    let chunks = block(&state, "chunks").unwrap()["items"]
-        .as_array()
-        .unwrap();
-    assert_eq!(chunks.len(), 4, "protect has none");
-    for item in chunks {
-        let prompt = item["prompt"].as_str().unwrap();
-        let phrase = prompt.split('"').nth(1).unwrap();
-        assert!(passage("").contains(phrase), "{phrase}");
+    // Chunks: a phrase of the article for each word, and for protect one of the corpora with its
+    // source; then the words to match with them.
+    let chunks = block(&state, "chunks").unwrap();
+    let lines = phrase_lines(chunks);
+    assert_eq!(lines.len(), WORDS.len(), "{lines:?}");
+    for (form, sentence) in &lines[..4] {
+        assert!(passage("").contains(form), "{form}");
+        assert!(passage("").contains(sentence), "{sentence}");
     }
+    let (form, sentence) = &lines[4];
+    assert_eq!(form, "protect someone from");
+    assert!(sentence.ends_with(", CC BY 2.0 FR）"), "{sentence}");
+    let notes = chunks["teacher_notes"].as_str().unwrap();
+    assert!(
+        notes.starts_with("「protect」的片語和例句不是出自教材。\n出處："),
+        "{notes}"
+    );
+    let set = &chunks["items"].as_array().unwrap()[..];
+    assert_eq!(set.len(), 1);
+    assert_eq!(set[0]["answer_format"], "配對題");
+    let prompt = set[0]["prompt"].as_str().unwrap();
+    assert_eq!(prompt.matches("______").count(), WORDS.len(), "{prompt}");
+    for (form, _) in &lines {
+        assert!(!prompt.contains(form.as_str()), "{form}: {prompt}");
+    }
+    let mut words = strings(&set[0]["options"]);
+    assert_ne!(words, WORDS, "in the order of the gaps");
+    words.sort();
+    assert_eq!(
+        words,
+        ["disappear", "neighbors", "protect", "trust", "umbrella"]
+    );
+    assert_eq!(
+        set[0]["answer"],
+        "1 → umbrella, 2 → neighbors, 3 → disappear, 4 → trust, 5 → protect"
+    );
 
     let student = app.sheet(&t, id, "standard", "student").await;
     assert_student_sheet(&student);
@@ -366,7 +406,7 @@ async fn the_words_become_a_worksheet_with_fixed_steps() {
     let text = teacher.to_string();
     assert!(text.contains("I think about trust every day."), "{text}");
 
-    // The calls: two chunks of words, no judge, no pictures.
+    // The calls: two chunks of words and the pairs, no judge, no pictures.
     let modules: Vec<String> = sqlx::query_scalar(
         "SELECT module FROM ai_interactions
           WHERE worksheet_id = $1 AND module <> 'siop_selfcheck' ORDER BY id",
@@ -375,7 +415,14 @@ async fn the_words_become_a_worksheet_with_fixed_steps() {
     .fetch_all(&app.db)
     .await
     .unwrap();
-    assert_eq!(modules, ["vocab_sheet_words", "vocab_sheet_words"]);
+    assert_eq!(
+        modules,
+        [
+            "vocab_sheet_words",
+            "vocab_sheet_words",
+            "vocab_sheet_phrase_check"
+        ]
+    );
 
     // The editor's save keeps what says which step a block is.
     let saved = app
@@ -653,7 +700,7 @@ async fn activities_are_added_to_a_finished_sheet_and_nothing_else_changes() {
     .fetch_all(&app.db)
     .await
     .unwrap();
-    assert_eq!(calls, ["vocab_sheet_extras", "vocab_sheet_words"]);
+    assert_eq!(calls, ["vocab_sheet_extras", "vocab_sheet_phrase_check"]);
 
     // Back to the version before: the parts are off the sheet, and can be added again.
     let (s, v) = app
@@ -863,7 +910,7 @@ async fn a_differentiated_vocabulary_sheet_keeps_the_rating_and_sharing() {
         json!(["basic", "standard", "advanced"])
     );
     assert_same_words(&next, &WORDS);
-    for step in ["rate", "share", "rate_again"] {
+    for step in ["rate", "chunks", "share", "rate_again"] {
         for item in block(&next, step).unwrap()["items"].as_array().unwrap() {
             assert!(item.get("tiers").is_none_or(|t| t == &json!([])), "{item}");
         }
@@ -875,7 +922,7 @@ async fn a_differentiated_vocabulary_sheet_keeps_the_rating_and_sharing() {
         assert_student_sheet(&student);
         sheets.push(student);
     }
-    for at in [0, 5, 6] {
+    for at in [0, 3, 5, 6] {
         assert_eq!(printed(&sheets[0], at), printed(&sheets[1], at), "{at}");
         assert_eq!(printed(&sheets[2], at), printed(&sheets[1], at), "{at}");
     }
@@ -958,6 +1005,184 @@ async fn a_block_split_over_calls_gets_its_steps_from_the_first_one() {
         })
         .collect();
     assert_eq!(wrote, [true, false]);
+}
+
+/// What the teacher is told that says `about`.
+fn notice<'a>(state: &'a Value, about: &str) -> Option<&'a str> {
+    state["content"]["notices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_str)
+        .find(|n| n.contains(about))
+}
+
+#[tokio::test]
+async fn only_pairs_with_one_answer_are_matched() {
+    let app = test_app!();
+    let t = app.teacher("T-PHR-1", "general").await;
+    // The article has a phrase for neither: the corpora have one for trust, none for planaa.
+    let words: Vec<&str> = WORDS.into_iter().chain(["planaa"]).collect();
+    let state = made(
+        &app,
+        &t,
+        json!({ "words": words }),
+        "FAKE_TWO_ANSWERS:umbrella FAKE_NO_PHRASE:trust",
+    )
+    .await;
+    let chunks = block(&state, "chunks").unwrap();
+    let forms: Vec<String> = phrase_lines(chunks).into_iter().map(|l| l.0).collect();
+    assert_eq!(forms.len(), 5, "{forms:?}");
+    assert_eq!(forms[3..], ["trust one's gut", "protect someone from"]);
+    assert!(chunks["teacher_notes"]
+        .as_str()
+        .unwrap()
+        .starts_with("「trust」「protect」的片語和例句不是出自教材。"));
+    let mut matched = strings(&chunks["items"][0]["options"]);
+    matched.sort();
+    assert_eq!(matched, ["disappear", "neighbors", "protect", "trust"]);
+    assert_eq!(
+        notice(&state, "「planaa」沒有找到常用的片語"),
+        Some("「planaa」沒有找到常用的片語，沒有放進 Words That Go Together，可以自己補。")
+    );
+    assert_eq!(
+        notice(&state, "「umbrella」的片語"),
+        Some("「umbrella」的片語也可以填別的字，所以只列在片語清單裡，沒有拿來配對。")
+    );
+
+    // Too few pairs, and a check that says nothing: the list alone.
+    for (words, request) in [(&WORDS[..2], ""), (&WORDS[..], "FAKE_PHRASE_CHECK_FAIL")] {
+        let state = made(&app, &t, json!({ "words": words }), request).await;
+        let chunks = block(&state, "chunks").unwrap();
+        assert_eq!(phrase_lines(chunks).len(), words.len());
+        assert_eq!(chunks["items"], json!([]));
+        assert_eq!(
+            chunks["instructions"],
+            "Read each phrase aloud with your partner."
+        );
+        assert_eq!(
+            notice(&state, "片語的配對沒有檢查成功").is_some(),
+            !request.is_empty()
+        );
+        let id = state["id"].as_i64().unwrap();
+        let printed = |sheet: &Value| {
+            let blocks = sheet["blocks"].as_array().unwrap();
+            let chunks = blocks.iter().find(|b| b["id"] == chunks["id"]);
+            chunks.unwrap().clone()
+        };
+        let standard = printed(&app.sheet(&t, id, "standard", "student").await);
+        assert_eq!(standard["supports"][0]["heading"], "Phrases");
+        app.differentiate(&t, id).await;
+        for level in ["basic", "advanced"] {
+            let version = printed(&app.sheet(&t, id, level, "student").await);
+            assert_eq!(version, standard, "{level}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn the_teacher_changes_the_phrases_and_the_pairs() {
+    let app = test_app!();
+    let t = app.teacher("T-PHR-2", "general").await;
+    let state = made(&app, &t, json!({ "words": WORDS }), "").await;
+    let id = state["id"].as_i64().unwrap();
+    let mut content = state["content"].clone();
+    let chunks = &mut content["blocks"][3];
+    // One phrase deleted, one written by the teacher, whose words are a phrase themselves.
+    let lines: Vec<String> = chunks["scaffolds"][0]["content"]
+        .as_str()
+        .unwrap()
+        .lines()
+        .skip(1)
+        .map(str::to_string)
+        .chain(["take care of a stand — She takes care of the stand.".to_string()])
+        .collect();
+    chunks["scaffolds"][0]["content"] = json!(lines.join("\n"));
+    let item = &mut chunks["items"][0];
+    let prompt = item["prompt"].as_str().unwrap();
+    item["prompt"] = json!(format!("{prompt}\n6. ______ a stand"));
+    item["options"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!("take care of"));
+    let saved = app
+        .save_content(&t, id, &content, &state["version_no"])
+        .await;
+    assert_eq!(phrase_lines(block(&saved, "chunks").unwrap()).len(), 5);
+    let student = app.sheet(&t, id, "standard", "student").await;
+    let printed = &student["blocks"][3];
+    let options = strings(&printed["items"][0]["options"]);
+    assert_eq!(options[5], "take care of");
+    assert!(!options.iter().any(|o| o.ends_with('.')), "{options:?}");
+    // Every gap has a line of its own in Word too.
+    let docx = app.export_docx(&t, id, "standard", "student").await;
+    assert!(docx.contains("<w:br/>"));
+    let gaps = docx
+        .split("<w:br/>")
+        .filter(|p| p.contains("______"))
+        .count();
+    assert!(gaps >= 6, "{gaps}");
+
+    // A question of another kind gets its versions; the pairs stay as they are.
+    let mut content = saved["content"].clone();
+    let mut own = content["blocks"][4]["items"][0].clone();
+    own["id"] = json!("mine");
+    content["blocks"][3]["items"]
+        .as_array_mut()
+        .unwrap()
+        .push(own);
+    app.save_content(&t, id, &content, &saved["version_no"])
+        .await;
+    let next = app.differentiate(&t, id).await;
+    let items = &block(&next, "chunks").unwrap()["items"];
+    assert_eq!(items[0]["tiers"], json!([]));
+    assert_eq!(items[1]["tiers"].as_array().unwrap().len(), 2);
+}
+
+/// Before #687 the step asked for a sentence with each phrase.
+#[tokio::test]
+async fn a_sheet_with_the_old_phrase_questions_still_works() {
+    let app = test_app!();
+    let t = app.teacher("T-PHR-3", "general").await;
+    let state = made(&app, &t, json!({ "words": WORDS }), "").await;
+    let id = state["id"].as_i64().unwrap();
+    let mut content = state["content"].clone();
+    let mut item = content["blocks"][4]["items"][0].clone();
+    item["id"] = json!("vs-chunks-i1");
+    item["answer"] = json!("");
+    let prompt = "Use the whole phrase \"put an umbrella\" to write a sentence.";
+    item["prompt"] = json!(prompt);
+    let old = &mut content["blocks"][3];
+    old["instructions"] =
+        json!("These words often go together. Use the whole phrase, not only one word.");
+    old["items"] = json!([item]);
+    old["scaffolds"] = json!([]);
+    old["teacher_notes"] = json!("");
+    let saved = app
+        .save_content(&t, id, &content, &state["version_no"])
+        .await;
+    assert_eq!(saved["content"]["blocks"][3], content["blocks"][3]);
+    let student = app.sheet(&t, id, "standard", "student").await;
+    assert_eq!(student["blocks"][3]["items"][0]["prompt"], prompt);
+    assert!(app
+        .export_docx(&t, id, "standard", "student")
+        .await
+        .contains("put an umbrella"));
+    let next = app.differentiate(&t, id).await;
+    let tiers = &block(&next, "chunks").unwrap()["items"][0]["tiers"];
+    assert_eq!(tiers.as_array().unwrap().len(), 2, "{tiers}");
+
+    // Made again it is the new step.
+    let again = app.regenerate_block(&t, id, "vs-chunks").await;
+    let chunks = block(&again, "chunks").unwrap();
+    assert_eq!(phrase_lines(chunks).len(), WORDS.len());
+    assert_eq!(chunks["items"][0]["answer_format"], "配對題");
+    assert!(chunks["teacher_notes"]
+        .as_str()
+        .unwrap()
+        .contains("「protect」的片語和例句不是出自教材。"));
+    let basic = app.sheet(&t, id, "basic", "student").await;
+    assert_eq!(basic["blocks"][3]["supports"][0]["heading"], "Phrases");
 }
 
 #[tokio::test]
@@ -1189,6 +1414,10 @@ async fn a_worksheet_from_an_exam_paper_quotes_whole_sentences() {
         "Many visitors walk through the garden behind the museum.",
     ];
     assert_eq!(sentences(&state), expected);
+    // The phrases are looked for in the questions with their answers in.
+    let phrases = phrase_lines(block(&state, "chunks").unwrap());
+    let quoted: Vec<&str> = phrases.iter().map(|(_, s)| s.as_str()).collect();
+    assert_eq!(quoted, expected);
     let printed = state["content"]["blocks"].to_string();
     for left_out in ["sleepy", "narrow", "(B)", "forgive"] {
         assert!(!printed.contains(left_out), "{left_out}");

@@ -40,6 +40,7 @@ mod run;
 mod steps;
 pub mod template;
 pub mod vocab_add;
+mod vocab_phrases;
 pub mod vocab_sheet;
 
 pub(crate) use candidates::whole_sentences;

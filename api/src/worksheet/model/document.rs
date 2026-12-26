@@ -819,6 +819,16 @@ impl Block {
     pub fn same_in_all_versions(&self) -> bool {
         self.word_step.is_some_and(|s| s.same_in_all_versions())
             || self.pattern_step.is_some_and(|s| s.same_in_all_versions())
+            || self.word_step == Some(WordStep::Chunks)
+                && self.items.iter().all(|i| self.matches_phrases(i))
+    }
+
+    /// A question that matches words with their phrases (#687): its help is the list of phrases
+    /// above it, and another wording could give a gap a second answer. Before #687 the step
+    /// asked for sentences, which every version helps with in its own way.
+    pub fn matches_phrases(&self, item: &Item) -> bool {
+        self.word_step == Some(WordStep::Chunks)
+            && item.answer_format == Some(AnswerFormat::Matching)
     }
 }
 

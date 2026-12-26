@@ -384,6 +384,7 @@ fn docx_support(body: &mut String, s: &SheetSupport) {
         }
         None => {
             let (first, rest) = box_lines(&s.content);
+            let kept = lines_kept(&rest);
             let heading = ParaStyle::default().before(80).after(40);
             body.push_str(&para(
                 &[
@@ -400,7 +401,7 @@ fn docx_support(body: &mut String, s: &SheetSupport) {
                 let style = ParaStyle::default().indent(200).after(40);
                 body.push_str(&para(
                     &[run(line, RunStyle::default())],
-                    &if k + 1 < rest.len() {
+                    &if k + 1 < kept {
                         style.keep_next()
                     } else {
                         style
@@ -454,7 +455,7 @@ fn fields_table(cols: &[u32; 2], rows: &[(&str, &str)]) -> String {
 fn docx_item(out: &mut String, it: &SheetItem, teacher: bool) {
     let mut runs = vec![
         run(&format!("{}.\t", it.no), RunStyle::BOLD),
-        run(&it.prompt, RunStyle::default()),
+        run_lines(&it.prompt, RunStyle::default()),
     ];
     if let Some(tag) = bloom_tag(it).filter(|_| teacher) {
         runs.push(run(

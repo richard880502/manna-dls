@@ -87,6 +87,24 @@ fn a_box_prints_one_line_per_line_under_its_own_heading() {
     assert!(pdf(&s).unwrap().starts_with(b"%PDF-"));
 }
 
+/// The phrases of a 單字學習單 of many words (#687).
+#[test]
+fn a_long_box_starts_under_its_heading_and_goes_on_over_the_page() {
+    let pages = |count: usize| {
+        let mut s = sheet(Audience::Student);
+        let lines: Vec<String> = (1..=count).map(|n| format!("Phrase {n}.")).collect();
+        s.blocks[0].supports[0].content = lines.join("\n");
+        let of_line = |(page, _, _, text): (usize, f32, f32, String)| {
+            text.contains("Phrase ").then_some(page)
+        };
+        let printed: Vec<usize> = pdf_texts(&s).into_iter().filter_map(of_line).collect();
+        assert_eq!(printed.len(), count);
+        (printed[0], printed[count - 1])
+    };
+    assert_eq!(pages(10), (0, 0));
+    assert_eq!(pages(45), (0, 1));
+}
+
 #[test]
 fn a_chart_prints_as_a_table_to_write_in_and_a_checklist_with_boxes() {
     // Issue #289: an organizer printed as 「Organizer: Message: Okay.」 lines with nowhere to

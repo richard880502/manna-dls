@@ -296,6 +296,7 @@ mod tests {
         let sheet = VocabSheet {
             words: &words,
             extras: &extras,
+            phrases: &Default::default(),
             seed: 7,
             lex: None,
             picks: &[],

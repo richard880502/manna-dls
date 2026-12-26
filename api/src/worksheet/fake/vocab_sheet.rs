@@ -10,6 +10,9 @@
 //! | `FAKE_NO_TOPIC`                  | the words have no topic in common for a map           |
 //! | `FAKE_TWO_GROUPS`                | the first word fits two groups                        |
 //! | `FAKE_VAGUE_GROUPS`              | the groups have names that say nothing                |
+//! | `FAKE_NO_PHRASE:<word>`          | the article has no phrase with that word              |
+//! | `FAKE_TWO_ANSWERS:<word>`        | that word's gap takes every other word of its set too |
+//! | `FAKE_PHRASE_CHECK_FAIL`         | the check of the pairs delivers nothing               |
 //!
 //! Every word is also offered an unrelated family member (「banana」), which the dictionary
 //! check removes.
@@ -18,6 +21,7 @@ use serde_json::{json, Value};
 
 use crate::ai::fake::support::strings;
 use crate::word_family;
+use crate::worksheet::checks::phrases::is_phrase;
 use crate::worksheet::checks::vocab_sheet::find_form;
 
 /// Endings tried for a family; the dictionary rule decides which make a real member.
@@ -36,23 +40,18 @@ fn family(word: &str) -> Vec<String> {
         .collect()
 }
 
-/// The word with the words beside it, as they stand in the sentence.
+/// The word with the words beside it, as they stand in the sentence: the shortest string that
+/// is a phrase.
 fn around(sentence: &str, word: &str) -> Option<String> {
-    let tokens: Vec<&str> = sentence.split_whitespace().collect();
-    let first = word.split_whitespace().next()?;
-    let at = tokens.iter().position(|t| find_form(t, first).is_some())?;
-    let end = (at + word.split_whitespace().count() + 1).min(tokens.len());
-    let from = if end - at < 2 {
-        at.saturating_sub(1)
-    } else {
-        at
-    };
-    let phrase = tokens[from..end].join(" ");
-    Some(
-        phrase
-            .trim_end_matches(|c: char| !c.is_ascii_alphanumeric())
-            .to_string(),
-    )
+    let words: Vec<&str> = sentence.split_whitespace().collect();
+    (2..=4)
+        .flat_map(|size| words.windows(size))
+        .map(|w| w.join(" "))
+        .map(|p| {
+            p.trim_end_matches(|c: char| !c.is_ascii_alphanumeric())
+                .to_string()
+        })
+        .find(|p| is_phrase(p, word))
 }
 
 const STOP_WORDS: [&str; 23] = [
@@ -134,7 +133,9 @@ pub fn words(ctx: &Value, has: &dyn Fn(&str) -> bool) -> Value {
                 .cloned()
                 .unwrap_or_else(|| word.to_lowercase());
             members.push("banana".to_string());
-            let collocation = article.and_then(|s| around(s, word));
+            let collocation = article
+                .filter(|_| !has(&format!("FAKE_NO_PHRASE:{word}")))
+                .and_then(|s| around(s, word));
             json!({
                 "word": word,
                 "pos": "n.",
@@ -150,12 +151,36 @@ pub fn words(ctx: &Value, has: &dyn Fn(&str) -> bool) -> Value {
                 "form_sentence": format!("People can be very ______ about point {n}."),
                 "form_answer": answer,
                 "collocation": collocation,
+                "collocation_form": collocation,
                 "topic_en": format!("something you see at home, number {n}"),
                 "model_sentence": format!("I think about {word} every day."),
             })
         })
         .collect();
     json!({ "words": entries })
+}
+
+/// Every gap takes its own word only.
+pub fn phrase_check(ctx: &Value, has: &dyn Fn(&str) -> bool) -> Value {
+    if has("FAKE_PHRASE_CHECK_FAIL") {
+        return json!({ "gaps": [] });
+    }
+    let gaps: Vec<Value> = ctx["gaps"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|gap| {
+            let answer = gap["answer"].as_str().unwrap_or_default();
+            let two = has(&format!("FAKE_TWO_ANSWERS:{answer}"));
+            let words = if two {
+                gap["words"].clone()
+            } else {
+                json!([answer])
+            };
+            json!({ "number": gap["number"], "words": words })
+        })
+        .collect();
+    json!({ "gaps": gaps })
 }
 
 fn branches(words: &[String]) -> Vec<Value> {

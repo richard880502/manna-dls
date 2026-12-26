@@ -164,6 +164,16 @@ pub(super) fn box_lines(content: &str) -> (&str, Vec<&str>) {
     (first, lines.collect())
 }
 
+/// How many of the lines after the first stay on the page of the heading: all of a short box, two
+/// of a long list (the phrases of a 單字學習單), which would leave half a page empty.
+pub(super) fn lines_kept(rest: &[&str]) -> usize {
+    if rest.len() > 12 {
+        2
+    } else {
+        rest.len()
+    }
+}
+
 // ---------------------------------------------------------------- overlay marks (issue #289)
 
 /// The colour of a kind of added support on the overlay version, and its name for the PDF's

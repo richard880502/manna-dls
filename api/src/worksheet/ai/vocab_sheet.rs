@@ -1,6 +1,7 @@
-//! The generation of a 單字學習單 (#642): one job (step `words`) with a call per four words
-//! and, when 加選活動 were chosen, one more call for all of them. The sheet is assembled in
-//! code ([`crate::worksheet::assemble::vocab_sheet`]), so it lists exactly the teacher's words
+//! The generation of a 單字學習單 (#642): one job (step `words`) with a call per four words, one
+//! for the pairs of phrases ([`super::vocab_phrases`]) and, when 加選活動 were chosen, one more
+//! for all of them. The sheet is assembled in code
+//! ([`crate::worksheet::assemble::vocab_sheet`]), so it lists exactly the teacher's words
 //! however the calls go. 重新產生 of one block makes that step again.
 
 use futures_util::stream::{self, StreamExt, TryStreamExt};
@@ -9,7 +10,8 @@ use serde_json::json;
 use super::candidates::whole_sentences;
 use super::fixed_sheet::{self, Assembled, OBJECTIVE_ID};
 use super::{
-    begin, run_step, Failed, JobStep, Opened, Run, RunInput, StepCall, StepInfo, StepResult,
+    begin, run_step, vocab_phrases, Failed, JobStep, Opened, Run, RunInput, StepCall, StepInfo,
+    StepResult,
 };
 use crate::error::{AppError, AppResult};
 use crate::progress::Step;
@@ -17,6 +19,7 @@ use crate::vocabulary;
 use crate::worksheet::assemble::vocab_extras::{
     extras_notices, failed_notice, no_topic_notice, without_topic,
 };
+use crate::worksheet::assemble::vocab_phrases::WordPhrases;
 use crate::worksheet::assemble::vocab_sheet::{quoted, step_name, SheetWordData, VocabSheet};
 use crate::worksheet::checks::vocab_sheet::{
     evaluate_extras, evaluate_words, extras_schema, find_form, words_schema, CleanExtras,
@@ -428,8 +431,25 @@ async fn generate(run: &Run, job_id: i64, exam: &ExamRead) -> AppResult<()> {
     let taught: Vec<&WordFacts> = words.data.iter().map(|w| &w.facts).collect();
     let mut notices = exam_notices(exam, &taught);
     let mut extras = CleanExtras::default();
-    if !extra_list.is_empty() {
-        match call_extras(run, job_id, &extra_list, &family_of(&words.data)).await? {
+    let family = family_of(&words.data);
+    let (phrases, added) = tokio::try_join!(
+        async {
+            // No call came through: neither would the one the phrases need.
+            if words.interaction_id.is_none() {
+                return Ok(WordPhrases::default());
+            }
+            vocab_phrases::find(run, job_id, &words.data, &exam.filled).await
+        },
+        async {
+            if extra_list.is_empty() {
+                return Ok(None);
+            }
+            let added = call_extras(run, job_id, &extra_list, &family).await?;
+            Ok(Some(added))
+        }
+    )?;
+    if let Some(added) = added {
+        match added {
             Ok((got, _)) => {
                 let failed: Vec<String> = missing_extras(&extra_list, &got)
                     .into_iter()
@@ -458,12 +478,14 @@ async fn generate(run: &Run, job_id: i64, exam: &ExamRead) -> AppResult<()> {
     let sheet = VocabSheet {
         words: &words.data,
         extras: &extras,
+        phrases: &phrases,
         seed: run.input.worksheet.id,
         lex: run.lexicon.as_deref(),
         picks: &settings.real_examples,
     };
     let blocks = sheet.blocks(&extra_list, OBJECTIVE_ID);
     notices.extend(sheet.notices());
+    notices.extend(phrases.notices());
 
     let context = run.context(&[("單字", settings.words.join(", "))]);
     match &words.failure {
@@ -575,6 +597,7 @@ async fn regenerate(run: &Run, job_id: i64, old: &Block, filled: &[Filled]) -> A
         )));
     };
     let mut extras = CleanExtras::default();
+    let mut phrases = WordPhrases::default();
     let mut interaction_id = None;
     let mut failure = None;
     let mut notices = Vec::new();
@@ -615,12 +638,17 @@ async fn regenerate(run: &Run, job_id: i64, old: &Block, filled: &[Filled]) -> A
                     ));
                 }
             }
+            if step == WordStep::Chunks && failure.is_none() {
+                phrases = vocab_phrases::find(run, job_id, &words.data, filled).await?;
+                notices.extend(phrases.notices());
+            }
             words.data
         }
     };
     let sheet = VocabSheet {
         words: &data,
         extras: &extras,
+        phrases: &phrases,
         seed: run.input.worksheet.id,
         lex: run.lexicon.as_deref(),
         picks: &run.input.worksheet.settings.real_examples,
@@ -653,8 +681,8 @@ async fn regenerate(run: &Run, job_id: i64, old: &Block, filled: &[Filled]) -> A
 }
 
 fn keep_what_was_there(next: &mut Content, previous: &Block, block: &mut Block) {
-    // The guess block's notes say which sentences Manna wrote: the new ones are right.
-    if block.word_step != Some(WordStep::Guess) {
+    // These notes say which sentences are not the article's: the new ones are right.
+    if !matches!(block.word_step, Some(WordStep::Guess | WordStep::Chunks)) {
         block.teacher_notes = previous.teacher_notes.clone();
     }
     // A mind map from when it was called a concept map gets its name with its new words.

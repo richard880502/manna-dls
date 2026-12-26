@@ -6,6 +6,8 @@ use std::collections::{HashMap, HashSet};
 use std::io::Read;
 use std::sync::LazyLock;
 
+pub(super) mod phrases;
+
 use super::lookup::Lookup;
 use super::query::{self, Match, Query};
 use super::{Hit, Shelf, ShelfHits, MOST_HITS};

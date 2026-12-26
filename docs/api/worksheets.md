@@ -1085,7 +1085,7 @@ interface WsJob { step: /* …既有… */ | "words"; }
 | `rate` | 自評表：列是這些字，三個空欄 |
 | `guess` | 每個字一題（#687）：引用一句話，問「Which word helps you guess what … means here?」，3 選 1 的選項都是那一句裡的字，其中一個是線索，再自己寫意思。答案是線索字；每個線索為什麼有用寫在這一區的 `teacher_notes`（一個字一行，上限 20000 字）。程式決定選項順序，同一份學習單固定。沒有合格的線索字就改成開放題「What does … mean here? Which words helped you?」。以前做好的（選意思）照舊印，重新產生這一區才會換；區塊的 `vocabulary` 是這次的字（`vocabulary_at_end = true`，字詞表印在最後，只印英文解釋） |
 | `family` | 詞族框與字形題；只有詞典確認有詞族的字，都沒有就沒有這一區 |
-| `chunks` | 逐字抄自課文的搭配詞，用整個片語造句；沒有就沒有這一區 |
+| `chunks` | 先讀片語，每個片語有一句例句，再把要教的字配到片語的空格裡（見下面「片語」）。每個字都沒有片語就沒有這一區 |
 | `synonyms`／`sorting`／`mind_map`／`relation_map` | 老師加選的活動（見下面「加選活動」） |
 | `exams` | 老師勾選、沒有當成例句的真實例句（見「例句：歷屆試題、日常短句、文章、文學」）；沒有就沒有這一區 |
 | `write` | 每個字一題造句（示範句只在教師版） |
@@ -1096,7 +1096,7 @@ interface WsJob { step: /* …既有… */ | "words"; }
 
 ## 產生
 
-工作步驟 `words`（進度「準備每個字的練習」，有加選活動時再加 `word_extras`「加上你選的活動」）。`vocab_sheet_words`：每 4 個字一次呼叫、同時最多 3 個；`vocab_sheet_extras`：有加選活動時一次。檢查在 `worksheet::checks::vocab_sheet`，組裝在 `worksheet::assemble::vocab_sheet`。
+工作步驟 `words`（進度「準備每個字的練習」，有加選活動時再加 `word_extras`「加上你選的活動」）。`vocab_sheet_words`：每 4 個字一次呼叫、同時最多 3 個；`vocab_sheet_extras`：有加選活動時一次；`vocab_sheet_phrase_check`：片語有 3 個以上時一次。檢查在 `worksheet::checks::vocab_sheet`，組裝在 `worksheet::assemble::vocab_sheet`。
 
 ### 加選活動（#687，Migration `0133_extra_activities.sql`）
 
@@ -1134,7 +1134,30 @@ interface WsJob { step: /* …既有… */ | "words"; }
 
 **重新產生單一區塊**：`rate`、`share`、`rate_again` 由程式重建（不呼叫模型，版本原因是 `edit`，`action = "rebuild_word_step"`）；其他區塊重跑對應的呼叫。用的字是這份學習單產生時的字（`content.chosen.settings.words`），所以各區的字一直一致；設定裡後來改的字，要重新產生整份才會用到。已經做成差異化學習單的，新的一區三版都有、題目相同。
 
-**差異化學習單**：`rate`、`share`、`rate_again` 三版相同；其他題目照常做三版，基礎版加的中文註解會拿掉。
+**差異化學習單**：`rate`、`share`、`rate_again` 和 `chunks` 的配對題三版相同；其他題目照常做三版，基礎版加的中文註解會拿掉。
+
+### 片語（#687，Migration `0134_word_phrases.sql`）
+
+Part D「Words That Go Together」。檢查在 `worksheet::checks::phrases`，組裝在 `worksheet::assemble::vocab_phrases`。
+
+**片語從哪裡來**
+
+- **先找教材**：詞彙題先把正解填回題幹。`vocab_sheet_words` 逐字抄出教材裡連續 2–6 個字（`collocation`），再寫成可以重複使用的形式（`collocation_form`），例如「devoted himself to」寫成「devote oneself to」。程式核對：形式裡的每個字都是抄來的字的變化，順序一樣，可以少、不能多；只有 `oneself`、`one's`、`someone`、`something` 可以代替原文的字。形式不合格就用抄來的原文。
+- **教材沒有，找語料**：從「找例句」的句子（`worksheet::examples`，不含已隱藏的）數含有這個字、連續 2–4 個字的說法，至少要在三篇不同的文本出現，再依次數和搭配的字常不常見排序，取第一個，例句也取自語料。不呼叫模型。
+- 還是沒有：這個字不放進這一區，`content.notices` 告訴老師可以自己補。不請 AI 編。
+
+**印在學習單上**
+
+- 片語清單是這一區的鷹架，標題「Phrases」，一行一個：「片語 — 例句」。語料的例句後面一定印出處（不看「加入來源註記」），`teacher_notes` 寫哪些字的片語不是出自教材，並列出出處。一框最多 3000 字，再多就接一框「More phrases」。
+- 清單後面是配對題：一組 3–8 個空格，字多就分成幾組，選項是這一組要教的字。解答寫字不寫代號（「1 → devote, 2 → waste」）。
+- 一格只能有一個答案。`vocab_sheet_phrase_check`（鷹架 `SC-VOCAB-PHRASES`，全部的組一次呼叫）列出每一格還能填哪些字，程式再查語料裡有沒有那樣的說法。還能填別的字的片語只留在清單，`content.notices` 說是哪些字。
+- 一組剩不到 3 個就不出那一組。都沒有配對題，或檢查沒有成功時，只印清單，學生做的是「Read each phrase aloud with your partner.」。
+
+**之後的修改**
+
+- 老師直接改清單的文字（一行一個，可以加、可以刪），配對題的空格、選項、解答也都可以改。清單和配對題各自獨立，改了一邊，另一邊不會跟著改；出處是例句後面的文字，也不會自己消失。
+- 和 Manna 對話、逐區修改時，不能改寫有出處的例句（見「例句」的「印在學習單上」）。
+- 以前做好的「Use the whole phrase … to write a sentence.」照舊，重新產生這一區才會換。
 
 ### 教材是考卷時（#687）
 
@@ -1384,7 +1407,7 @@ interface ExampleHit {
 
 ## 印在學習單上
 
-考卷的句子或題幹後面一定緊接「（114 統測）」，學生版和教師版都有。語料句子只有勾了「加入來源註記」才印「（出處註記）」；沒勾時，整份學習單（含教師版）沒有任何出處。由 `RealExample::printed_source` 一處決定。
+考卷的句子或題幹後面一定緊接「（114 統測）」，學生版和教師版都有。語料句子只有勾了「加入來源註記」才印「（出處註記）」；沒勾時，勾選的語料句子（含教師版）沒有任何出處。單字學習單的片語例句不是老師勾的，一定印出處。由 `RealExample::printed_source` 一處決定。
 
 該區的 `teacher_notes`「出處：…」列出考卷的句子（含題號）和有註記的語料句子（出處註記和網址），用句子開頭的四個字指認（學習單自己的題號是整份連著編的）：「出處："The air is cool…" 114 統測 第 9–10 題；…」。考題沒有附答案。
 

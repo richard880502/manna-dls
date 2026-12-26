@@ -13,11 +13,13 @@ use serde::Serialize;
 use sqlx::PgPool;
 use tokio::sync::Semaphore;
 
+pub use corpus::phrases::CommonPhrase;
 pub use query::Part;
 use query::Query;
 
 use crate::error::{AppError, AppResult};
 use crate::vocabulary::{self, Lexicon};
+use crate::worksheet::checks::phrases::{AlsoFits, Pair};
 use crate::worksheet::{Credit, ExampleKind, RealExample, RealSource};
 
 pub const MSG_GONE: &str = "有例句找不到原文了，請重新找一次。";
@@ -207,6 +209,25 @@ pub async fn resolve(
         picks[i] = filled.ok_or_else(|| AppError::bad_request(MSG_GONE))?;
     }
     Ok(())
+}
+
+/// The phrase each word is most often used in, with a sentence of the corpora; `None` for a word
+/// they have none for.
+pub async fn phrases(
+    db: &PgPool,
+    lex: Option<Arc<Lexicon>>,
+    words: Vec<String>,
+) -> AppResult<Vec<Option<CommonPhrase>>> {
+    if words.is_empty() {
+        return Ok(Vec::new());
+    }
+    let hidden = hidden::keys(db).await?;
+    off_thread(move || corpus::phrases::phrases(&words, lex.as_deref(), &hidden)).await
+}
+
+/// The words of each set that the corpora have where another word's gap is.
+pub async fn also_fit(sets: Vec<Vec<Pair>>) -> AppResult<Vec<AlsoFits>> {
+    off_thread(move || corpus::phrases::also_fit(&sets)).await
 }
 
 /// Reads the bundled corpora, so that the first teacher does not wait for it.
