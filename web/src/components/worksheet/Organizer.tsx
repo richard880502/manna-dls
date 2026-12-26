@@ -16,6 +16,7 @@ import {
   patchCell,
   patchSection,
   projectOrganizer,
+  relationGroups,
   removeSection,
   sectionRange,
   togglePrefill,
@@ -46,7 +47,8 @@ function PrintedCell({ cell, line = true }: { cell: SheetCell; line?: boolean })
 
 /**
  * An organizer drawn the way the DOCX and PDF draw it (api/src/worksheet/export/organizer.rs):
- * headed columns, numbered boxes with arrows, two circles, a centre with branches, or labelled rows.
+ * headed columns, numbered boxes with arrows, two circles, a centre with branches, labelled rows, or
+ * pairs of boxes joined by a linking phrase.
  * The editor passes `slots` to put its fields in place of the printed texts.
  */
 export function OrganizerView({ org, slots }: { org: WsSheetOrganizer; slots?: OrganizerSlots }) {
@@ -156,6 +158,36 @@ export function OrganizerView({ org, slots }: { org: WsSheetOrganizer; slots?: O
             </div>
           ))}
         </div>
+      </div>
+    );
+  } else if (family === "relations") {
+    const cell = (si: number, ci: number) =>
+      slots ? slots.cell(si, ci) : <PrintedCell cell={org.sections[si]?.cells[ci] ?? { given: "" }} line={false} />;
+    // In the editor every relation has its own left field.
+    const groups = slots ? org.sections.map((_, si) => [si]) : relationGroups(org);
+    body = (
+      <div className="ws-org-relations">
+        {groups.map((group) => (
+          <div key={group[0]} className="ws-org-relation-group">
+            <div className="ws-org-box is-from">
+              <div className="ws-org-label">{label(group[0]!)}</div>
+            </div>
+            <div className="ws-org-relation-rows">
+              {group.map((si) => (
+                <Fragment key={si}>
+                  <div className="ws-org-link">
+                    <div className="ws-org-cell">{cell(si, 0)}</div>
+                    <span className="ws-org-link-line" aria-hidden="true" />
+                  </div>
+                  <div className="ws-org-box is-to">
+                    <div className="ws-org-cell">{cell(si, 1)}</div>
+                    {tools(si)}
+                  </div>
+                </Fragment>
+              ))}
+            </div>
+          </div>
+        ))}
       </div>
     );
   } else {
@@ -272,6 +304,8 @@ export function OrganizerEditor({
   const [min, max] = sectionRange(org.type);
   const cap = maxCells(org.type);
   const where = (si: number, ci?: number) => `${no}-${si + 1}${ci === undefined ? "" : `-${ci + 1}`}`;
+  // A relation is always a word, a linking phrase and a word or idea: no cell more or less.
+  const relation = org.type === "concept_map";
   const slots: OrganizerSlots = {
     title: (
       <OrgText
@@ -294,10 +328,10 @@ export function OrganizerEditor({
     ),
     label: (si) => (
       <OrgText
-        label={`格子標題 ${where(si)}`}
+        label={relation ? `左邊的字 ${where(si)}` : `格子標題 ${where(si)}`}
         className="is-org-label"
         value={org.sections[si]?.label ?? ""}
-        placeholder="格子的英文標題"
+        placeholder={relation ? "左邊的字（英文）" : "格子的英文標題"}
         disabled={disabled}
         onChange={(label) => onChange(patchSection(org, si, (s) => ({ ...s, label })))}
       />
@@ -307,6 +341,7 @@ export function OrganizerEditor({
       if (!cell) return null;
       const given = givenIn(cell, level);
       const name = where(si, ci);
+      const answerHint = !relation ? "參考答案（英文）" : ci === 0 ? "連接詞（英文）" : "字或簡短的想法（英文）";
       return (
         <div className="ws-org-edit-cell">
           {teacher && !given ? (
@@ -314,7 +349,7 @@ export function OrganizerEditor({
               label={`參考答案 ${name}`}
               className="ws-org-key"
               value={cell.answer}
-              placeholder="參考答案（英文）"
+              placeholder={answerHint}
               disabled={disabled}
               onChange={(answer) => onChange(patchCell(org, si, ci, (c) => ({ ...c, answer })))}
             />
@@ -341,17 +376,19 @@ export function OrganizerEditor({
               />
               <span>預填</span>
             </label>
-            <button
-              type="button"
-              className="text-link is-plain"
-              disabled={disabled || (org.sections[si]?.cells.length ?? 0) <= 1}
-              aria-label={`刪除空格 ${name}`}
-              onClick={() =>
-                onChange(patchSection(org, si, (s) => ({ ...s, cells: s.cells.filter((_, i) => i !== ci) })))
-              }
-            >
-              <Icon name="close" className="is-glyph" />
-            </button>
+            {!relation && (
+              <button
+                type="button"
+                className="text-link is-plain"
+                disabled={disabled || (org.sections[si]?.cells.length ?? 0) <= 1}
+                aria-label={`刪除空格 ${name}`}
+                onClick={() =>
+                  onChange(patchSection(org, si, (s) => ({ ...s, cells: s.cells.filter((_, i) => i !== ci) })))
+                }
+              >
+                <Icon name="close" className="is-glyph" />
+              </button>
+            )}
           </span>
         </div>
       );
@@ -360,19 +397,21 @@ export function OrganizerEditor({
       const count = org.sections[si]?.cells.length ?? 0;
       return (
         <p className="ws-org-section-tools" lang="zh-Hant">
-          <button
-            type="button"
-            className="text-link is-plain"
-            disabled={disabled || count >= cap}
-            aria-label={`加一個空格 ${where(si)}`}
-            onClick={() =>
-              onChange(
-                patchSection(org, si, (s) => ({ ...s, cells: [...s.cells, { answer: "", given: "", prefilled: [] }] })),
-              )
-            }
-          >
-            ＋空格
-          </button>
+          {!relation && (
+            <button
+              type="button"
+              className="text-link is-plain"
+              disabled={disabled || count >= cap}
+              aria-label={`加一個空格 ${where(si)}`}
+              onClick={() =>
+                onChange(
+                  patchSection(org, si, (s) => ({ ...s, cells: [...s.cells, { answer: "", given: "", prefilled: [] }] })),
+                )
+              }
+            >
+              ＋空格
+            </button>
+          )}
           {org.sections.length > min && (
             <button
               type="button"

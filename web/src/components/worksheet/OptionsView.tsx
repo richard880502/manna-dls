@@ -50,7 +50,7 @@ import {
   ruleError,
   ruleTooLong,
 } from "../../lib/pattern";
-import { EXTRAS_LABEL, WORDS_LABEL, WORDS_REQUIRED, parseWords } from "../../lib/vocab";
+import { EXTRAS_LABEL, EXTRAS_OPTIONAL, WORDS_LABEL, WORDS_REQUIRED, onlyWordQuestions, parseWords } from "../../lib/vocab";
 import { MetaList } from "../MetaList";
 import { ExampleSearchButton, RealExamples } from "../start/RealExamples";
 import { useExampleSentences } from "../start/useExampleSentences";
@@ -410,11 +410,15 @@ export function OptionsView({
           {exampleSection}
           <section className="ws-opt" aria-labelledby={`${ids}-extras`}>
             <h2 id={`${ids}-extras`}>{EXTRAS_LABEL}</h2>
-            <ExtraChecks
-              value={settings.word_extras ?? []}
-              disabled={locked}
-              onChange={(word_extras) => ws.setSettings((s) => ({ ...s, word_extras }))}
-            />
+            <div>
+              <p className="quiet-note">{EXTRAS_OPTIONAL}</p>
+              <ExtraChecks
+                value={settings.word_extras ?? []}
+                unrelated={onlyWordQuestions(state.material_exam?.section)}
+                disabled={locked}
+                onChange={(word_extras) => ws.setSettings((s) => ({ ...s, word_extras }))}
+              />
+            </div>
           </section>
         </>
       ) : (

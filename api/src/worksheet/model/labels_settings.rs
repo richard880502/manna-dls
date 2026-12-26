@@ -1,4 +1,5 @@
 use super::RealExample;
+use super::WordStep;
 use super::{check_counts, normalise_bloom_levels, Bloom, Output, QUESTION_COUNT_RANGE};
 use crate::lesson_text::{ExitKind, InfoFunction};
 use crate::validation::{max_chars, MAX_FIELD_CHARS};
@@ -379,18 +380,38 @@ pub enum WordExtra {
     Synonyms,
     /// 分類
     Sorting,
-    /// 概念圖
-    ConceptMap,
+    /// 心智圖: a centre with branches. Called 概念圖 before #687, so what was saved then has
+    /// `concept_map`.
+    #[serde(alias = "concept_map")]
+    MindMap,
+    /// 概念圖: pairs of words joined by a linking phrase (#687).
+    RelationMap,
 }
 
 impl WordExtra {
-    pub const ALL: [WordExtra; 3] = [Self::Synonyms, Self::Sorting, Self::ConceptMap];
+    pub const ALL: [WordExtra; 4] = [
+        Self::Synonyms,
+        Self::Sorting,
+        Self::MindMap,
+        Self::RelationMap,
+    ];
 
     pub fn label(self) -> &'static str {
         match self {
             Self::Synonyms => "同反義",
             Self::Sorting => "分類",
-            Self::ConceptMap => "概念圖",
+            Self::MindMap => "心智圖",
+            Self::RelationMap => "概念圖",
+        }
+    }
+
+    /// The step of the sheet the activity is.
+    pub fn step(self) -> WordStep {
+        match self {
+            Self::Synonyms => WordStep::Synonyms,
+            Self::Sorting => WordStep::Sorting,
+            Self::MindMap => WordStep::MindMap,
+            Self::RelationMap => WordStep::RelationMap,
         }
     }
 }

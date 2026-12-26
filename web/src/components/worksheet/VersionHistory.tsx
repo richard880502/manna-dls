@@ -34,6 +34,8 @@ export function versionLabel(
       return "差異化學習單";
     case "regenerate":
       return "重新產生一區";
+    case "add_activities":
+      return "加入活動";
     case "block_proposal":
     case "block_proposal_pictures":
       return "Manna 修改一區";

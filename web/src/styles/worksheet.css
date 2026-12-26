@@ -800,6 +800,7 @@
 }
 
 /* ================= export, link, sync dialog ================= */
+.ws-add-extras,
 .ws-export,
 .ws-link {
   margin-top: var(--space-xl);
@@ -2211,6 +2212,64 @@ button.bloom-seg:focus-visible {
   stroke-width: 1;
 }
 
+/* Pairs of boxes joined by an arrow with the linking phrase on it (concept map). */
+.ws-org-relations,
+.ws-org-relation-rows {
+  display: grid;
+  gap: var(--space-xs) 0;
+}
+
+.ws-org-relation-group {
+  display: grid;
+  grid-template-columns: minmax(0, 29fr) minmax(0, 71fr);
+}
+
+.ws-org-relation-rows {
+  grid-template-columns: minmax(0, 34fr) minmax(0, 37fr);
+}
+
+.ws-org-relations .ws-org-box {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 2.6em;
+  overflow-wrap: anywhere;
+}
+
+.ws-org-box.is-from,
+.ws-org-link {
+  text-align: center;
+}
+
+.ws-org-link {
+  display: grid;
+  grid-template-rows: minmax(1.6em, 1fr) auto minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+
+.ws-org-link > .ws-org-cell {
+  align-self: end;
+  padding-inline: var(--space-xs);
+}
+
+/* The arrow: a line with its head at the right box. */
+.ws-org-link-line {
+  position: relative;
+  border-top: 1px solid var(--color-ink-2);
+}
+
+.ws-org-link-line::after {
+  position: absolute;
+  top: -0.25rem;
+  right: 1px;
+  width: 0.4375rem;
+  height: 0.4375rem;
+  border: solid var(--color-ink-2);
+  border-width: 1px 1px 0 0;
+  content: "";
+  transform: rotate(45deg);
+}
+
 /* The editor: the type, add a section, and per-cell tools (never printed). */
 .ws-org-editor {
   margin-top: var(--space-2xs);
@@ -2271,6 +2330,8 @@ button.bloom-seg:focus-visible {
 
 .ws-org-columns .ws-text.is-org-label,
 .ws-org-web .ws-org-label .ws-text,
+.ws-org-box.is-from .ws-text,
+.ws-org-link .ws-text,
 .ws-org-box.is-centre .ws-text {
   text-align: center;
 }
@@ -2296,6 +2357,20 @@ button.bloom-seg:focus-visible {
 
   .ws-org-rows {
     grid-template-columns: minmax(5rem, 34%) minmax(0, 1fr);
+  }
+
+  /* More room for long words; one that still does not fit is hyphenated. */
+  .ws-org-relation-group {
+    grid-template-columns: minmax(0, 38fr) minmax(0, 62fr);
+  }
+
+  .ws-org-relation-rows {
+    grid-template-columns: minmax(0, 26fr) minmax(0, 36fr);
+  }
+
+  .ws-org-relations .ws-org-box {
+    padding-inline: 0.25rem;
+    hyphens: auto;
   }
 }
 

@@ -194,6 +194,26 @@ pub async fn regenerate_block(
 }
 
 #[derive(Debug, Deserialize)]
+pub struct AddActivities {
+    pub extras: Vec<crate::worksheet::WordExtra>,
+}
+
+/// `POST /api/worksheets/:id/word-extras` (「加選活動」 of a finished 單字學習單) → 202 with the
+/// worksheet state, as `regenerate_block`; 409 while a run is in progress.
+pub async fn add_word_extras(
+    State(state): State<AppState>,
+    teacher: AuthTeacher,
+    ApiPath(id): ApiPath<i64>,
+    ApiJson(req): ApiJson<AddActivities>,
+) -> AppResult<(StatusCode, Json<WorksheetState>)> {
+    let input = WorksheetService::new(&state.db)
+        .prepare_generation(teacher.id(), teacher.track(), id)
+        .await?;
+    ws_ai::start_activities(&state, input, &req.extras).await?;
+    Ok((StatusCode::ACCEPTED, Json(state_of(&state, id).await?)))
+}
+
+#[derive(Debug, Deserialize)]
 pub struct SupplyMaterial {
     pub material_id: Option<i64>,
     pub material: Option<crate::materials::PastedMaterial>,

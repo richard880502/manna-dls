@@ -43,8 +43,8 @@ export interface WsPatternAsk {
 /** 句型學習單的區塊是哪一步 */
 export type WsPatternStep = "read" | "look" | "find" | "rule" | "check" | "practice" | "use" | "share";
 
-/** 單字學習單的加選活動：同反義、分類、概念圖 */
-export type WsWordExtra = "synonyms" | "sorting" | "concept_map";
+/** 單字學習單的加選活動：同反義、分類、心智圖、概念圖 */
+export type WsWordExtra = "synonyms" | "sorting" | "mind_map" | "relation_map";
 
 /** 單字學習單的區塊是哪一步 */
 export type WsWordStep =
@@ -54,7 +54,8 @@ export type WsWordStep =
   | "chunks"
   | "synonyms"
   | "sorting"
-  | "concept_map"
+  | "mind_map"
+  | "relation_map"
   | "exams"
   | "write"
   | "share"
@@ -303,7 +304,7 @@ export interface WsItemTable {
 
 // ---- 圖像組織（docs/API.md「圖像組織」）----
 
-/** 八種圖像組織 */
+/** 九種圖像組織；概念圖的一組關係是一個 section：label 是左邊的字，cells 依序是連接詞和右邊的字或想法 */
 export type WsOrganizerType =
   | "t_chart"
   | "venn"
@@ -312,7 +313,8 @@ export type WsOrganizerType =
   | "problem_solution"
   | "story_map"
   | "kwl"
-  | "mind_map";
+  | "mind_map"
+  | "concept_map";
 
 /** 一個空格：參考答案（只在教師版）與在 prefilled 版本的學生版預填的文字 */
 export interface WsOrganizerCell {

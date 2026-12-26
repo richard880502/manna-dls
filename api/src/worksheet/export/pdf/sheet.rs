@@ -1046,12 +1046,13 @@ mod tests {
             }),
             ..short(100)
         };
-        let map = Item {
+        let map = |kind| Item {
             answer_format: Some("圖像組織".into()),
-            organizer: Some(Organizer::new(OrganizerKind::MindMap)),
+            organizer: Some(Organizer::new(kind)),
             ..short(100)
         };
-        for drawn in [table, map] {
+        let maps = [OrganizerKind::MindMap, OrganizerKind::ConceptMap].map(map);
+        for drawn in std::iter::once(table).chain(maps) {
             let mut moved = false;
             for before in 0..45 {
                 let block = |id: &str, title: &str, items: Vec<Item>| Block {

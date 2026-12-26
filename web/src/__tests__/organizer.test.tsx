@@ -1,4 +1,4 @@
-// 圖像組織 (docs/API.md「圖像組織」): the eight organizer types drawn on the sheet (editor and session
+// 圖像組織 (docs/API.md「圖像組織」): the nine organizer types drawn on the sheet (editor and session
 // preview), edited in place (type, title, labels, pre-filled cells, answers), a question switched to
 // 圖像組織 getting a T-chart, and an old organizer question that still prints a box.
 import { render, screen, waitFor, within } from "@testing-library/react";
@@ -65,7 +65,7 @@ function filled(type: WsOrganizerType): WsOrganizer {
 
 describe("organizer types", () => {
   it("every type has its fewest sections, default labels and a layout", () => {
-    expect(ORGANIZER_TYPES).toHaveLength(8);
+    expect(ORGANIZER_TYPES).toHaveLength(9);
     for (const type of ORGANIZER_TYPES) {
       const org = newOrganizer(type);
       expect(org.sections).toHaveLength(sectionRange(type)[0]);
@@ -159,6 +159,7 @@ describe("organizer types", () => {
       expect(within(fig).getByText("Umbrellas")).toBeInTheDocument();
       expect(container.querySelectorAll("line").length).toBe(org.sections.length);
     }
+    if (family === "relations") expect(container.querySelectorAll(".ws-org-link-line")).toHaveLength(org.sections.length);
     if (family === "columns")
       expect(container.querySelectorAll(".ws-org-cell.is-grid")).toHaveLength(
         org.sections.length * Math.max(...org.sections.map((s) => s.cells.length)),
@@ -199,7 +200,9 @@ describe("organizer editor", () => {
     render(<Harness type={type} teacher={false} onSave={(o) => (saved = o)} />);
     const editor = screen.getByRole("group", { name: "圖像組織 1" });
     expect(within(editor).getByRole("combobox", { name: "圖表類型 1" })).toHaveValue(type);
-    const label = within(editor).getByRole("textbox", { name: "格子標題 1-2" });
+    const label = within(editor).getByRole("textbox", {
+      name: type === "concept_map" ? "左邊的字 1-2" : "格子標題 1-2",
+    });
     await user.clear(label);
     await user.type(label, "Changed");
     expect(saved!.sections[1]!.label).toBe("Changed");
@@ -216,6 +219,51 @@ describe("organizer editor", () => {
     await user.click(within(editor).getByRole("checkbox", { name: "預填在學生版 1-2-1" }));
     expect(saved!.sections[1]!.cells[0]).toMatchObject({ given: "Key 1.0", prefilled: ["standard"] });
     expect(within(printed).getByText("Key 1.0")).toBeInTheDocument();
+  });
+
+  it("relations from one word share its box on the sheet, and each has its own fields in the editor", async () => {
+    const relation = (label: string, link: string, idea: string) => ({
+      label,
+      cells: [link, idea].map((answer) => ({ answer, given: "", prefilled: [] })),
+    });
+    const map: WsOrganizer = {
+      type: "concept_map",
+      title: "",
+      center: "",
+      sections: [
+        relation("Retirement", "needs", "financial planning"),
+        relation("Retirement", "leads to", "free time"),
+        relation("Savings", "are part of", "a budget"),
+      ],
+    };
+    const { container, unmount } = render(<OrganizerView org={projectOrganizer(map, "standard", true)} />);
+    expect(screen.getAllByText("Retirement")).toHaveLength(1);
+    expect(container.querySelectorAll(".ws-org-box.is-to")).toHaveLength(3);
+    expect(screen.getByText("leads to")).toBeInTheDocument();
+    unmount();
+
+    let saved: WsOrganizer | null = null;
+    const user = userEvent.setup();
+    render(
+      <OrganizerEditor
+        org={map}
+        no={1}
+        level="standard"
+        levels={["standard"]}
+        perVersion={false}
+        teacher
+        disabled={false}
+        onChange={(o) => (saved = o)}
+      />,
+    );
+    expect(screen.getByRole("textbox", { name: "左邊的字 1-2" })).toHaveValue("Retirement");
+    expect(screen.queryByRole("button", { name: /空格/ })).not.toBeInTheDocument();
+    await user.type(screen.getByRole("textbox", { name: "參考答案 1-3-1" }), "!");
+    expect(saved!.sections[2]!.cells[0]!.answer).toBe("are part of!");
+    // Another type's box with one cell gets the second when it becomes a relation.
+    expect(convertOrganizer(newOrganizer("cause_effect"), "concept_map").sections.map((s) => s.cells.length)).toEqual([
+      2, 2, 2,
+    ]);
   });
 
   it("the teacher view edits the answers; types and boxes change within their limits", async () => {

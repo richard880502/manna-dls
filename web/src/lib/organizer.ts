@@ -1,4 +1,4 @@
-// 圖像組織 (docs/API.md「圖像組織」): the eight organizer types, their limits and default labels
+// 圖像組織 (docs/API.md「圖像組織」): the nine organizer types, their limits and default labels
 // (the server's, api/src/worksheet/organizer.rs), and what one version prints for one audience.
 import type {
   WsItem,
@@ -22,6 +22,7 @@ export const ORGANIZER_TYPES: readonly WsOrganizerType[] = [
   "story_map",
   "kwl",
   "mind_map",
+  "concept_map",
 ];
 
 /** The teacher's names of the types. */
@@ -34,6 +35,7 @@ export const ORGANIZER_LABEL: Record<WsOrganizerType, string> = {
   story_map: "故事地圖",
   kwl: "KWL 表",
   mind_map: "心智圖",
+  concept_map: "概念圖",
 };
 
 /** The English names (accessibility text, as the server's `name`). */
@@ -46,10 +48,12 @@ export const ORGANIZER_NAME: Record<WsOrganizerType, string> = {
   story_map: "Story map",
   kwl: "KWL chart",
   mind_map: "Mind map",
+  concept_map: "Concept map",
 };
 
-/** How a type is laid out: columns, boxes with arrows, two circles, a web, labelled rows. */
-export type OrganizerFamily = "columns" | "chain" | "venn" | "web" | "rows";
+/** How a type is laid out: columns, boxes with arrows, two circles, a web, labelled rows, pairs of
+ * boxes joined by a linking phrase. */
+export type OrganizerFamily = "columns" | "chain" | "venn" | "web" | "rows" | "relations";
 
 export function organizerFamily(type: WsOrganizerType): OrganizerFamily {
   switch (type) {
@@ -64,6 +68,8 @@ export function organizerFamily(type: WsOrganizerType): OrganizerFamily {
       return "venn";
     case "mind_map":
       return "web";
+    case "concept_map":
+      return "relations";
     case "story_map":
       return "rows";
   }
@@ -84,6 +90,7 @@ export function sectionRange(type: WsOrganizerType): [number, number] {
       return [3, 3];
     case "sequence":
     case "mind_map":
+    case "concept_map":
       return [3, 6];
     case "cause_effect":
       return [2, 6];
@@ -106,6 +113,7 @@ export function maxCells(type: WsOrganizerType): number {
     case "web":
       return 3;
     case "chain":
+    case "relations":
       return 2;
   }
 }
@@ -113,7 +121,7 @@ export function maxCells(type: WsOrganizerType): number {
 function newCells(type: WsOrganizerType, index: number): number {
   if (type === "t_chart" || type === "kwl" || type === "venn") return 3;
   if (type === "story_map" && index === 3) return 3;
-  if (type === "mind_map") return 2;
+  if (type === "mind_map" || type === "concept_map") return 2;
   return 1;
 }
 
@@ -141,6 +149,8 @@ export function defaultLabel(type: WsOrganizerType, index: number, count: number
       return "Solution";
     case "mind_map":
       return `Idea ${index + 1}`;
+    case "concept_map":
+      return `Word ${index + 1}`;
   }
 }
 
@@ -212,6 +222,8 @@ export function fitOrganizer(org: WsOrganizer): WsOrganizer {
     center: org.type === "mind_map" ? org.center.trim() || org.title.trim() || "Main idea" : "",
     sections: sections.map((s, i) => {
       const cells = s.cells.slice(0, cap);
+      // A relation is always a phrase and an idea.
+      if (org.type === "concept_map") while (cells.length < cap) cells.push(blankCell());
       return {
         label: s.label.trim() === "" ? defaultLabel(org.type, i, n) : s.label,
         cells: cells.length > 0 ? cells : [blankCell()],
@@ -317,6 +329,22 @@ export function printedOrganizer(item: Pick<WsItem, "answer_format" | "organizer
 /** An item switched to 圖像組織 without an organizer gets a T-chart with editable headings. */
 export function withOrganizerFor(item: WsItem): WsItem {
   return item.answer_format === FMT_ORGANIZER && !item.organizer ? { ...item, organizer: organizerFor(item.prompt) } : item;
+}
+
+/** The relations of a concept map (indices), those that follow each other from the same left idea
+ * together: they share its box. */
+export function relationGroups(org: Pick<WsSheetOrganizer, "sections">): number[][] {
+  const groups: number[][] = [];
+  const same = (a: number, b: number) => {
+    const [x, y] = [org.sections[a]?.label ?? "", org.sections[b]?.label ?? ""];
+    return x !== "" && x.toLowerCase() === y.toLowerCase();
+  };
+  org.sections.forEach((_, si) => {
+    const last = groups[groups.length - 1];
+    if (last && same(last[0]!, si)) last.push(si);
+    else groups.push([si]);
+  });
+  return groups;
 }
 
 /** The mind map's branches above and below the centre (indices): the first half (rounded up) above. */

@@ -7,6 +7,10 @@ use serde_json::{json, Value};
 
 use super::sheet_text::{copied_from, english, flat, same_word, tidy};
 pub use super::sheet_text::{find_form, has_any_form};
+use super::vocab_extras::{
+    check_mind_map, check_relations, check_sorting, mind_map_schema, relation_schema,
+    sorting_schema, topic_schema, RawMindMap, RawRelations, RawSorting, RelationMap, Sorting,
+};
 use super::Eval;
 use crate::ai::schema::{enum_of, nullable, obj, s_max, strings_max};
 use crate::text::contains_cjk;
@@ -449,31 +453,14 @@ pub struct RawSynonym {
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default)]
-pub struct RawGroup {
-    pub name: String,
-    pub words: Vec<String>,
-}
-
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(default)]
-pub struct RawBranch {
-    pub label: String,
-    pub items: Vec<String>,
-}
-
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(default)]
-pub struct RawConcept {
-    pub center: String,
-    pub branches: Vec<RawBranch>,
-}
-
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(default)]
 pub struct RawExtras {
     pub synonyms: Vec<RawSynonym>,
-    pub sorting: Vec<RawGroup>,
-    pub concept_map: RawConcept,
+    pub sorting: RawSorting,
+    /// Asked for the two maps: whether the words have a topic in common, and which.
+    pub shares_topic: Option<bool>,
+    pub topic: String,
+    pub mind_map: RawMindMap,
+    pub concept_map: RawRelations,
 }
 
 /// One word's similar and opposite words.
@@ -484,17 +471,26 @@ pub struct Synonym {
     pub opposite: Vec<String>,
 }
 
-/// A branch of the concept map: its label and its words or short phrases.
+/// A branch of the mind map: its label and its words or short phrases.
 pub type Branch = (String, Vec<String>);
 
 /// The extras that passed; `None` for one not asked for or not usable.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct CleanExtras {
     pub synonyms: Option<Vec<Synonym>>,
-    /// (group name, words)
-    pub sorting: Option<Vec<(String, Vec<String>)>>,
+    pub sorting: Option<Sorting>,
     /// The centre idea and (branch, words or short phrases).
-    pub concept_map: Option<(String, Vec<Branch>)>,
+    pub mind_map: Option<(String, Vec<Branch>)>,
+    pub relation_map: Option<RelationMap>,
+    /// The words have no topic in common: neither map was made, which is not a failure (#687).
+    pub no_topic: bool,
+}
+
+/// Whether an activity needs a topic the words have in common.
+fn wants_topic(extras: &[WordExtra]) -> bool {
+    extras
+        .iter()
+        .any(|e| matches!(e, WordExtra::MindMap | WordExtra::RelationMap))
 }
 
 /// Only the extras chosen.
@@ -513,36 +509,16 @@ pub fn extras_schema(words: &[String], extras: &[WordExtra]) -> Value {
         ));
     }
     if extras.contains(&WordExtra::Sorting) {
-        let group = obj(vec![
-            ("name", s_max(40)),
-            (
-                "words",
-                json!({ "type": "array", "items": enum_of(&words), "maxItems": words.len() }),
-            ),
-        ]);
-        props.push((
-            "sorting",
-            json!({ "type": "array", "items": group, "minItems": 2, "maxItems": 4 }),
-        ));
+        props.push(("sorting", sorting_schema(&words)));
     }
-    if extras.contains(&WordExtra::ConceptMap) {
-        let branch = obj(vec![
-            ("label", s_max(40)),
-            (
-                "items",
-                json!({ "type": "array", "items": s_max(60), "minItems": 1, "maxItems": 3 }),
-            ),
-        ]);
-        props.push((
-            "concept_map",
-            obj(vec![
-                ("center", s_max(60)),
-                (
-                    "branches",
-                    json!({ "type": "array", "items": branch, "minItems": 3, "maxItems": 5 }),
-                ),
-            ]),
-        ));
+    if wants_topic(extras) {
+        props.extend(topic_schema());
+    }
+    if extras.contains(&WordExtra::MindMap) {
+        props.push(("mind_map", mind_map_schema()));
+    }
+    if extras.contains(&WordExtra::RelationMap) {
+        props.push(("concept_map", relation_schema()));
     }
     obj(props)
 }
@@ -596,58 +572,15 @@ pub fn evaluate_extras(
         out.synonyms = (!list.is_empty()).then_some(list);
     }
     if extras.contains(&WordExtra::Sorting) {
-        let mut groups: Vec<(String, Vec<String>)> = Vec::new();
-        let mut placed: Vec<&String> = Vec::new();
-        let mut fine = true;
-        for g in &raw.sorting {
-            let name = english(&g.name, 5).filter(|n| n.chars().count() <= 40);
-            let mut members = Vec::new();
-            for w in &g.words {
-                match words.iter().find(|x| x.eq_ignore_ascii_case(w)) {
-                    Some(x) if !placed.contains(&x) => {
-                        placed.push(x);
-                        members.push(x.clone());
-                    }
-                    _ => fine = false,
-                }
-            }
-            match name {
-                Some(n) if !groups.iter().any(|(o, _)| flat(o) == flat(&n)) => {
-                    groups.push((n, members));
-                }
-                _ => fine = false,
-            }
-        }
-        if fine && (2..=4).contains(&groups.len()) && placed.len() == words.len() {
-            out.sorting = Some(groups);
-        } else {
-            problems.push("sorting 要有 2 到 4 個英文類別名稱，每個字剛好放進一類。".to_string());
-        }
+        out.sorting = check_sorting(&raw.sorting, words, &mut problems);
     }
-    if extras.contains(&WordExtra::ConceptMap) {
-        let center = english(&raw.concept_map.center, 8);
-        let branches: Vec<Branch> = raw
-            .concept_map
-            .branches
-            .iter()
-            .filter_map(|b| {
-                let label = english(&b.label, 5)?;
-                let items: Vec<String> = b
-                    .items
-                    .iter()
-                    .filter_map(|i| english(i, 8))
-                    .take(3)
-                    .collect();
-                (!items.is_empty()).then_some((label, items))
-            })
-            .take(5)
-            .collect();
-        match center {
-            Some(c) if branches.len() >= 3 => out.concept_map = Some((c, branches)),
-            _ => problems.push(
-                "concept_map 要有一個英文中心詞和 3 到 5 個分支，每個分支 1 到 3 個字或短語。"
-                    .to_string(),
-            ),
+    out.no_topic = wants_topic(extras) && raw.shares_topic == Some(false);
+    if !out.no_topic {
+        if extras.contains(&WordExtra::MindMap) {
+            out.mind_map = check_mind_map(&raw.mind_map, &raw.topic, &mut problems);
+        }
+        if extras.contains(&WordExtra::RelationMap) {
+            out.relation_map = check_relations(&raw.concept_map, &raw.topic, words, &mut problems);
         }
     }
     let usable = out != CleanExtras::default();
@@ -858,28 +791,40 @@ mod tests {
     }
 
     #[test]
-    fn extras_keep_every_word_in_one_group() {
+    fn words_without_a_common_topic_are_no_failure() {
         let words = vec!["waste".to_string(), "protect".to_string()];
-        let mut raw = RawExtras {
-            sorting: vec![
-                RawGroup {
-                    name: "Bad".into(),
-                    words: vec!["waste".into()],
-                },
-                RawGroup {
-                    name: "Good".into(),
-                    words: vec!["protect".into()],
-                },
-            ],
+        let extras = [WordExtra::MindMap, WordExtra::RelationMap];
+        // Whatever else was written: no centre is forced on them.
+        let raw = RawExtras {
+            shares_topic: Some(false),
+            topic: "Daily life".into(),
             ..RawExtras::default()
         };
-        let extras = [WordExtra::Sorting];
-        let ok = evaluate_extras(&raw, &words, &words, &extras);
-        assert!(ok.problems.is_empty());
-        assert_eq!(ok.output.unwrap().sorting.unwrap().len(), 2);
-        raw.sorting[1].words = vec!["waste".into()];
-        assert!(evaluate_extras(&raw, &words, &words, &extras)
-            .output
-            .is_none());
+        let got = evaluate_extras(&raw, &words, &words, &extras);
+        assert!(got.problems.is_empty(), "{:?}", got.problems);
+        let out = got.output.unwrap();
+        assert!(out.no_topic && out.mind_map.is_none() && out.relation_map.is_none());
+        // With a topic, empty maps are asked for again.
+        let raw = RawExtras {
+            shares_topic: Some(true),
+            ..raw
+        };
+        let got = evaluate_extras(&raw, &words, &words, &extras);
+        assert_eq!(got.problems.len(), 2);
+        assert!(got.output.is_none());
+        // Only the maps ask for a topic.
+        let asked = |extras: &[WordExtra]| {
+            extras_schema(&words, extras)["properties"]
+                .as_object()
+                .unwrap()
+                .keys()
+                .cloned()
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(asked(&[WordExtra::Sorting]), ["sorting"]);
+        assert_eq!(
+            asked(&extras),
+            ["shares_topic", "topic", "mind_map", "concept_map"]
+        );
     }
 }

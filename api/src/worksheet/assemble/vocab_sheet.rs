@@ -7,10 +7,9 @@ use super::real_examples::sources_note;
 use crate::vocabulary::{self, Lexicon};
 use crate::word_family;
 use crate::worksheet::checks::vocab_sheet::{CleanExtras, CleanWord, WordFacts};
-use crate::worksheet::organizer::{OrgCell, OrgSection};
 use crate::worksheet::{
-    AnswerFormat, Block, BlockKind, Item, ItemTable, Level, Organizer, OrganizerKind, Origin,
-    RealExample, Scaffold, ScaffoldType, Vocab, WordExtra, WordStep,
+    AnswerFormat, Block, BlockKind, Item, ItemTable, Level, Origin, RealExample, Scaffold,
+    ScaffoldType, Vocab, WordExtra, WordStep,
 };
 
 /// One word of the sheet: what the code knows and what passed the checks.
@@ -47,11 +46,7 @@ pub fn steps(extras: &[WordExtra]) -> Vec<WordStep> {
         WordExtra::ALL
             .into_iter()
             .filter(|e| extras.contains(e))
-            .map(|e| match e {
-                WordExtra::Synonyms => WordStep::Synonyms,
-                WordExtra::Sorting => WordStep::Sorting,
-                WordExtra::ConceptMap => WordStep::ConceptMap,
-            }),
+            .map(WordExtra::step),
     );
     out.extend([
         WordStep::Exams,
@@ -62,7 +57,7 @@ pub fn steps(extras: &[WordExtra]) -> Vec<WordStep> {
     out
 }
 
-fn block_id(step: WordStep) -> &'static str {
+pub(super) fn block_id(step: WordStep) -> &'static str {
     match step {
         WordStep::Rate => "vs-rate",
         WordStep::Guess => "vs-guess",
@@ -70,7 +65,8 @@ fn block_id(step: WordStep) -> &'static str {
         WordStep::Chunks => "vs-chunks",
         WordStep::Synonyms => "vs-synonyms",
         WordStep::Sorting => "vs-sorting",
-        WordStep::ConceptMap => "vs-concept",
+        WordStep::MindMap => "vs-concept",
+        WordStep::RelationMap => "vs-relations",
         WordStep::Exams => "vs-exams",
         WordStep::Write => "vs-write",
         WordStep::Share => "vs-share",
@@ -87,7 +83,8 @@ pub fn step_name(step: WordStep) -> &'static str {
         WordStep::Chunks => "Words That Go Together",
         WordStep::Synonyms => "Similar and Opposite Words",
         WordStep::Sorting => "Sort the Words",
-        WordStep::ConceptMap => "Make a Concept Map",
+        WordStep::MindMap => "Make a Mind Map",
+        WordStep::RelationMap => "Make a Concept Map",
         WordStep::Exams => "See the Words in Real Exams",
         WordStep::Write => "Write Your Own Sentences",
         WordStep::Share => "Share with a Partner",
@@ -109,7 +106,7 @@ fn hash(seed: i64, parts: &[&str]) -> u64 {
     h ^ (h >> 29)
 }
 
-fn shuffled(seed: i64, key: &str, mut list: Vec<String>) -> Vec<String> {
+pub(super) fn shuffled(seed: i64, key: &str, mut list: Vec<String>) -> Vec<String> {
     list.sort_by_cached_key(|c| hash(seed, &[key, c]));
     list
 }
@@ -138,7 +135,7 @@ pub(super) fn block(step: WordStep, instructions: &str, items: Vec<Item>) -> Blo
     }
 }
 
-fn support(step: WordStep, heading: &str, content: String) -> Scaffold {
+pub(super) fn support(step: WordStep, heading: &str, content: String) -> Scaffold {
     Scaffold {
         heading: Some(heading.to_string()),
         ..Scaffold::support(
@@ -163,7 +160,7 @@ fn table_item(id: &str, n: usize, prompt: String, columns: Vec<String>, rows: Ve
 }
 
 impl VocabSheet<'_> {
-    fn words(&self) -> Vec<String> {
+    pub(super) fn words(&self) -> Vec<String> {
         self.words.iter().map(|w| w.facts.word.clone()).collect()
     }
 
@@ -530,77 +527,6 @@ impl VocabSheet<'_> {
         Some(b)
     }
 
-    fn sorting(&self) -> Option<Block> {
-        let step = WordStep::Sorting;
-        let id = block_id(step);
-        let groups = self.extras.sorting.as_ref()?;
-        let rows = groups.iter().map(|(_, w)| w.len()).max().unwrap_or(1);
-        let words = shuffled(self.seed, "sorting", self.words());
-        let mut it = item(
-            id,
-            1,
-            AnswerFormat::Table,
-            format!("Put these words into the groups: {}.", words.join(", ")),
-        );
-        it.table = Some(ItemTable {
-            columns: groups.iter().map(|(n, _)| n.clone()).collect(),
-            rows: rows.max(1) as u8,
-            label_heading: String::new(),
-            row_labels: Vec::new(),
-        });
-        it.answer = groups
-            .iter()
-            .map(|(name, members)| {
-                let members = if members.is_empty() {
-                    "—".to_string()
-                } else {
-                    members.join(", ")
-                };
-                format!("{name}: {members}")
-            })
-            .collect::<Vec<_>>()
-            .join(" / ");
-        Some(block(step, "Put each word into one group.", vec![it]))
-    }
-
-    fn concept_map(&self) -> Option<Block> {
-        let step = WordStep::ConceptMap;
-        let id = block_id(step);
-        let (center, branches) = self.extras.concept_map.as_ref()?;
-        let mut it = item(
-            id,
-            1,
-            AnswerFormat::Organizer,
-            "Complete the concept map. Use words and short phrases you learned.".to_string(),
-        );
-        it.organizer = Some(Organizer {
-            kind: OrganizerKind::MindMap,
-            title: String::new(),
-            center: center.clone(),
-            sections: branches
-                .iter()
-                .map(|(label, items)| OrgSection {
-                    label: label.clone(),
-                    cells: items
-                        .iter()
-                        .map(|answer| OrgCell {
-                            answer: answer.clone(),
-                            ..OrgCell::default()
-                        })
-                        .collect(),
-                })
-                .collect(),
-        });
-        if let Some(o) = &mut it.organizer {
-            o.fit();
-        }
-        Some(block(
-            step,
-            "Think about how the words and ideas connect.",
-            vec![it],
-        ))
-    }
-
     fn write(&self) -> Block {
         let id = block_id(WordStep::Write);
         let items = self
@@ -654,7 +580,8 @@ impl VocabSheet<'_> {
             WordStep::Chunks => self.chunks(),
             WordStep::Synonyms => self.synonyms(),
             WordStep::Sorting => self.sorting(),
-            WordStep::ConceptMap => self.concept_map(),
+            WordStep::MindMap => self.mind_map(),
+            WordStep::RelationMap => self.relation_map(),
             WordStep::Exams => self.exams(),
             WordStep::Write => Some(self.write()),
             WordStep::Share => Some(self.share()),

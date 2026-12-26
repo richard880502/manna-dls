@@ -44,6 +44,9 @@ export const worksheetApi = {
   worksheetJobs: (id: number) => get<WsJobsState>(`/worksheets/${id}/jobs`),
   regenerateWorksheetBlock: (id: number, blockId: string) =>
     post<WorksheetState>(blockPath(id, blockId, "regenerate")),
+  /** 做好的單字學習單再加選活動：只做這幾個，放到固定的位置（背景工作，同 regenerate） */
+  addWordExtras: (id: number, extras: import("./types").WsWordExtra[]) =>
+    post<WorksheetState>(`/worksheets/${id}/word-extras`, { extras }),
   /** 「把素材交給 Manna」：這一區依老師的素材重寫 */
   supplyBlockMaterial: (id: number, blockId: string, body: import("./types").SuppliedMaterialBody) =>
     post<WorksheetState>(blockPath(id, blockId, "supplied-material"), body),

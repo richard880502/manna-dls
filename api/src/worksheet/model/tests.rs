@@ -697,3 +697,42 @@ fn an_old_worksheet_reads_without_the_setting_that_is_gone() {
         }
     );
 }
+
+#[test]
+fn a_mind_map_saved_as_a_concept_map_still_reads() {
+    let saved = serde_json::json!({
+        "levels": ["standard"],
+        "blocks": [{
+            "id": "vs-concept", "kind": "activity", "word_step": "concept_map",
+            "title": "Part E · Make a Concept Map",
+            "items": [{
+                "id": "vs-concept-i1", "prompt": "Complete the concept map.",
+                "answer_format": "圖像組織", "levels": ["standard"],
+                "organizer": {
+                    "type": "mind_map", "title": "", "center": "Saving water",
+                    "sections": [
+                        { "label": "At home", "cells": [{ "answer": "a shorter shower" }] },
+                        { "label": "At school", "cells": [{ "answer": "a full bottle" }] },
+                        { "label": "In town", "cells": [{ "answer": "a rain tank" }] },
+                    ],
+                },
+            }],
+        }],
+        "chosen": { "settings": { "words": ["shower"], "word_extras": ["concept_map"] } },
+    });
+    let c: Content = serde_json::from_value(saved).unwrap();
+    let block = &c.blocks[0];
+    assert_eq!(block.word_step, Some(WordStep::MindMap));
+    assert_eq!(block.title, "Part E · Make a Concept Map");
+    let map = block.items[0].organizer.as_ref().unwrap();
+    assert_eq!(map.kind, OrganizerKind::MindMap);
+    let chosen = &c.chosen.as_ref().unwrap().settings;
+    assert_eq!(chosen.word_extras, [WordExtra::MindMap]);
+    // Saved again with the ids of now.
+    let v = serde_json::to_value(&c).unwrap();
+    assert_eq!(v["blocks"][0]["word_step"], "mind_map");
+    assert_eq!(
+        v["chosen"]["settings"]["word_extras"],
+        serde_json::json!(["mind_map"])
+    );
+}

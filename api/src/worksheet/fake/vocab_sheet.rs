@@ -7,6 +7,9 @@
 //! | `FAKE_WORDS_FAIL:<word>`         | the call that holds that word delivers nothing        |
 //! | `FAKE_EXTRAS_FAIL`               | the extras call delivers nothing                      |
 //! | `FAKE_EXAM_FAIL`                 | no vocabulary question of the paper is answered       |
+//! | `FAKE_NO_TOPIC`                  | the words have no topic in common for a map           |
+//! | `FAKE_TWO_GROUPS`                | the first word fits two groups                        |
+//! | `FAKE_VAGUE_GROUPS`              | the groups have names that say nothing                |
 //!
 //! Every word is also offered an unrelated family member (「banana」), which the dictionary
 //! check removes.
@@ -155,6 +158,36 @@ pub fn words(ctx: &Value, has: &dyn Fn(&str) -> bool) -> Value {
     json!({ "words": entries })
 }
 
+fn branches(words: &[String]) -> Vec<Value> {
+    ["At home", "At school", "In town"]
+        .iter()
+        .enumerate()
+        .map(|(i, label)| {
+            let mut items: Vec<String> = words.iter().skip(i).step_by(3).take(3).cloned().collect();
+            if items.is_empty() {
+                items.push("daily life".to_string());
+            }
+            json!({ "label": label, "items": items })
+        })
+        .collect()
+}
+
+/// The first word twice and the others once each, up to five in all.
+fn relations(words: &[String]) -> Vec<Value> {
+    const LINKS: [&str; 5] = ["needs", "leads to", "is part of", "helps", "depends on"];
+    let Some(first) = words.first() else {
+        return Vec::new();
+    };
+    let count = (words.len() + 1).clamp(3, LINKS.len());
+    std::iter::once(first)
+        .chain(words)
+        .chain(std::iter::repeat(first))
+        .take(count)
+        .enumerate()
+        .map(|(i, w)| json!({ "from": w, "link": LINKS[i], "to": format!("a plan for day {}", i + 1) }))
+        .collect()
+}
+
 pub fn extras(ctx: &Value, has: &dyn Fn(&str) -> bool) -> Value {
     if has("FAKE_EXTRAS_FAIL") {
         return json!({});
@@ -182,32 +215,47 @@ pub fn extras(ctx: &Value, has: &dyn Fn(&str) -> bool) -> Value {
         out.insert("synonyms".to_string(), json!(list));
     }
     if chosen.iter().any(|e| e == "sorting") {
-        let half = |from: usize| -> Vec<&String> { words.iter().skip(from).step_by(2).collect() };
-        out.insert(
-            "sorting".to_string(),
-            json!([
-                { "name": "Things we do", "words": half(0) },
-                { "name": "Things we have", "words": half(1) },
-            ]),
-        );
-    }
-    if chosen.iter().any(|e| e == "concept_map") {
-        let branches: Vec<Value> = ["At home", "At school", "In town"]
+        let groups = if has("FAKE_VAGUE_GROUPS") {
+            ["Things", "Other words"]
+        } else {
+            ["Home and family", "School and work"]
+        };
+        let both = has("FAKE_TWO_GROUPS");
+        let list: Vec<Value> = words
             .iter()
             .enumerate()
-            .map(|(i, label)| {
-                let mut items: Vec<String> =
-                    words.iter().skip(i).step_by(3).take(3).cloned().collect();
-                if items.is_empty() {
-                    items.push("daily life".to_string());
-                }
-                json!({ "label": label, "items": items })
+            .map(|(i, w)| {
+                json!({
+                    "word": w,
+                    "group": groups[i % 2],
+                    "reason": format!("People meet it there, reason {}.", i + 1),
+                    "other_group": (both && i == 0).then_some(groups[1]),
+                })
             })
             .collect();
         out.insert(
-            "concept_map".to_string(),
-            json!({ "center": "Our daily life", "branches": branches }),
+            "sorting".to_string(),
+            json!({ "groups": groups, "words": list }),
         );
+    }
+    let wants = |id: &str| chosen.iter().any(|e| e == id);
+    if wants("mind_map") || wants("relation_map") {
+        let shared = !has("FAKE_NO_TOPIC");
+        out.insert("shares_topic".to_string(), json!(shared));
+        let topic = if shared { "Our daily life" } else { "" };
+        out.insert("topic".to_string(), json!(topic));
+        if wants("mind_map") {
+            let branches = if shared { branches(&words) } else { Vec::new() };
+            out.insert("mind_map".to_string(), json!({ "branches": branches }));
+        }
+        if wants("relation_map") {
+            let relations = if shared {
+                relations(&words)
+            } else {
+                Vec::new()
+            };
+            out.insert("concept_map".to_string(), json!({ "relations": relations }));
+        }
     }
     Value::Object(out)
 }

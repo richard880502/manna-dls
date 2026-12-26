@@ -52,7 +52,7 @@ pub(crate) const MARGIN: f32 = 56.7;
 pub(crate) const CONTENT_W: f32 = PAGE_W - 2.0 * MARGIN;
 /// The height a page holds between its margins (what [`Layout::ensure`] leaves room for): a
 /// thing to keep together that is taller than this starts on a new page and runs over.
-pub(super) const PAGE_ROOM: f32 = PAGE_H - 2.0 * MARGIN - 14.0;
+pub(crate) const PAGE_ROOM: f32 = PAGE_H - 2.0 * MARGIN - 14.0;
 const TABLE_HEAD_SIZE: f32 = 10.0;
 const TABLE_PAD: f32 = 3.0;
 /// The rows a table taller than a page keeps with its headings and its question.

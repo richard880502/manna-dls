@@ -361,6 +361,10 @@ pub fn api_router() -> Router<AppState> {
             "/worksheets/{id}/differentiate",
             post(worksheets::differentiate),
         )
+        .route(
+            "/worksheets/{id}/word-extras",
+            post(worksheets::add_word_extras),
+        )
         .route("/worksheets/{id}/jobs", get(worksheets::jobs))
         .route(
             "/worksheets/{id}/blocks/{block_id}/regenerate",

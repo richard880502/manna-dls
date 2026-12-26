@@ -3,13 +3,13 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it } from "vitest";
-import type { SaveWorksheetRequest, WordSuggestionResult } from "../api/types";
+import type { SaveWorksheetRequest, WordSuggestionResult, WorksheetState, WsBlock, WsWordStep } from "../api/types";
 import { emptyHomeDraft, loadHomeDraft, saveHomeDraft, type HomeDraft } from "../lib/longMaterial";
 import { OUTPUT_LABEL } from "../lib/bloom";
 import { KIND_LABEL, NEXT_LABEL, isWorksheetKind } from "../lib/prep";
 import { loadWordCount } from "../lib/storage";
 import { prepSession, prepTurn, mockWorksheetApi } from "../test/fixtures/prep";
-import { worksheetState } from "../test/fixtures/worksheet";
+import { editorState, worksheetContent, worksheetState, wsBlock } from "../test/fixtures/worksheet";
 import { emptySettings } from "../lib/worksheet";
 import { baseRoutes, mockApi, renderApp, respond, signIn } from "../test/mockApi";
 
@@ -98,8 +98,7 @@ describe("這次要做哪一種？", () => {
     expect(await screen.findByRole("heading", { name: LAST })).toHaveFocus();
     expect(rowOf("要教的字")).toHaveTextContent("waste、recycle、reuse、reduce 等 5 個字");
     const settings = within(screen.getByRole("list", { name: "這次的設定" }));
-    expect(settings.getByText("不加")).toBeInTheDocument();
-    for (const label of ["題數", "思考層次（Bloom）", "題型", "需要配圖"]) {
+    for (const label of ["題數", "思考層次（Bloom）", "題型", "需要配圖", "加選活動"]) {
       expect(settings.queryByText(label)).not.toBeInTheDocument();
     }
 
@@ -284,12 +283,9 @@ describe("開始產生", () => {
       formats: ["選擇題"],
       pictures: [{ place: "tasks", what: "" }],
     });
-    await pick(user, "改加選活動");
-    const extras = within(screen.getByRole("group", { name: "加選活動" }));
+    const extras = within(await screen.findByRole("group", { name: "加選活動" }));
     await user.click(extras.getByRole("checkbox", { name: "概念圖" }));
     await user.click(extras.getByRole("checkbox", { name: "同反義" }));
-    await pick(user, "好了");
-    expect(screen.getByText("同反義、概念圖")).toBeInTheDocument();
     await pick(user, "開始產生");
     await waitFor(() => expect(api.callsTo("POST", SESSIONS)).toHaveLength(1));
     expect(api.lastBody("POST", SESSIONS)).toEqual({
@@ -297,9 +293,56 @@ describe("開始產生", () => {
       kind: "vocabulary",
       request: "單字學習單",
       material: { title: "", text: TEXT },
-      options: { words: ["waste", "give up"], word_extras: ["synonyms", "concept_map"] },
+      options: { words: ["waste", "give up"], word_extras: ["synonyms", "relation_map"] },
     });
     expect(api.callsTo("POST", "/api/objective-drafts")).toHaveLength(0);
+  });
+});
+
+describe("加選活動 on 可以開始了", () => {
+  const ready = { sheetKind: "vocabulary", words: "waste", wordsDone: true } as const;
+  const extras = async () => within(await screen.findByRole("group", { name: "加選活動" }));
+  const ALIKE = "這兩個活動內容相近，可以只選一個。";
+  const UNRELATED = "這份材料是不相關的單句，字之間可能沒有共同主題，不適合做心智圖或概念圖。";
+
+  it("lists every activity with what it is for, none chosen, without another click", async () => {
+    mockApi(routes());
+    open(ready);
+    const list = await extras();
+    for (const [name, hint] of [
+      ["同反義", "找出相似和相反的字"],
+      ["分類", "把字分到意思清楚的類別"],
+      ["心智圖", "整理同一個主題的字"],
+      ["概念圖", "說明字和字之間的關係"],
+    ]) {
+      expect(list.getByRole("checkbox", { name })).not.toBeChecked();
+      expect(list.getByRole("checkbox", { name })).toHaveAccessibleDescription(hint);
+    }
+    expect(screen.queryByText(UNRELATED)).not.toBeInTheDocument();
+  });
+
+  it("says 分類 and 心智圖 are alike, and keeps both", async () => {
+    mockApi(routes());
+    const user = userEvent.setup();
+    open(ready);
+    const list = await extras();
+    await user.click(list.getByRole("checkbox", { name: "分類" }));
+    expect(screen.queryByText(ALIKE)).not.toBeInTheDocument();
+    await user.click(list.getByRole("checkbox", { name: "心智圖" }));
+    expect(list.getByRole("status")).toHaveTextContent(ALIKE);
+    await waitFor(() => expect(loadHomeDraft("default")?.wordExtras).toEqual(["sorting", "mind_map"]));
+  });
+
+  it("warns about both maps when the material is a section of vocabulary questions", async () => {
+    mockApi(routes());
+    const user = userEvent.setup();
+    open({ ...ready, selection: ["p1"], selectionLabel: "詞彙題（第 1–10 題）" });
+    const list = await extras();
+    expect(list.getByText(UNRELATED)).toBeInTheDocument();
+    const map = list.getByRole("checkbox", { name: "概念圖" });
+    expect(map).toHaveAccessibleDescription(`說明字和字之間的關係 ${UNRELATED}`);
+    await user.click(map);
+    expect(map).toBeChecked();
   });
 });
 
@@ -409,6 +452,65 @@ describe("the settings page of a 單字學習單", () => {
     await pick(user, "產生單字學習單");
     expect(screen.getByRole("alert")).toHaveTextContent("「浪費」不是英文單字或片語。");
     expect(api.callsTo("POST", `${WS}/generate`)).toHaveLength(0);
+  });
+});
+
+describe("加選活動 under a finished sheet", () => {
+  const WS = "/api/worksheets/5";
+  const part = (id: string, word_step: WsWordStep, extra: Partial<WsBlock> = {}) =>
+    wsBlock(id, { title: `Part of ${id}`, word_step, ...extra });
+  const made = (blocks: WsBlock[], extra: Partial<WorksheetState> = {}) =>
+    editorState(worksheetContent(blocks, { levels: ["standard"] }), {
+      settings: { ...emptySettings(), output: "vocabulary", words: ["waste"] },
+      ...extra,
+    });
+  const serve = (state: WorksheetState, extra: Record<string, unknown> = {}) =>
+    mockWorksheetApi({
+      ...baseRoutes(),
+      "GET /api/worksheets": [],
+      [`GET ${WS}`]: state,
+      [`PUT ${WS}`]: state,
+      [`POST ${WS}/word-extras`]: state,
+      ...extra,
+    });
+
+  it("offers the activities the sheet does not have, and has only those made", async () => {
+    const api = serve(made([part("a", "rate"), part("b", "sorting", { enabled: false }), part("c", "write")]));
+    const user = userEvent.setup();
+    renderApp("/worksheets/5");
+    const region = within(await screen.findByRole("region", { name: "加選活動" }));
+    expect(region.getAllByRole("checkbox").map((c) => c.getAttribute("aria-labelledby"))).toHaveLength(3);
+    expect(region.queryByRole("checkbox", { name: "分類" })).not.toBeInTheDocument();
+    const add = region.getByRole("button", { name: "加入" });
+    expect(add).toBeDisabled();
+    // 分類 is on the sheet already, so the mind map is like something it has.
+    await user.click(region.getByRole("checkbox", { name: "心智圖" }));
+    expect(region.getByRole("status")).toHaveTextContent("這兩個活動內容相近，可以只選一個。");
+    await user.click(add);
+    await waitFor(() => expect(api.callsTo("POST", `${WS}/word-extras`)).toHaveLength(1));
+    expect(api.lastBody("POST", `${WS}/word-extras`)).toEqual({ extras: ["mind_map"] });
+  });
+
+  it("waits while a generation runs", async () => {
+    serve(made([part("a", "rate")], { running: true }));
+    renderApp("/worksheets/5");
+    const region = within(await screen.findByRole("region", { name: "加選活動" }));
+    for (const box of region.getAllByRole("checkbox")) expect(box).toBeDisabled();
+    expect(region.getByRole("button", { name: "加入" })).toBeDisabled();
+  });
+
+  it("is not there on a sheet that has them all, or on another kind", async () => {
+    serve(
+      made([part("a", "synonyms"), part("b", "sorting"), part("c", "mind_map"), part("d", "relation_map")]),
+    );
+    const { unmount } = renderApp("/worksheets/5");
+    await screen.findByRole("article", { name: /學生版/ });
+    expect(screen.queryByRole("region", { name: "加選活動" })).not.toBeInTheDocument();
+    unmount();
+    serve(made([wsBlock("a", { title: "Before you read" })], { settings: emptySettings() }));
+    renderApp("/worksheets/5");
+    await screen.findByRole("article", { name: /學生版/ });
+    expect(screen.queryByRole("region", { name: "加選活動" })).not.toBeInTheDocument();
   });
 });
 
