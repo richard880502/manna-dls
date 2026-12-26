@@ -7,6 +7,7 @@ use super::real_examples::sources_note;
 use crate::vocabulary::{self, Lexicon};
 use crate::word_family;
 use crate::worksheet::checks::vocab_sheet::{CleanExtras, CleanWord, WordFacts};
+use crate::worksheet::sharing::share_frame;
 use crate::worksheet::{
     AnswerFormat, Block, BlockKind, Item, ItemTable, Level, Origin, RealExample, Scaffold,
     ScaffoldType, Vocab, WordExtra, WordStep,
@@ -556,14 +557,15 @@ impl VocabSheet<'_> {
 
     fn share(&self) -> Block {
         let id = block_id(WordStep::Share);
-        let mut it = item(
-            id,
-            1,
-            AnswerFormat::Blank,
-            "Choose two words. Tell your partner what each word means. Then read your sentence."
-                .to_string(),
-        );
-        it.frame = "My word is ______. It means ______. My sentence is ______.".to_string();
+        let task = if self.words.len() == 1 {
+            "Choose one word. Tell your partner what it means and why you chose it. Then read \
+             your sentence."
+        } else {
+            "Choose two words. Tell your partner what each word means and why you chose it. Then \
+             read your sentences."
+        };
+        let mut it = item(id, 1, AnswerFormat::Blank, task.to_string());
+        it.frame = share_frame(0, task, "");
         block(
             WordStep::Share,
             "Work with a partner. Speak, do not write. Then listen to your partner.",

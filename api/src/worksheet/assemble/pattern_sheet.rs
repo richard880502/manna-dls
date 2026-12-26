@@ -4,6 +4,7 @@
 use super::real_examples::{ask_question, sources_note};
 use crate::worksheet::checks::pattern_rule::use_sentence;
 use crate::worksheet::checks::pattern_sheet::{CleanPattern, Practice, Question, FEWEST_EXAMPLES};
+use crate::worksheet::sharing::share_frame;
 use crate::worksheet::{
     source_mark, AnswerFormat, Block, BlockKind, ExampleKind, ExampleSource, Item, ItemTable,
     Level, Material, Origin, PatternApproach, PatternAsk, PatternExample, PatternMemo, PatternStep,
@@ -456,13 +457,10 @@ impl PatternSheet<'_> {
 
     fn share(&self) -> Block {
         let step = PatternStep::Share;
-        let mut it = item(
-            step,
-            1,
-            AnswerFormat::Blank,
-            "Read one of your sentences to your partner. Say what it means.".to_string(),
-        );
-        it.frame = "My sentence is ______. It means ______.".to_string();
+        let task = "Read one of your sentences to your partner. Say what it means and why you \
+                    wrote it.";
+        let mut it = item(step, 1, AnswerFormat::Blank, task.to_string());
+        it.frame = share_frame(0, task, "");
         self.block_of(
             step,
             "Work with a partner. Speak, do not write. Then listen to your partner.",

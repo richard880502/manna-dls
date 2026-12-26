@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { WsItemTier, WsLevel } from "../../api/types";
 import { OptionalRow } from "./OptionalRow";
+import { ShareCountNote } from "./ShareCountNote";
 import { TierEditor, type SupportMemory } from "./TierEditor";
 
 /**
@@ -9,6 +10,7 @@ import { TierEditor, type SupportMemory } from "./TierEditor";
  */
 export function VersionHelp({
   itemId,
+  prompt,
   tier,
   no,
   level,
@@ -17,6 +19,8 @@ export function VersionHelp({
   onChange,
 }: {
   itemId: string;
+  /** The question as this version prints it. */
+  prompt: string;
   tier: WsItemTier;
   no: number;
   level: WsLevel;
@@ -64,6 +68,7 @@ export function VersionHelp({
         removable
         onChange={(share) => onChange((t) => ({ ...t, share }))}
       />
+      <ShareCountNote prompt={prompt} frame={tier.share ?? ""} />
       {!support && (
         <p className="ws-add-frame-row">
           <button

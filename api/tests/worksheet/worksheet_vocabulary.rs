@@ -2,6 +2,7 @@
 //! steps that teaches exactly those words out.
 
 use crate::common;
+use crate::worksheet_differentiate::assert_polite_shares;
 
 use axum::http::StatusCode;
 use serde_json::{json, Value};
@@ -350,10 +351,17 @@ async fn the_words_become_a_worksheet_with_fixed_steps() {
     assert_eq!(end, WORDS);
     let share = &student["blocks"][5]["items"][0];
     assert_eq!(share["lines"], 0);
-    assert!(share["frame"]
-        .as_str()
-        .unwrap()
-        .contains("My word is ______"));
+    // As many words as the task asks for, a line for each part (#687).
+    assert!(share["prompt"].as_str().unwrap().starts_with("Choose two"));
+    let frame = share["frame"].as_str().unwrap();
+    let lines: Vec<&str> = frame.lines().collect();
+    assert_eq!(lines.len(), 6, "{frame}");
+    assert_eq!(
+        lines[0],
+        "Hi, ______. I'd like to share two words with you."
+    );
+    assert!(lines[2].starts_with("My second word is ______. It means"));
+    assert_eq!(lines[4], "Now it's your turn. What are your two words?");
     let teacher = app.sheet(&t, id, "standard", "teacher").await;
     let text = teacher.to_string();
     assert!(text.contains("I think about trust every day."), "{text}");
@@ -899,6 +907,9 @@ async fn a_differentiated_vocabulary_sheet_keeps_the_rating_and_sharing() {
             assert!(!share.contains(word), "{share}");
         }
         assert!(tiers[0]["start"].as_array().unwrap().len() >= 2, "{item}");
+    }
+    for sheet in &sheets {
+        assert_polite_shares(sheet);
     }
 
     // A block made again is in every version.

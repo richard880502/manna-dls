@@ -1,6 +1,7 @@
 //! Sentence-frame helpers shared by the checks and the assembly.
 
 use crate::text::norm;
+use crate::worksheet::sharing::{manners_beside_share_frames, middle_only, share_task};
 use crate::worksheet::{BlockKind, Content};
 // ---------------------------------------------------------------- 填空題: a blank to write in
 
@@ -578,21 +579,55 @@ pub fn fits_share_frame(frame: &str, slot: usize) -> bool {
 }
 
 /// Makes a freshly generated worksheet's frames take turns through the five share frames
-/// (issue #543); called once on a generated worksheet before it is saved, never on the
-/// teacher's edits.
-pub fn rotate_share_frames(content: &mut Content) -> usize {
-    let mut replaced = 0usize;
-    let mut slot = 0usize;
-    for block in &mut content.blocks {
-        if !block.enabled || matches!(block.kind, BlockKind::Warmup) {
+/// (issue #543), and gives the questions that are shared aloud their whole frame (#687); called
+/// once on a generated worksheet before it is saved, never on the teacher's edits. `wanted`: a
+/// question shared aloud gets a frame when the model wrote none. Returns how many changed.
+pub fn rotate_share_frames(content: &mut Content, wanted: bool) -> usize {
+    take_turns(content, None, wanted)
+}
+
+/// The questions shared aloud of the block `id`, made again, get their whole frame (#687); its
+/// other frames stay as the model wrote them.
+pub fn frame_shared_again(content: &mut Content, id: &str, wanted: bool) -> usize {
+    take_turns(content, Some(id), wanted)
+}
+
+fn take_turns(content: &mut Content, only: Option<&str>, wanted: bool) -> usize {
+    let mut replaced = 0;
+    // Of the five frames the warm-up takes none; the places are those of the other versions
+    // (`differentiate::with_versions`).
+    let (mut slot, mut place) = (0, 0);
+    for block in content.blocks.iter_mut().filter(|b| b.enabled) {
+        if block.kind == BlockKind::Warmup {
+            place += block.items.len();
             continue;
         }
+        let exit = block.kind == BlockKind::ExitTicket;
+        // A sheet made from a template has the supports the template has.
+        let adds = wanted && block.template_section_id.is_none();
+        let chosen = only.is_none_or(|id| id == block.id);
         for item in &mut block.items {
-            if !item.frame.trim().is_empty() && !fits_share_frame(&item.frame, slot) {
-                item.frame = SHARE_FRAMES[slot % 5].text.to_string();
+            place += 1;
+            slot += 1;
+            if !chosen {
+                continue;
+            }
+            let turn = (slot - 1) % SHARE_FRAMES.len();
+            let framed = !item.frame.trim().is_empty();
+            let task = share_task(&item.prompt)
+                .filter(|_| framed || adds)
+                .or_else(|| (exit && framed).then(Default::default));
+            let frame = if let Some(task) = task {
+                manners_beside_share_frames(place).around_task(task, &middle_only(&item.frame))
+            } else if only.is_none() && framed && !fits_share_frame(&item.frame, turn) {
+                SHARE_FRAMES[turn].text.to_string()
+            } else {
+                continue;
+            };
+            if item.frame != frame {
+                item.frame = frame;
                 replaced += 1;
             }
-            slot += 1;
         }
     }
     replaced
@@ -707,7 +742,7 @@ mod share_frame_tests {
             ],
             ..Default::default()
         };
-        let replaced = rotate_share_frames(&mut content);
+        let replaced = rotate_share_frames(&mut content, true);
         assert_eq!(replaced, 3);
         let frames: Vec<&str> = content
             .blocks
@@ -725,9 +760,52 @@ mod share_frame_tests {
                 "Skip ___ here.",
                 SHARE_FRAMES[4].text,
                 "Hello, everyone. My answer is ___ because ___. Thank you.",
-                SHARE_FRAMES[1].text,
+                concat!(
+                    "Hello, ______. I'd like to share my answer with you.\n",
+                    "______, because ______.\n",
+                    "Thank you for your time.\n",
+                    "Now you try. What's your answer?\n",
+                    "Partner: Nice work. My answer is ______.",
+                ),
             ]
         );
+    }
+
+    #[test]
+    fn only_what_is_shared_aloud_gets_an_invitation() {
+        let mut content = Content {
+            blocks: vec![
+                block(BlockKind::Activity, true, &["", SHARE_FRAMES[1].text, ""]),
+                block(BlockKind::ExitTicket, true, &["", "", ""]),
+            ],
+            ..Default::default()
+        };
+        content.blocks[0].id = "b1".into();
+        content.blocks[1].id = "exit".into();
+        content.blocks[0].items[1].prompt = "Share one idea with your partner.".into();
+        content.blocks[1].items[1].prompt = "Tell your partner two things you learned.".into();
+        let before = content.clone();
+        // The teacher wants no frames: only the one the model wrote changes.
+        assert_eq!(rotate_share_frames(&mut content, false), 1);
+        let frame = &content.blocks[0].items[1].frame;
+        assert_eq!(
+            frame,
+            "Hi there, ______. I'd like to share an idea with you.\nI think ______. The story says \
+             ______.\nThank you very much.\nPlease tell me yours. What's your idea?\nPartner: \
+             That was interesting. My idea is ______."
+        );
+        assert_eq!(content.blocks[1], before.blocks[1]);
+        // One block made again: the other stays as it is.
+        let mut content = before.clone();
+        assert_eq!(frame_shared_again(&mut content, "exit", true), 1);
+        assert_eq!(content.blocks[0], before.blocks[0]);
+        let items = &content.blocks[1].items;
+        assert!(items[1].frame.contains("\nMy second idea is ______."));
+        assert!(items[0].frame.is_empty() && items[2].frame.is_empty());
+        // A sheet made from a template has the supports the template has.
+        let mut content = before.clone();
+        content.blocks[1].template_section_id = Some("s1".into());
+        assert_eq!(frame_shared_again(&mut content, "exit", true), 0);
     }
 }
 

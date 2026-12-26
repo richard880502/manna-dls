@@ -16,10 +16,11 @@ use super::{
 use crate::text::{clip_chars, contains_cjk, norm};
 use crate::worksheet::assemble::{choice_of, without_option_label};
 use crate::worksheet::differentiate::{
-    fallback_tier, middle_only, own_sentence_middle, Made, RawDifferentiated, RawQuestion,
-    RawVersion, ANSWER_CHARS, MAX_START_LINES, MAX_STEPS, MIN_START_LINES, MIN_STEPS, OPTION_CHARS,
+    fallback_tier, own_sentence_middle, Made, RawDifferentiated, RawQuestion, RawVersion,
+    ANSWER_CHARS, MAX_START_LINES, MAX_STEPS, MIN_START_LINES, MIN_STEPS, OPTION_CHARS,
     OWN_SENTENCE_START, PROMPT_CHARS, SHARE_CHARS, START_CHARS, STEP_CHARS,
 };
+use crate::worksheet::sharing::middle_only;
 use crate::worksheet::tiered::points_to_answer_location;
 use crate::worksheet::{ItemTier, Level, FMT_BLANK, FMT_CHOICE, FMT_MATCHING, FMT_TRUE_FALSE};
 

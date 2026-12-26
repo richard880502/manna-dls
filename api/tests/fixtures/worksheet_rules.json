@@ -93,6 +93,28 @@
     { "text": "reason: why; result", "expected": null },
     { "text": "This is one full sentence.", "expected": null }
   ],
+  "share_counts": [
+    { "prompt": "Choose two words. Tell your partner what each word means. Then read your sentences.", "frame": "My first word is ___. My second word is ___.\nPartner: Thank you. My first word is ___.", "expected": [2, 2] },
+    { "prompt": "Choose two words. Tell your partner what each word means. Then read your sentence.", "frame": "My word is ______. It means ______. My sentence is ______.", "expected": [2, 1] },
+    { "prompt": "Choose 3 words. Tell your partner what each word means.", "frame": "My first word is ___. My second word is ___.", "expected": [3, 2] },
+    { "prompt": "Choose a word. Tell your partner what it means.", "frame": "My first word is ___. My second word is ___.", "expected": [1, 2] },
+    { "prompt": "Read one of your sentences to your partner.", "frame": "My sentence is ___. It means ___.", "expected": [1, 1] },
+    { "prompt": "Now share two of your new ideas with the class.", "frame": "One idea is ___. Another idea is ___.", "expected": [2, 2] },
+    { "prompt": "In pairs, share three things you learned.", "frame": "We learned ___, ___, and ___.", "expected": [3, 3] },
+    { "prompt": "Share three things you learned in pairs.", "frame": "We learned ___, ___, and ___.", "expected": [3, 3] },
+    { "prompt": "Share two reasons with a partner.", "frame": "My answer is ___ because ___.", "expected": [2, 1] },
+    { "prompt": "Share one idea with a partner.", "frame": "I like ___ and ___.", "expected": [1, 1] },
+    { "prompt": "Share your answer with your partner.", "frame": "My answer is ___ because ___.", "expected": null },
+    { "prompt": "Tell your partner about your day in two sentences.", "frame": "Today I ___.", "expected": null },
+    { "prompt": "Tell your partner about your day in one or two sentences.", "frame": "Today I ___.", "expected": null },
+    { "prompt": "Tell your partner about your day. Use two new words.", "frame": "Today I ___.", "expected": null },
+    { "prompt": "Turn to your partner and share two facts.", "frame": "First, ___. Second, ___.", "expected": [2, 2] },
+    { "prompt": "Discuss one idea with your partner: Why is it true?", "frame": "In the second paragraph, ___.", "expected": [1, 1] },
+    { "prompt": "Tell your partner the Paragraph 2 idea.", "frame": "It is ___.", "expected": null },
+    { "prompt": "Why did Mia tell the class two facts?", "frame": "She ___.", "expected": null },
+    { "prompt": "Mia and Tom share two ideas with the class.", "frame": "It is ___.", "expected": null },
+    { "prompt": "Write two sentences about your school.", "frame": "My school is ___.", "expected": null }
+  ],
   "block_letters": [
     { "index": 0, "expected": "A" },
     { "index": 25, "expected": "Z" },

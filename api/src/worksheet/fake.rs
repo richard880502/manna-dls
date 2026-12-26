@@ -19,6 +19,7 @@
 //! | `FAKE_WS_EXIT_PARTIAL`   | exit ticket: only the first objective is checked, in both calls (E1: a notice says which are not) |
 //! | `FAKE_WS_EXIT_FRAME`     | exit ticket: on call 1 the first question is only a sentence frame ([`EXIT_FRAME`]; repaired by the second) |
 //! | `FAKE_WS_EXIT_FRAME_ALWAYS` | exit ticket: the same in both calls (the frame goes into the block's Sentence frames box) |
+//! | `FAKE_WS_SHARE`          | exit ticket: the first question is shared aloud with a partner (#687) |
 //! | `FAKE_WS_PRACTICE_OFF`   | tasks: every block is 獨立應用 on the first attempt (Q4: repaired by the second) |
 //! | `FAKE_WS_PRACTICE_ALWAYS`| tasks: the same in both calls (the server relabels the blocks in order) |
 //! | `FAKE_WS_NO_BLANK`       | tasks: the first 填空題 has its whole sentence and no blank on call 1 (repaired by the second) |
@@ -857,6 +858,9 @@ pub fn exit_ticket(ctx: &Value, attempt: i32, has: &dyn Fn(&str) -> bool) -> Val
             "objective_refs": [], "sample_answer_en": null, "bloom": "create",
         }),
     ];
+    if has("FAKE_WS_SHARE") {
+        items[0]["prompt_en"] = json!("Tell your partner two ideas from today's text.");
+    }
     if has("FAKE_WS_EXIT_FRAME_ALWAYS") || (has("FAKE_WS_EXIT_FRAME") && attempt == 1) {
         items[0]["prompt_en"] = json!(EXIT_FRAME);
     }

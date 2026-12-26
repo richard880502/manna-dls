@@ -31,6 +31,7 @@ pub mod pattern_suggest;
 pub mod restore;
 pub mod revise;
 pub mod schemas;
+pub mod sharing;
 pub mod store;
 pub mod table;
 pub mod task_marks;

@@ -51,6 +51,26 @@ fn printed(sheet: &Value) -> Vec<Value> {
         .collect()
 }
 
+/// Every 「Share」 of a printed version, and the frame of its share step, has a greeting, a
+/// thank-you and an invitation, and no two have the same ones (#687).
+pub fn assert_polite_shares(sheet: &Value) {
+    use manna_api::worksheet::sharing::manners;
+    let mut used = std::collections::HashSet::new();
+    for item in printed(sheet) {
+        let aloud = item["frame"].as_str().filter(|f| f.contains("Partner: "));
+        for text in item["share"].as_str().into_iter().chain(aloud) {
+            let around = (0..7 * 8 * 9).map(manners).find(|m| {
+                let one_line = format!("{} {}", m.thanks, m.invitation);
+                text.starts_with(m.greeting.trim_end_matches(['_', '.']))
+                    && text.replace('\n', " ").contains(&one_line)
+            });
+            let m = around.unwrap_or_else(|| panic!("{text}"));
+            assert!(used.insert((m.greeting, m.thanks, m.invitation)), "{text}");
+        }
+    }
+    assert!(!used.is_empty(), "{sheet}");
+}
+
 #[tokio::test]
 async fn a_finished_worksheet_gets_the_two_versions_and_keeps_its_own() {
     let app = test_app!();
@@ -93,6 +113,7 @@ async fn a_finished_worksheet_gets_the_two_versions_and_keeps_its_own() {
     let mut shares = Vec::new();
     for level in ["basic", "advanced"] {
         let version = app.sheet(&t, id, level, "student").await;
+        assert_polite_shares(&version);
         let items = printed(&version);
         assert_eq!(items.len(), standard.len(), "{level}");
         for (a, b) in items.iter().zip(&standard) {
@@ -267,4 +288,57 @@ async fn it_waits_for_the_run_before_and_needs_a_question() {
         v["error"]["message"],
         "這份學習單還沒有題目。請先在任一區塊按「加一題」寫好題目，再做差異化學習單。"
     );
+}
+
+/// A reading worksheet with a question that is shared aloud (#687): the 一般版, the other two and
+/// the block made again all greet, thank and invite; the written questions get no invitation.
+#[tokio::test]
+async fn a_question_shared_aloud_gets_its_whole_frame_in_every_version() {
+    let app = test_app!();
+    let t = app.teacher("T-DIFF-SHARE", "general").await;
+    let id = app
+        .create_worksheet(
+            &t,
+            json!({ "material": {
+                "title": "The Umbrella Stand", "text": passage("FAKE_WS_SHARE"),
+            } }),
+        )
+        .await;
+    let state = app.generate_and_wait(&t, id).await;
+    let exit = |state: &Value| {
+        let blocks = state["content"]["blocks"].as_array().unwrap();
+        let found = blocks.iter().find(|b| b["kind"] == "exit_ticket");
+        found.unwrap().clone()
+    };
+    let assert_two = |text: &Value| {
+        let lines: Vec<&str> = text.as_str().unwrap().lines().collect();
+        assert_eq!(lines.len(), 6, "{text}");
+        assert!(lines[0].ends_with("share two ideas with you."), "{text}");
+        assert!(lines[4].ends_with("What are your two ideas?"), "{text}");
+        assert!(lines[5].starts_with("Partner: "), "{text}");
+    };
+    let block = exit(&state);
+    assert_two(&block["items"][0]["frame"]);
+    assert!(block["items"][1]["frame"].is_null(), "{block}");
+    let written: Vec<Value> = printed(&app.sheet(&t, id, "standard", "student").await)
+        .into_iter()
+        .filter(|i| i["id"] != block["items"][0]["id"])
+        .collect();
+    assert!(written.iter().any(|i| i["frame"].is_string()));
+    for item in &written {
+        assert!(!item["frame"].to_string().contains("Partner"), "{item}");
+    }
+
+    app.regenerate_block(&t, id, block["id"].as_str().unwrap())
+        .await;
+    let state = app.differentiate(&t, id).await;
+    let item = exit(&state)["items"][0].clone();
+    assert_two(&item["frame"]);
+    for level in ["basic", "advanced"] {
+        let version = app.sheet(&t, id, level, "student").await;
+        assert_polite_shares(&version);
+        let items = printed(&version);
+        let shared = items.iter().find(|i| i["id"] == item["id"]).unwrap();
+        assert_two(&shared["share"]);
+    }
 }

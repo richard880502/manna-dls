@@ -118,11 +118,28 @@ interface WsItem {
 
 **五個分享句型輪流、看法題正反兩種、相鄰區步驟不重複、開放題附課文依據**（`0109_share_frames_and_steps.sql`，issues #543、#544，主持人的決定；取代上面「開頭和結尾每一題換一種」那一條）：
 - 一份學習單不重複同一個分享句型：每個句型有開頭、答案、理由或課文證據、感謝四個部分，五個句型依序輪流，感謝語各不相同——`Hello, everyone. My answer is ___ because ___. Thank you.`／`I'd like to share my answer. I think ___. The story says ___. Thanks for listening.`／`My idea is ___. One reason is ___. Thank you for listening.`／`I chose ___. In the text, ___, so ___. That's all. Thank you.`／`Let me tell you what I found. ___, because ___. Thanks, everyone.`（`frames::SHARE_FRAMES`）。中間的答案和理由可以貼著題目改寫，開頭和感謝一字不改。
-- 產生整份學習單時，鷹架步驟的提示詞最後列出每一題該用第幾個句型（`share_frame_plan`，暖身不算）；存檔前程式再核對一次（`frames::rotate_share_frames`，在 `save_generated`，三種產生路徑都經過）：題目依序（暖身與停用的區塊不算）輪到第 k 個句型，開頭或感謝不符、或沒有空格的框架換成那個句型原句；沒有框架的題目維持沒有。只在剛產生的學習單上做，不動教師改過的內容；重新產生一區、改這一區不經過它。
+- 產生整份學習單時，鷹架步驟的提示詞最後列出每一題該用第幾個句型（`share_frame_plan`，暖身不算）；存檔前程式再核對一次（`frames::rotate_share_frames`，在 `save_generated`，三種產生路徑都經過）：題目依序（暖身與停用的區塊不算）輪到第 k 個句型，開頭或感謝不符、或沒有空格的框架換成那個句型原句；沒有框架的題目維持沒有。只在剛產生的學習單上做，不動教師改過的內容；重新產生一區、改這一區不經過它（口頭分享的題目例外，見下一段）。
 - 問看法、立場或選擇的題目，句型同時給正反兩種（`I think … because … / I don't think … because …`）；逐層次與差異化學習單的提示、句首與句型框架也一樣。
 - 同一個分步指示不出現在相鄰兩區：存檔前把和前一個（啟用的）區塊相同的步驟拿掉（`assemble::drop_repeated_steps`，比對時忽略大小寫、引號與標點）；一區的步驟全部和前一區相同時整組保留。
 - 開放題（看法、推論、評論、比較）只要課文中有支持答案的句子，也附上最關鍵的一句（逐字，`evidence`），教師版印在題目下方；逐層次產生的分析、評鑑、創造層次也一樣（可有可無，不是逐字就拿掉）。
 - 用量紀錄 `worksheet_generated` 多記 `frames_replaced`、`steps_dropped`。
+
+**口頭分享的句型**（`worksheet::sharing`，issue #687；沒有改提示詞）：題目要學生說給別人聽時（「Tell your partner …」「Read … to the class」「Share … in groups」；`sharing::share_task`），句型是一段完整的對話，一個部分一行：
+
+```
+Hi, ______. I'd like to share two words with you.
+My first word is ______. It means ______. I chose it because ______. My sentence is ______.
+My second word is ______. It means ______. I chose it because ______. My sentence is ______.
+Thank you for listening.
+Now it's your turn. What are your two words?
+Partner: Thank you for sharing. My first word is ______.
+```
+
+- 招呼、感謝、邀請對方、對方的回應都由程式寫，各有 7、8、9、11 句，依題目在學習單裡的順序輪流（`sharing::manners(k)`），用完一輪才會重複。一般版和五個分享句型同在一份學習單時，感謝語用那五個沒有的（`sharing::manners_beside_share_frames`）。單字與句型學習單的 `share` 用第 0 句，其他題目從第 1 句開始。
+- 換行存在 `frame`（一般版）與 `share`（基礎版、進階版）的字串裡，編輯器、預覽、PDF、DOCX 都照樣換行。以前存的一行句型照舊印成一行。
+- 完整學習單、逐層次產生與照版型產生：存檔前（`frames::rotate_share_frames`）和重新產生一區後（`frames::frame_shared_again`），口頭分享的題目換成這種句型，中間那句用模型寫的。教師要句型框架、而模型沒寫時（例如 Exit ticket），程式補一個；照版型產生的學習單不補。Exit ticket 的題目有句型時一律用這種。其他題目的句型照舊，不加邀請。「改這一區」不經過它。
+- 題目說了要分享幾個（a、one–five、1–5，後面接 word、phrase、sentence、idea、reason、example、fact、detail、answer、thing）時，模型寫的中間句數量不合，就換成程式寫的、數量正確的句型，不再呼叫模型。「in two sentences」「use two words」「two or three ideas」不算。
+- 老師改了題目或句型，兩邊數量不同時，編輯器在句型下面寫「題目要分享 3 個，句型只有 2 個，請檢查。」，不擋存檔、列印和匯出。規則在 `sharing::share_counts` 與 `web/src/lib/worksheet/sharing.ts`，兩邊用同一份測試資料（`worksheet_rules.json` 的 `share_counts`）。以前存的單字學習單，題目要兩個字、句型只有一個，打開也會看到這行。
 
 **分步指示只做題目問的事、每一步只用題目裡有的細節**（`0111_steps_match_questions.sql`，issue #584）：
 - 分步指示或單題提示要學生比較（`whereas`、`compare`、`contrast`、`unlike`、`on the other hand`、`differ`／`differences`、`similarity`），但那區的題目沒有一題問比較（不是比較資訊區塊，題幹與參考答案也沒有在比）→ 這一步被拿掉，並請模型一次（修復呼叫）只改寫這一步。要學生互相對答案（`compare your answers with a partner`）不算比較。閱讀理解題與差異化學習單的每個層次都跑（判斷換掉某層次的題目後再跑一次），完整學習單的程序鷹架也跑；單元 SOP 不受影響。
@@ -937,7 +954,7 @@ prompt key：`worksheet_bloom_level`、`worksheet_bloom_check`、`worksheet_task
 | 怎麼開始 | 2–3 個引導小問題 | 沒有提示時建議一個（只在編輯器） | 不提供 |
 | 怎麼分享 | 簡單句型 | 沒有句型時建議一個（只在編輯器） | 較複雜的句型 |
 
-三版問同一件事，不降低思考層次；開始與分享不透露答案；AI 不加克漏字與字庫（原有的填空題保留）。分享句型的開場與感謝詞由程式加上，同一版裡不重複。語言目標指定的字詞（引號裡的字，或 because、so、as a result 等連接詞）列在基礎版與進階版的字詞表。兩版的區塊步驟只寫操作（讀題、作答、和誰分享）。
+三版問同一件事，不降低思考層次；開始與分享不透露答案；AI 不加克漏字與字庫（原有的填空題保留）。分享句型的招呼、感謝和邀請由程式加上，三版都有，輪完一輪才會重複（`sharing::share_frame`）；要說給別人聽的題目分行印，並有對方的回應（見「口頭分享的句型」）。語言目標指定的字詞（引號裡的字，或 because、so、as a result 等連接詞）列在基礎版與進階版的字詞表。兩版的區塊步驟只寫操作（讀題、作答、和誰分享）。
 
 **要學生自己造句的題目**（#689）：單字學習單的 `write`、句型學習單的 `use`，或題目自己要學生造句（`differentiate::asks_own_sentence`：「Write your own sentence with …」「"waste": write a sentence about …」「Use the whole phrase "pay for" to write a sentence.」；「Answer in complete sentences.」不算）。三版的分享句型（一般版是建議）中間由程式寫，不用模型寫的，所以不會出現目標單字或寫好的句子：
 
@@ -1072,7 +1089,7 @@ interface WsJob { step: /* …既有… */ | "words"; }
 | `synonyms`／`sorting`／`mind_map`／`relation_map` | 老師加選的活動（見下面「加選活動」） |
 | `exams` | 老師勾選、沒有當成例句的真實例句（見「例句：歷屆試題、日常短句、文章、文學」）；沒有就沒有這一區 |
 | `write` | 每個字一題造句（示範句只在教師版） |
-| `share` | 和同學口頭分享（沒有書寫行，有分享句型） |
+| `share` | 選兩個字和同學口頭分享（沒有書寫行；分享句型一個字一行，只教一個字時是一個） |
 | `rate_again` | 再自評一次，加一題「最想再練哪個字」 |
 
 自評表、字詞表、造句題和 `settings.words` 一定是同一份清單：某個字或某次呼叫沒有做好，只是那個字在有問題的活動裡缺席，`content.notices` 說缺什麼。課文沒有的字，或課文那一句沒有線索可以猜意思時，由 Manna 寫例句（印「（AI 編寫）」），並告訴老師；老師勾選的真實例句不會被換掉。學習目標由程式寫一條。不寫暖身、Exit ticket，不呼叫評審，不配圖。
@@ -1189,7 +1206,7 @@ interface WsJob { step: /* …既有… */ | "pattern"; }
 | `check` | 2–3 題理解檢查 |
 | `practice` | 有引導的練習（選擇、完成句子、改寫） |
 | `use` | 一題和課文有關、一題和自己有關 |
-| `share` | 和同學口頭分享 |
+| `share` | 選一句自己寫的句子和同學口頭分享（句型：句子、意思、為什麼寫） |
 | `rule` | 老師確認的規則。自己找規則：標題「The Rule」、沒有字母，印在最後一頁，規則下面是「Correct and Not Correct」：✔ 原本的例句、✘ 錯句、Why；先看規則再練習：`read` 之後，附例句。「When we use it」一定印成句子：`function` 是片語時由程式補成「We use this pattern to …」或「We use this pattern when …」，`form`、`meaning` 照老師寫的印 |
 
 自己找規則的順序是 `read`、`look`、`find`、`check`、`practice`、`use`、`share`、`rule`；先看規則再練習是 `read`、`rule`、`check`、`practice`、`use`、`share`。學習目標由程式寫一條（`I can use "<pattern>" to …`，接 `function` 裡「We use this pattern to」後面的字；接不上時寫 `in my own sentences`）。不寫暖身、Exit ticket、字詞表，不配圖，不呼叫評審。標題 `<教材標題>: Sentence Pattern`，檔名 `<教材標題> 句型學習單`，都不含句型。
@@ -1219,7 +1236,7 @@ interface WsJob { step: /* …既有… */ | "pattern"; }
   - 和答案連續相同的字，比一般版的題目多 3 個以上。
 - `read`、`find`、`check` 的題目三版用字相同、不送給模型（真實的例句不能改寫）。「怎麼開始」「怎麼分享」由程式依步驟和題目寫（`differentiate::fixed_help`）：基礎版有兩個引導問題和分享句型，進階版有分享句型，一般版是建議。老師改成選擇題或是非題的題目，分享句型是「I chose \_\_\_. My reason is \_\_\_.」。這些句子不說出句型、規則或答案。
 - `read`、`look`、`find`、`check` 沒有步驟時，兩版各加三個固定的操作步驟；老師自己寫了步驟，三版都印老師的。
-- `rule` 不是題目，什麼都不加。`share` 也不加：它唯一的題目就是和同學分享，三版已經有同一個句型（My sentence is … It means …）。
+- `rule` 不是題目，什麼都不加。`share` 也不加：它唯一的題目就是和同學分享，三版已經有同一個句型（見「口頭分享的句型」）。
 - 老師挑的考題（在 `practice`）照原文印、不送給模型，「怎麼開始」「怎麼分享」也由程式寫（`differentiate::fixed_help`）。
 
 ## `POST /api/pattern-suggestions`

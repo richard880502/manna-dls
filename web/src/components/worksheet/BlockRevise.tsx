@@ -190,7 +190,10 @@ function ItemLines({ item, teacher }: { item: WsItem; teacher: boolean }) {
       )}
       {item.frame?.trim() && (
         <p className="ws-proposal-answer">
-          句型框架：<span lang="en">{item.frame}</span>
+          句型框架：
+          <span className="ws-frame-print" lang="en">
+            {item.frame}
+          </span>
         </p>
       )}
       {teacher && item.answer.trim() && (

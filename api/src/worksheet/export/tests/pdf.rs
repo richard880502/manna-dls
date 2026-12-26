@@ -991,6 +991,71 @@ fn word_family_18_supports_span_pages_complete_with_thick_borders() {
 
 /// The notes of a 單字學習單 have a line per word (#687): each starts on its own line.
 #[test]
+fn each_line_of_a_frame_for_sharing_aloud_starts_on_its_own_line() {
+    use crate::worksheet::{Block, Content, Item, ItemTier};
+    let task = "Choose two words. Tell your partner what each word means.";
+    let lines = |k| crate::worksheet::sharing::share_frame(k, task, "");
+    let old = "My word is ______. It means ______. My sentence is ______.";
+    let mut content = Content {
+        blocks: vec![Block {
+            id: "b1".into(),
+            title: "Share".into(),
+            items: vec![Item {
+                id: "i1".into(),
+                answer_format: Some("填空".into()),
+                prompt: task.into(),
+                levels: Level::ALL.to_vec(),
+                frame: lines(0),
+                tiers: [(Level::Basic, 1), (Level::Advanced, 2)]
+                    .map(|(level, k)| ItemTier {
+                        level,
+                        share: lines(k),
+                        ..ItemTier::default()
+                    })
+                    .to_vec(),
+                ..Item::default()
+            }],
+            ..Block::default()
+        }],
+        levels: Level::ALL.to_vec(),
+        differentiated_from: Some(1),
+        ..Content::default()
+    };
+    for (level, k) in [
+        (Level::Standard, 0),
+        (Level::Basic, 1),
+        (Level::Advanced, 2),
+    ] {
+        let sheet = crate::worksheet::assemble::project("T", &content, level, Audience::Student);
+        let xml = document(docx(&sheet).unwrap());
+        let texts = pdf_texts(&sheet);
+        let frame = lines(k);
+        for line in frame.lines() {
+            // The start of a line is the start of a run after a break, and of a line of the page.
+            let start: String = line.chars().take(20).collect();
+            let in_xml = start.replace('\'', "&apos;");
+            assert!(
+                xml.contains(&format!("preserve\">{start}"))
+                    || xml.contains(&format!("preserve\">{in_xml}")),
+                "{level:?} {line}: {xml}"
+            );
+            assert!(
+                texts.iter().any(|t| t.3.starts_with(&start)),
+                "{level:?} {line}: {texts:?}"
+            );
+        }
+        assert_eq!(xml.matches("<w:br/>").count(), frame.lines().count() - 1);
+    }
+    // A frame saved before (#687) stays the one line it was.
+    content.blocks[0].items[0].frame = old.into();
+    let sheet =
+        crate::worksheet::assemble::project("T", &content, Level::Standard, Audience::Student);
+    let xml = document(docx(&sheet).unwrap());
+    assert!(xml.contains(old) && !xml.contains("<w:br/>"), "{xml}");
+    assert!(pdf_texts(&sheet).iter().any(|t| t.3.contains(old)));
+}
+
+#[test]
 fn each_line_of_the_teacher_notes_starts_on_its_own_line() {
     let mut s = sheet(Audience::Teacher);
     s.blocks[0].teacher_notes = Some("first note\nsecond note\nthird note".into());
