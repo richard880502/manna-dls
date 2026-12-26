@@ -828,7 +828,9 @@ mod tests {
             assert!(it.prompt.contains(word));
         }
         assert_eq!(write.items[1].prompt, fallback_write("protect"));
-        assert!(blocks.iter().all(|b| b.word_step != Some(WordStep::Family)));
+        let family = of(WordStep::Family);
+        assert_eq!(family.scaffolds.len(), 1);
+        assert!(family.scaffolds[0].content.contains("wasteful"));
         assert!(blocks[0].title.starts_with("Part A · "));
         assert!(sheet.notices().is_empty(), "{:?}", sheet.notices());
     }
