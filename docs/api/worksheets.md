@@ -1102,7 +1102,7 @@ interface WsJob { step: /* …既有… */ | "words"; }
 
 | 代號 | 名稱 | 印在學習單上 |
 |---|---|---|
-| `synonyms` | 同反義 | 找出相似和相反的字 |
+| `synonyms` | 同反義 | 老師確認後，分別用相似字和相反字的字框作答 |
 | `sorting` | 分類 | 把字分到意思清楚的類別 |
 | `mind_map` | 心智圖 | 「Make a Mind Map」：主題在中間，整理同一個主題的字（圖像組織 `mind_map`） |
 | `relation_map` | 概念圖 | 「Make a Concept Map」：3–6 條關係，每條是「字 ─連接詞▶ 字或簡短的想法」（圖像組織 `concept_map`）。學生版給左邊的字和一框連接詞，自己選連接詞、填右邊；接著把圖念成完整的句子（不用寫），學生版的示範句和這次的字無關，教師版的答案是第一條關係的句子 |
@@ -1115,6 +1115,15 @@ interface WsJob { step: /* …既有… */ | "words"; }
 - 某個活動沒做好：`content.notices` 寫「…沒有產生成功，可以在「加選活動」再加一次。」。
 
 介面：「可以開始了」和設定頁直接列出四個活動（都可以不選），每個一句說明。同時勾分類和心智圖時提醒「這兩個活動內容相近，可以只選一個。」；材料是整個詞彙題或字彙題大題時，在兩張圖下面提醒字之間可能沒有共同主題。兩個提醒都不擋。
+
+#### 同反義字的教師確認（#687，Migration `0136_synonym_review.sql`）
+
+選擇「同反義」後，Manna 依教材中單字的用法建議相似字和相反字，每類至多兩個。建立、加選或重新產生都先在編輯器顯示候選清單，學生版和教師版都不印。舊版已經產生的題目保留原樣。
+
+- 待確認區塊為 `word_step = "synonyms"`、`enabled = false`，`items` 和 `scaffolds` 為空。`synonym_review` 每個字一筆，包含 `word`、`meaning_zh`、`context`、`level`、`similar` 和 `opposite`。兩組候選字各含 `word`、`meaning_zh`、`level` 和 `verified`。
+- `level` 取自 Manna 的大考中心字表。優先顯示不高於目標字級數的常用字，未收錄的字排在最後並以 `null` 表示級數。
+- `verified` 由程式核對 [Open English WordNet](https://en-word.net/) 中兩字的關係。字典查得到的關係可能屬於其他詞義，中文解釋和課文用法仍由老師核對。查不到的 AI 建議也可由老師採用。資料來源為 Princeton WordNet 和 Open English Wordnet 團隊，依 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 授權。
+- 老師可為每個字各勾選或自填一個相似字和一個相反字，未選就不出題。選「加入勾選的字」後清除 `synonym_review` 並啟用區塊，透過既有學習單編輯儲存。兩類字分框、分表，答案只印在教師版。選「略過同反義」會移除這個待確認區塊。
 
 #### `POST /api/worksheets/:id/word-extras`
 

@@ -90,7 +90,8 @@ async fn add(run: &Run, job_id: i64, extras: &[WordExtra]) -> AppResult<()> {
     let words = &run.input.worksheet.settings.words;
     let context = run.context(&[("單字", words.join(", "))]);
     let family = sheet_family(run);
-    let (got, interaction_id) = match call_extras(run, job_id, extras, &family).await? {
+    let data = super::vocab_sheet::review_data(run, &[]);
+    let (got, interaction_id) = match call_extras(run, job_id, extras, &family, &data).await? {
         Ok(made) => made,
         Err(Failed {
             outcome,
@@ -104,7 +105,6 @@ async fn add(run: &Run, job_id: i64, extras: &[WordExtra]) -> AppResult<()> {
                 .await?);
         }
     };
-    let data = super::vocab_sheet::bare_words(run, &[]);
     let sheet = VocabSheet {
         words: &data,
         extras: &got,

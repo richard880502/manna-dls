@@ -1,0 +1,116 @@
+/* Drafted with meta-models/Muse-Glimmer-1.5-30B (#687) */
+.ws-synonym-review {
+  background: var(--color-sheet);
+  color: var(--color-ink);
+  font-family: var(--font-body);
+  font-size: var(--text-md);
+  line-height: 1.5;
+  padding: var(--space-md);
+  margin-block: var(--space-lg);
+  overflow-wrap: anywhere;
+  border: var(--rule-hair) solid var(--color-accent-rule);
+  border-radius: var(--radius-sm);
+}
+.ws-synonym-review h2,
+.ws-synonym-review h3 {
+  margin: 0 0 var(--space-xs);
+  color: var(--color-accent-text);
+  font-weight: var(--weight-strong);
+  line-height: 1.3;
+}
+.ws-synonym-review .ws-synonym-card {
+  padding: var(--space-sm) 0;
+  border-top: var(--rule-hair) solid var(--color-rule);
+}
+.ws-synonym-review .ws-synonym-card:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+.ws-synonym-review .ws-synonym-target-word {
+  font-family: var(--font-print);
+  font-size: var(--text-md);
+  font-weight: var(--weight-strong);
+  color: var(--color-ink);
+}
+.ws-synonym-review .ws-synonym-level,
+.ws-synonym-review legend {
+  color: var(--color-ink-2);
+  font-size: var(--text-sm);
+}
+.ws-synonym-review .ws-synonym-warning,
+.ws-synonym-review .ws-synonym-error {
+  color: var(--color-warn-ink);
+  font-size: var(--text-sm);
+}
+.ws-synonym-review .ws-synonym-groups {
+  display: grid;
+  gap: var(--space-sm) var(--space-md);
+  grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr));
+}
+.ws-synonym-review fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.ws-synonym-review .ws-synonym-groups label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-xs);
+  padding: var(--space-2xs) 0;
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+.ws-synonym-review .ws-synonym-groups input[type="checkbox"] {
+  flex: none;
+  margin-top: var(--space-2xs);
+  accent-color: var(--color-accent-text);
+}
+.ws-synonym-review .ws-synonym-badge.is-verified {
+  display: inline-block;
+  background: var(--color-accent-wash);
+  color: var(--color-accent-text);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-strong);
+  line-height: 1.4;
+  padding: var(--space-2xs) var(--space-xs);
+  border-radius: var(--radius-sm);
+}
+.ws-synonym-review .ws-synonym-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs) var(--space-sm);
+  margin-top: var(--space-md);
+}
+.ws-synonym-review .ws-synonym-target,
+.ws-synonym-review .ws-synonym-target-main {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-sm);
+  flex-wrap: wrap;
+}
+.ws-synonym-review .ws-synonym-target {
+  justify-content: space-between;
+}
+.ws-synonym-review .ws-synonym-groups {
+  margin-top: var(--space-sm);
+}
+.ws-synonym-review .ws-synonym-badge.is-ai {
+  color: var(--color-ink-2);
+}
+.ws-synonym-review .ws-synonym-group {
+  min-width: 0;
+}
+.ws-synonym-review .ws-synonym-group-title {
+  font-size: var(--text-md);
+}
+.ws-synonym-review .ws-synonym-custom-input {
+  width: 100%;
+  min-width: 0;
+}
+@media print {
+  .ws-synonym-review {
+    display: none !important;
+  }
+}

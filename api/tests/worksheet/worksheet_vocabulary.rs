@@ -579,6 +579,164 @@ async fn the_extras_are_added_in_order_and_a_block_can_be_made_again() {
     assert_eq!(last["settings"]["words"], json!(["shop", "rain"]));
 }
 
+#[tokio::test]
+async fn synonym_review_stays_disabled_until_teacher_approval() {
+    let app = test_app!();
+    let t = app.teacher("T-SYN-1", "general").await;
+    let state = made(
+        &app,
+        &t,
+        json!({
+            "words": ["potential", "retirement"],
+            "word_extras": ["synonyms"],
+        }),
+        "",
+    )
+    .await;
+    let id = state["id"].as_i64().unwrap();
+
+    let syn = block(&state, "synonyms").unwrap().clone();
+    assert_eq!(syn["enabled"], json!(false), "{syn}");
+    assert!(syn["items"].as_array().unwrap().is_empty(), "{syn}");
+    assert!(
+        syn.get("scaffolds")
+            .is_none_or(|v| v.is_null() || v.as_array().is_some_and(|a| a.is_empty())),
+        "{syn}"
+    );
+
+    let rows = syn["synonym_review"].as_array().unwrap();
+    assert_eq!(rows.len(), 2, "{syn}");
+    assert_eq!(rows[0]["word"], json!("potential"), "{rows:?}");
+    assert_eq!(rows[1]["word"], json!("retirement"), "{rows:?}");
+    assert_eq!(rows[0]["similar"][0]["word"], json!("possible"), "{rows:?}");
+    let actual = rows[0]["opposite"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|choice| choice["word"] == json!("actual"))
+        .expect("potential opposite actual");
+    assert_eq!(actual["verified"], json!(true), "{rows:?}");
+    let pension = rows[1]["similar"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|choice| choice["word"] == json!("pension"))
+        .expect("retirement similar pension");
+    assert_eq!(pension["verified"], json!(false), "{rows:?}");
+    assert!(
+        rows[1]["opposite"].as_array().unwrap().is_empty(),
+        "{rows:?}"
+    );
+
+    for audience in ["student", "teacher"] {
+        let printed = app.sheet(&t, id, "standard", audience).await.to_string();
+        for forbidden in ["synonym_review", "Similar and Opposite Words", "pension"] {
+            assert!(!printed.contains(forbidden), "{printed}");
+        }
+    }
+    let saved = app
+        .save_worksheet(&t, id, json!({"content":state["content"]}))
+        .await;
+    assert_eq!(
+        block(&saved, "synonyms").unwrap()["synonym_review"],
+        syn["synonym_review"]
+    );
+    let empty_state = made(
+        &app,
+        &t,
+        json!({
+            "words": ["potential", "retirement"],
+            "word_extras": ["synonyms"],
+        }),
+        "FAKE_NO_SYNONYMS",
+    )
+    .await;
+    let empty_block = block(&empty_state, "synonyms").unwrap().clone();
+    assert_eq!(empty_block["enabled"], json!(false), "{empty_block}");
+    let empty_rows = empty_block["synonym_review"].as_array().unwrap();
+    assert_eq!(empty_rows.len(), 2, "{empty_block}");
+    assert_eq!(empty_rows[0]["word"], json!("potential"), "{empty_rows:?}");
+    assert_eq!(empty_rows[1]["word"], json!("retirement"), "{empty_rows:?}");
+    for row in empty_rows {
+        assert!(row["similar"].as_array().unwrap().is_empty(), "{row}");
+        assert!(row["opposite"].as_array().unwrap().is_empty(), "{row}");
+    }
+}
+
+#[tokio::test]
+async fn adding_synonyms_after_creation() {
+    let app = test_app!();
+    let t = app.teacher("T-VOC-SYN-ADD", "general").await;
+    let state = made(&app, &t, json!({"words": WORDS}), "").await;
+    let id = state["id"].as_i64().unwrap();
+    let next = added(&app, &t, id, json!(["synonyms"])).await;
+
+    let pending = block(&next, "synonyms").unwrap();
+    assert_eq!(pending["enabled"], json!(false));
+    assert_eq!(
+        pending["synonym_review"].as_array().unwrap().len(),
+        WORDS.len()
+    );
+    assert_eq!(pending["synonym_review"][0]["word"], json!("umbrella"));
+    assert_eq!(
+        pending["synonym_review"][0]["context"],
+        block(&state, "guess").unwrap()["vocabulary"][0]["context"]
+    );
+    let student = app.sheet(&t, id, "standard", "student").await;
+    assert!(!student.to_string().contains("Similar and Opposite Words"));
+
+    let mut content = next["content"].clone();
+    for block_value in content["blocks"].as_array_mut().unwrap() {
+        if block_value.get("synonym_review").is_some() {
+            block_value
+                .as_object_mut()
+                .unwrap()
+                .remove("synonym_review");
+            block_value["enabled"] = json!(true);
+            block_value["items"] = json!([{
+                "id": "test-i1",
+                "origin": "teacher",
+                "levels": ["standard"],
+                "prompt": "Write a similar word.",
+                "answer_format": "表格整理",
+                "table": {
+                    "label_heading": "Word",
+                    "row_labels": ["trust"],
+                    "columns": ["Similar word"],
+                    "rows": 1
+                },
+                "answer": "trust: faith"
+            }]);
+            block_value["scaffolds"] = json!([{
+                "id": "test-s1",
+                "origin": "teacher",
+                "levels": ["standard"],
+                "type": "instructional",
+                "kind": "標示關鍵概念或字彙",
+                "heading": "Similar words",
+                "content": "faith",
+                "steps": [],
+                "auto": false
+            }]);
+            break;
+        }
+    }
+    let saved = app
+        .save_worksheet(&t, id, json!({"content": content}))
+        .await;
+    let teacher_sheet = app.sheet(&t, id, "standard", "teacher").await;
+    assert!(teacher_sheet.to_string().contains("trust: faith"));
+    let student_sheet = app.sheet(&t, id, "standard", "student").await;
+    assert!(!student_sheet.to_string().contains("trust: faith"));
+    assert!(student_sheet.to_string().contains("faith"));
+    let syn_id = block(&saved, "synonyms").unwrap()["id"].as_str().unwrap();
+    let regenerated = app.regenerate_block(&t, id, syn_id).await;
+    let again = block(&regenerated, "synonyms").unwrap();
+    assert_eq!(again["enabled"], false);
+    assert!(again["synonym_review"].is_array());
+    assert_eq!(again["items"], json!([]));
+}
+
 fn titles(state: &Value) -> Vec<&str> {
     state["content"]["blocks"]
         .as_array()

@@ -6,18 +6,20 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use super::phrases::{is_form_of, is_phrase, COPIED_WORDS};
-use super::sheet_text::{copied_from, english, flat, same_word, tidy};
+use super::sheet_text::{copied_from, english, same_word, tidy};
 pub use super::sheet_text::{find_form, has_any_form};
+use super::synonyms::{check_synonyms, synonyms_schema, RawSynonym};
 use super::vocab_extras::{
     check_mind_map, check_relations, check_sorting, mind_map_schema, relation_schema,
     sorting_schema, topic_schema, RawMindMap, RawRelations, RawSorting, RelationMap, Sorting,
 };
 use super::Eval;
-use crate::ai::schema::{enum_of, nullable, obj, s_max, strings_max};
+use crate::ai::schema::{enum_of, nullable, obj, s_max};
 use crate::text::contains_cjk;
 use crate::vocabulary::{self, Lexicon};
 use crate::word_family;
 use crate::worksheet::key_vocab::{listed_pos_of, resolve_pos};
+use crate::worksheet::model::SynonymReview;
 use crate::worksheet::words::POS_SET;
 use crate::worksheet::WordExtra;
 
@@ -462,14 +464,6 @@ pub fn evaluate_words(
 
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default)]
-pub struct RawSynonym {
-    pub word: String,
-    pub similar: Vec<String>,
-    pub opposite: Vec<String>,
-}
-
-#[derive(Debug, Clone, Default, Deserialize)]
-#[serde(default)]
 pub struct RawExtras {
     pub synonyms: Vec<RawSynonym>,
     pub sorting: RawSorting,
@@ -480,21 +474,13 @@ pub struct RawExtras {
     pub concept_map: RawRelations,
 }
 
-/// One word's similar and opposite words.
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct Synonym {
-    pub word: String,
-    pub similar: Vec<String>,
-    pub opposite: Vec<String>,
-}
-
 /// A branch of the mind map: its label and its words or short phrases.
 pub type Branch = (String, Vec<String>);
 
 /// The extras that passed; `None` for one not asked for or not usable.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct CleanExtras {
-    pub synonyms: Option<Vec<Synonym>>,
+    pub synonyms: Option<Vec<SynonymReview>>,
     pub sorting: Option<Sorting>,
     /// The centre idea and (branch, words or short phrases).
     pub mind_map: Option<(String, Vec<Branch>)>,
@@ -515,15 +501,7 @@ pub fn extras_schema(words: &[String], extras: &[WordExtra]) -> Value {
     let words: Vec<&str> = words.iter().map(String::as_str).collect();
     let mut props = Vec::new();
     if extras.contains(&WordExtra::Synonyms) {
-        let entry = obj(vec![
-            ("word", enum_of(&words)),
-            ("similar", strings_max(2, 40)),
-            ("opposite", strings_max(1, 40)),
-        ]);
-        props.push((
-            "synonyms",
-            json!({ "type": "array", "items": entry, "minItems": words.len(), "maxItems": words.len() }),
-        ));
+        props.push(("synonyms", synonyms_schema(&words)));
     }
     if extras.contains(&WordExtra::Sorting) {
         props.push(("sorting", sorting_schema(&words)));
@@ -550,43 +528,7 @@ pub fn evaluate_extras(
     let mut problems = Vec::new();
     let mut out = CleanExtras::default();
     if extras.contains(&WordExtra::Synonyms) {
-        let mut list = Vec::new();
-        for word in words {
-            let Some(found) = raw
-                .synonyms
-                .iter()
-                .find(|s| s.word.eq_ignore_ascii_case(word))
-            else {
-                problems.push(format!("synonyms 缺少「{word}」。"));
-                continue;
-            };
-            let mut used: Vec<String> = Vec::new();
-            let mut keep = |from: &[String], most: usize| {
-                let mut kept = Vec::new();
-                for w in from {
-                    let Some(w) = english(w, 4) else { continue };
-                    if has_any_form(&w, forms) || used.contains(&flat(&w)) {
-                        problems.push(format!("{word}：同反義字不可以是要教的字或詞族。"));
-                        continue;
-                    }
-                    if kept.len() < most {
-                        used.push(flat(&w));
-                        kept.push(w);
-                    }
-                }
-                kept
-            };
-            let similar = keep(&found.similar, 2);
-            let opposite = keep(&found.opposite, 1);
-            if !similar.is_empty() || !opposite.is_empty() {
-                list.push(Synonym {
-                    word: word.clone(),
-                    similar,
-                    opposite,
-                });
-            }
-        }
-        out.synonyms = (!list.is_empty()).then_some(list);
+        out.synonyms = check_synonyms(&raw.synonyms, words, forms, &mut problems);
     }
     if extras.contains(&WordExtra::Sorting) {
         out.sorting = check_sorting(&raw.sorting, words, &mut problems);

@@ -311,7 +311,7 @@ describe("加選活動 on 可以開始了", () => {
     open(ready);
     const list = await extras();
     for (const [name, hint] of [
-      ["同反義", "找出相似和相反的字"],
+      ["同反義", "Manna 建議相似字和相反字，由你挑選後加入"],
       ["分類", "把字分到意思清楚的類別"],
       ["心智圖", "整理同一個主題的字"],
       ["概念圖", "說明字和字之間的關係"],
@@ -490,6 +490,30 @@ describe("加選活動 under a finished sheet", () => {
     await user.click(add);
     await waitFor(() => expect(api.callsTo("POST", `${WS}/word-extras`)).toHaveLength(1));
     expect(api.lastBody("POST", `${WS}/word-extras`)).toEqual({ extras: ["mind_map"] });
+  });
+
+  it("saves a confirmed selection without the other suggestions or teacher review", async () => {
+    const pending = part("syn", "synonyms", {
+      enabled: false,
+      items: [],
+      scaffolds: [],
+      synonym_review: [{
+        word: "potential", level: 4, meaning_zh: "潛在的", context: "She is a potential leader.",
+        similar: [{word: "possible", level: 1, meaning_zh: "可能的", verified: true}],
+        opposite: [{word: "actual", level: 3, meaning_zh: "實際的", verified: true}],
+      }],
+    });
+    const api = serve(made([pending, part("write", "write")]));
+    renderApp("/worksheets/5");
+    fireEvent.click(await screen.findByRole("checkbox", { name: /possible/ }));
+    fireEvent.click(screen.getByRole("button", { name: "加入勾選的字" }));
+    await settleWorksheet();
+    const saved = (api.lastBody("PUT", WS) as SaveWorksheetRequest).content?.blocks[0];
+    expect(saved?.enabled).toBe(true);
+    expect(saved?.synonym_review).toBeUndefined();
+    expect(saved?.scaffolds.map((s) => s.content)).toEqual(["possible"]);
+    expect(saved?.items[0]?.answer).toBe("potential: possible");
+    expect(JSON.stringify(saved)).not.toContain("actual");
   });
 
   it("waits while a generation runs", async () => {

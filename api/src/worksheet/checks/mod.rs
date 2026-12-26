@@ -42,6 +42,7 @@ mod scaffolds;
 mod section;
 pub(crate) mod sheet_text;
 mod supports;
+pub(crate) mod synonyms;
 mod tasks;
 #[cfg(test)]
 mod tests;

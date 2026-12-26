@@ -224,23 +224,48 @@ pub fn extras(ctx: &Value, has: &dyn Fn(&str) -> bool) -> Value {
     let chosen = strings(&ctx["extras"]);
     let mut out = serde_json::Map::new();
     if chosen.iter().any(|e| e == "synonyms") {
-        let list: Vec<Value> = words
+        let no_synonyms = has("FAKE_NO_SYNONYMS");
+        let targets: Vec<Value> = words
             .iter()
             .enumerate()
-            .map(|(i, w)| {
-                let letter = char::from(b'a' + (i % 26) as u8);
+            .map(|(index, word)| {
+                let letter = (b'a' + (index as u8 % 26)) as char;
+                let (meaning_zh, similar, opposite) = match word.as_str() {
+                    "potential" => (
+                        "潛在的",
+                        vec![json!({ "word": "possible", "meaning_zh": "可能的" })],
+                        vec![json!({ "word": "actual", "meaning_zh": "實際的" })],
+                    ),
+                    "retirement" => (
+                        "退休",
+                        vec![json!({ "word": "pension", "meaning_zh": "退休金" })],
+                        Vec::new(),
+                    ),
+                    _ => (
+                        "一般詞彙",
+                        vec![json!({
+                            "word": format!("near group {letter}"),
+                            "meaning_zh": "近義詞",
+                        })],
+                        if index % 2 == 0 {
+                            vec![json!({
+                                "word": format!("far group {letter}"),
+                                "meaning_zh": "反義詞",
+                            })]
+                        } else {
+                            Vec::new()
+                        },
+                    ),
+                };
                 json!({
-                    "word": w,
-                    "similar": [format!("near group {letter}")],
-                    "opposite": if i % 2 == 0 {
-                        vec![format!("far group {letter}")]
-                    } else {
-                        Vec::new()
-                    },
+                    "word": word,
+                    "meaning_zh": meaning_zh,
+                    "similar": if no_synonyms { Vec::<Value>::new() } else { similar },
+                    "opposite": if no_synonyms { Vec::<Value>::new() } else { opposite },
                 })
             })
             .collect();
-        out.insert("synonyms".to_string(), json!(list));
+        out.insert("synonyms".to_string(), json!(targets));
     }
     if chosen.iter().any(|e| e == "sorting") {
         let groups = if has("FAKE_VAGUE_GROUPS") {

@@ -809,6 +809,9 @@ pub struct Block {
     /// 單字學習單: which fixed step this block is; absent from the JSON for every other block.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub word_step: Option<WordStep>,
+    /// Teacher review only (#687). No printable items exist until the teacher makes a choice.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub synonym_review: Option<Vec<super::SynonymReview>>,
     /// 句型學習單: which fixed step this block is; absent from the JSON for every other block.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pattern_step: Option<PatternStep>,
@@ -963,6 +966,7 @@ impl Default for Block {
             vocabulary_removed: Vec::new(),
             scaffolds_removed: Vec::new(),
             word_step: None,
+            synonym_review: None,
             pattern_step: None,
         }
     }
@@ -1210,6 +1214,16 @@ impl Content {
         }
         let all_tasks = student_tasks();
         for b in &mut self.blocks {
+            if let Some(rows) = &b.synonym_review {
+                if b.word_step != Some(WordStep::Synonyms)
+                    || b.enabled
+                    || !b.items.is_empty()
+                    || !b.scaffolds.is_empty()
+                {
+                    return Err("請先確認同反義字再加入學習單。".to_string());
+                }
+                super::synonyms::validate_synonyms(rows)?;
+            }
             let dropped = b
                 .scaffolds_removed
                 .len()

@@ -397,7 +397,25 @@ export interface WsScaffold {
   review?: string[];
 }
 
+export interface WsSynonymChoice {
+  word: string;
+  meaning_zh: string;
+  level: number | null;
+  verified: boolean;
+}
+
+export interface WsSynonymReview {
+  word: string;
+  meaning_zh: string;
+  level: number | null;
+  context: string;
+  similar: WsSynonymChoice[];
+  opposite: WsSynonymChoice[];
+}
+
 export interface WsBlock {
+  /** 編輯器待選的同反義建議。確認前不列印。 */
+  synonym_review?: WsSynonymReview[];
   id: string;
   /** 單字學習單的區塊才有 */
   word_step?: WsWordStep;

@@ -108,7 +108,7 @@ pub(super) async fn put_back(
         return Ok(());
     };
     block.id = previous.id.clone();
-    block.enabled = previous.enabled;
+    block.enabled = previous.enabled && block.synonym_review.is_none();
     block.title = previous.title.clone();
     block.objective_ids = previous.objective_ids.clone();
     // A 差異化學習單 has the new block in all its versions, with the same questions.
@@ -124,6 +124,9 @@ pub(super) async fn put_back(
     adjust(&mut next, &previous, block);
     if let Some(slot) = next.blocks.iter_mut().find(|b| b.id == old.id) {
         *slot = block.clone();
+    }
+    if block.synonym_review.is_some() {
+        crate::worksheet::assemble::vocab_extras::reletter(&mut next.blocks);
     }
     let block_ids = vec![old.id.clone()];
     next.notices.extend(notices);

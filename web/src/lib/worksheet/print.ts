@@ -54,7 +54,7 @@ export interface ProjectedSheet {
   blocks: SheetBlock[];
 }
 
-const letter = (index: number) => {
+export const letter = (index: number) => {
   const initial = String.fromCharCode(65 + (index % 26));
   return index < 26 ? initial : `${initial}${Math.floor(index / 26) + 1}`;
 };
