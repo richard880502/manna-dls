@@ -11,6 +11,38 @@
   background: var(--color-paper);
 }
 
+/* The attached exam paper, above the first question (#685): a chosen thing on the purple wash, its
+ * two buttons beside the words, or under them when the line is narrow. */
+.start-paper {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm) var(--space-md);
+  padding: var(--space-md);
+  border-radius: var(--radius-card);
+  background: var(--color-accent-wash);
+}
+
+.start-paper p {
+  flex: 1 1 16rem;
+  min-width: 0;
+  line-height: var(--leading-ui);
+  overflow-wrap: anywhere;
+}
+
+.start-paper strong {
+  color: var(--color-ink);
+  font-size: var(--text-lg);
+  font-weight: var(--weight-display);
+}
+
+.start-paper-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+}
+
 /* What was answered so far: the teacher's own bubbles, each with 改 beside it. */
 .start-answers {
   display: flex;
