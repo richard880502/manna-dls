@@ -20,7 +20,7 @@ export const EXTRAS_LABEL = "加選活動";
 export const EXTRAS_OPTIONAL = "可以不選。想加的活動打勾就好。";
 /** The stored id of an activity, its name and what it is for. */
 export const EXTRAS: ReadonlyArray<readonly [WsWordExtra, string, string]> = [
-  ["synonyms", "同反義", "找出相似和相反的字"],
+  ["synonyms", "同反義", "Manna 建議相似字和相反字，由你挑選後加入"],
   ["sorting", "分類", "把字分到意思清楚的類別"],
   ["mind_map", "心智圖", "整理同一個主題的字"],
   ["relation_map", "概念圖", "說明字和字之間的關係"],

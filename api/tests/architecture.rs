@@ -381,6 +381,7 @@ const ORDER: &[&str] = &[
     "curriculum",
     "vocabulary",
     "word_family",
+    "wordnet",
     "kb_import",
     "kb_embeddings",
     "notifications",

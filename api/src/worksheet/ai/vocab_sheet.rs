@@ -319,6 +319,43 @@ async fn call_words(run: &Run, job_id: i64, filled: &[Filled]) -> AppResult<Word
     Ok(out)
 }
 
+/// The edited word table is the context the teacher reads when adding or remaking an activity.
+pub(super) fn review_data(run: &Run, filled: &[Filled]) -> Vec<SheetWordData> {
+    let mut data = bare_words(run, filled);
+    for w in &mut data {
+        if let Some(v) = run
+            .input
+            .content
+            .blocks
+            .iter()
+            .flat_map(|b| &b.vocabulary)
+            .find(|v| v.word.eq_ignore_ascii_case(&w.facts.word) && !v.context.trim().is_empty())
+        {
+            w.facts.sentence = Some(v.context.clone());
+        }
+    }
+    data
+}
+
+fn extra_words(data: &[SheetWordData]) -> String {
+    data.iter()
+        .map(|w| {
+            let facts = &w.facts;
+            let level = facts
+                .level
+                .map(|l| format!("（大考中心第 {l} 級）"))
+                .unwrap_or_default();
+            let sentence = facts
+                .sentence
+                .as_deref()
+                .map(|s| crate::text::clip_chars(s, 399))
+                .unwrap_or_default();
+            format!("- {}{level} {sentence}", facts.word)
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 /// Call B: the chosen extras, one call for all words. `family`: the words' families, which no
 /// synonym may be.
 pub(super) async fn call_extras(
@@ -326,14 +363,28 @@ pub(super) async fn call_extras(
     job_id: i64,
     extras: &[WordExtra],
     family: &[String],
+    data: &[SheetWordData],
 ) -> AppResult<StepResult<CleanExtras>> {
     let words = run.input.worksheet.settings.words.clone();
     let mut forms = words.clone();
     forms.extend_from_slice(family);
     let chosen: Vec<&str> = extras.iter().map(|e| e.label()).collect();
     let mut vars = fixed_sheet::base_vars(run);
-    vars.insert("word_list", words.join(", "));
+    vars.insert(
+        "word_list",
+        if extras.contains(&WordExtra::Synonyms) {
+            extra_words(data)
+        } else {
+            words.join(", ")
+        },
+    );
     vars.insert("extras", chosen.join("、"));
+    // Glosses for each suggestion need room even when several activities share the call.
+    let review_tokens = if extras.contains(&WordExtra::Synonyms) {
+        100 * words.len() as u32
+    } else {
+        0
+    };
     let call = StepCall {
         vars,
         schema: extras_schema(&words, extras),
@@ -345,6 +396,7 @@ pub(super) async fn call_extras(
         }),
         supplied_material_id: None,
         max_tokens: EXTRAS_MAX_TOKENS
+            + review_tokens
             + EXTRAS_WORD_TOKENS * words.len().saturating_sub(EXTRAS_WORDS) as u32,
     };
     run_step(run, &EXTRAS, job_id, call, |raw: &RawExtras| {
@@ -444,7 +496,7 @@ async fn generate(run: &Run, job_id: i64, exam: &ExamRead) -> AppResult<()> {
             if extra_list.is_empty() {
                 return Ok(None);
             }
-            let added = call_extras(run, job_id, &extra_list, &family).await?;
+            let added = call_extras(run, job_id, &extra_list, &family, &words.data).await?;
             Ok(Some(added))
         }
     )?;
@@ -607,7 +659,8 @@ async fn regenerate(run: &Run, job_id: i64, old: &Block, filled: &[Filled]) -> A
         }
         WordStep::Synonyms | WordStep::Sorting | WordStep::MindMap | WordStep::RelationMap => {
             let extra: Vec<WordExtra> = extra_of(step).into_iter().collect();
-            match call_extras(run, job_id, &extra, &sheet_family(run)).await? {
+            let data = review_data(run, filled);
+            match call_extras(run, job_id, &extra, &sheet_family(run), &data).await? {
                 Ok((got, id)) if got.no_topic => {
                     failure = Some(Failed {
                         outcome: "blocked",
@@ -622,7 +675,7 @@ async fn regenerate(run: &Run, job_id: i64, old: &Block, filled: &[Filled]) -> A
                 }
                 Err(e) => failure = Some(e),
             }
-            bare_words(run, filled)
+            data
         }
         WordStep::Guess | WordStep::Family | WordStep::Chunks | WordStep::Write => {
             let words = call_words(run, job_id, filled).await?;

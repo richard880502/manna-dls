@@ -26,6 +26,8 @@ import {
 import { needsMaterial } from "../../lib/templates";
 import { isDiscover } from "../../lib/pattern";
 import { ErrorText } from "../common";
+import { SynonymReview } from "./SynonymReview";
+import { resolveReview } from "../../lib/worksheet/synonyms";
 import { AddActivities } from "./AddActivities";
 import { BloomDistribution } from "./Bloom";
 import { SheetText } from "./SheetText";
@@ -270,6 +272,28 @@ export function ResultView({
         )}
 
         {drawn.map(({ block, index, view }, position) => {
+          if (block.synonym_review && block.word_step === "synonyms") {
+            return (
+              <SynonymReview
+                key={`${block.id}-review`}
+                block={block}
+                levels={content.levels}
+                locked={locked}
+                onApply={(next: WsBlock) => {
+                  ws.setContent((c) => ({
+                    ...c,
+                    blocks: resolveReview(c.blocks, block.id, next),
+                  }));
+                }}
+                onSkip={() => {
+                  ws.setContent((c) => ({
+                    ...c,
+                    blocks: resolveReview(c.blocks, block.id, null),
+                  }));
+                }}
+              />
+            );
+          }
           if (!view) {
             const name = BLOCK_KIND_LABEL[block.kind];
             return (

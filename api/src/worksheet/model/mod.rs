@@ -3,6 +3,8 @@ mod kinds;
 mod labels_settings;
 mod real_examples;
 mod rules;
+mod synonyms;
+pub use synonyms::{SynonymChoice, SynonymReview};
 #[cfg(test)]
 mod tests;
 

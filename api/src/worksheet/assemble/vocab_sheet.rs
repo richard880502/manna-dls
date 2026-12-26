@@ -459,49 +459,21 @@ impl VocabSheet<'_> {
     }
 
     fn synonyms(&self) -> Option<Block> {
-        let step = WordStep::Synonyms;
-        let id = block_id(step);
-        let list = self.extras.synonyms.as_ref()?;
-        let listed = |words: &[String]| {
-            if words.is_empty() {
-                "—".to_string()
-            } else {
-                words.join(", ")
-            }
-        };
-        let mut it = table_item(
-            id,
-            1,
-            "Write the words from the box next to each word. Write — if there is none.".to_string(),
-            vec!["Similar".to_string(), "Opposite".to_string()],
-            list.iter().map(|s| s.word.clone()).collect(),
-        );
-        it.answer = list
-            .iter()
-            .map(|s| {
-                format!(
-                    "{}: similar: {}; opposite: {}",
-                    s.word,
-                    listed(&s.similar),
-                    listed(&s.opposite)
-                )
-            })
-            .collect::<Vec<_>>()
-            .join(" / ");
-        let bank: Vec<String> = list
-            .iter()
-            .flat_map(|s| s.similar.iter().chain(&s.opposite).cloned())
-            .collect();
-        let mut b = block(
-            step,
-            "Some words mean almost the same. Some mean the opposite.",
-            vec![it],
-        );
-        b.scaffolds = vec![support(
-            step,
-            "Word box",
-            shuffled(self.seed, "synonyms", bank).join(" / "),
-        )];
+        let mut rows = self.extras.synonyms.clone()?;
+        debug_assert_eq!(rows.len(), self.words.len());
+        for (row, w) in rows.iter_mut().zip(self.words.iter()) {
+            row.context = w
+                .facts
+                .sentence
+                .as_deref()
+                .map(|sentence| crate::text::clip_chars(sentence, 999))
+                .unwrap_or_default();
+            row.level = w.facts.level;
+            crate::worksheet::checks::synonyms::rank(row, self.lex);
+        }
+        let mut b = block(WordStep::Synonyms, "", Vec::new());
+        b.enabled = false;
+        b.synonym_review = Some(rows);
         Some(b)
     }
 
@@ -578,6 +550,7 @@ impl VocabSheet<'_> {
             b.title = format!("Part {letter} · {}", b.title);
             b.objective_ids = vec![objective_id.to_string()];
         }
+        super::vocab_extras::reletter(&mut blocks);
         blocks
     }
 
