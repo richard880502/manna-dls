@@ -94,7 +94,8 @@ AI 供應商 ◄──────────────┘（只經後端；�
 
 | 群組 | 資料表 | Phase 1 狀態 |
 |---|---|---|
-| 帳號 | `teachers`（research_id、school_track、consent_scope、role、display_name、disabled_at） | 建（`disabled_at`：主持人停用帳號，migration `0085_google_login.sql`） |
+| 帳號 | `teachers`（research_id、school_track、consent_scope、role、display_name、disabled_at、terms_version、terms_accepted_at） | 建（`disabled_at`：主持人停用帳號，migration `0085_google_login.sql`；`terms_*`：註冊時同意的服務條款，migration `0139_research_consent.sql`；`consent_scope` 沒有用到，研究同意看下一列） |
+| 帳號 | `research_statements`（研究說明的每一版）、`research_consents`（老師的每一次回答，只新增） | 建（migration `0139_research_consent.sql`，見 API.md「研究說明與研究同意」） |
 | 帳號 | `identity_map`（research_id ↔ Google 帳戶編號的 SHA-256、Email、主持人指定的 Email；Email 以 `IDENTITY_KEY` AES-256-GCM 加密；不存姓名與頭像） | 建（只有主持人的帳號列表會解密；研究資料庫的角色讀不到。issue #267） |
 | 帳號 | `sessions`（權杖雜湊）、`login_tickets`（Google 登入的一次性票，只存雜湊） | 建（原本的 `invite_codes` 在 issue #267 第 3 部分移除） |
 | 主線 | `units`、`lessons`、`lesson_versions`、`lesson_steps` | 建 |

@@ -292,14 +292,16 @@ async fn teacher(
     Ok(Json(value))
 }
 
-/// One worksheet's row, as its teacher's list has it, with the teacher's research ID.
+/// One worksheet's row, as its teacher's list has it, with the teacher's research ID and whether
+/// her data may be exported.
 async fn worksheet(
     State(state): State<AppState>,
     access: Access,
     ApiPath(id): ApiPath<i64>,
 ) -> AppResult<Json<Value>> {
     let value: Option<Value> = sqlx::query_scalar(
-        "SELECT to_jsonb(w) || jsonb_build_object('teacher_research_id', t.research_id)
+        "SELECT to_jsonb(w) || jsonb_build_object('teacher_research_id', t.research_id,
+                                                  'exportable', COALESCE(t.exportable, FALSE))
            FROM research.worksheets w LEFT JOIN research.teachers t ON t.id = w.teacher_id
           WHERE w.id = $1",
     )
@@ -327,6 +329,43 @@ async fn teacher_exists(db: &PgPool, teacher_id: i64) -> AppResult<()> {
         return Err(AppError::not_found("找不到這位老師。"));
     }
     Ok(())
+}
+
+/// The decision an export rests on, written into every exported file; both empty until the first
+/// 研究說明 is published.
+#[derive(Debug, Serialize)]
+struct Consent {
+    consent_version: Option<i32>,
+    consent_at: Option<chrono::DateTime<chrono::Utc>>,
+}
+
+/// Every export of one teacher's data asks here first: refused unless she agreed to research use.
+async fn export_consent(db: &PgPool, teacher_id: i64) -> AppResult<Consent> {
+    type Row = (
+        bool,
+        String,
+        Option<i32>,
+        Option<chrono::DateTime<chrono::Utc>>,
+    );
+    let row: Option<Row> = sqlx::query_as(
+        "SELECT exportable, consent, consent_version, consent_at FROM research.teachers WHERE id = $1",
+    )
+    .bind(teacher_id)
+    .fetch_optional(db)
+    .await?;
+    let (exportable, status, consent_version, consent_at) =
+        row.ok_or_else(|| AppError::not_found("找不到這位老師。"))?;
+    if !exportable {
+        let message = match status.as_str() {
+            "declined" => "這位老師沒有同意把資料用於研究，所以不能匯出。",
+            _ => "這位老師還沒有回答是否同意研究使用，所以不能匯出。",
+        };
+        return Err(AppError::Conflict(message.into()));
+    }
+    Ok(Consent {
+        consent_version,
+        consent_at,
+    })
 }
 
 async fn worksheets(
@@ -404,16 +443,13 @@ async fn core_detail(
     Ok(Json(value))
 }
 
-async fn worksheet_exists(db: &PgPool, id: i64) -> AppResult<()> {
-    let found: bool =
-        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM research.worksheets WHERE id = $1)")
-            .bind(id)
-            .fetch_one(db)
-            .await?;
-    if !found {
-        return Err(AppError::not_found("找不到這份學習單。"));
-    }
-    Ok(())
+/// The teacher a worksheet belongs to.
+async fn worksheet_owner(db: &PgPool, id: i64) -> AppResult<i64> {
+    sqlx::query_scalar("SELECT teacher_id FROM research.worksheets WHERE id = $1")
+        .bind(id)
+        .fetch_optional(db)
+        .await?
+        .ok_or_else(|| AppError::not_found("找不到這份學習單。"))
 }
 
 #[derive(Debug, Serialize, sqlx::FromRow)]
@@ -431,7 +467,7 @@ async fn timeline(
     ApiPath(id): ApiPath<i64>,
     ApiQuery(page): ApiQuery<Page>,
 ) -> AppResult<Json<Paged<TimelineEntry>>> {
-    worksheet_exists(&access.reader, id).await?;
+    worksheet_owner(&access.reader, id).await?;
     let (offset, limit) = page.bounds(50, MAX_PAGE)?;
     let rows = sqlx::query_as(
         "SELECT kind, event_id, created_at, label, estimated FROM research.timeline
@@ -493,7 +529,9 @@ async fn graph(
 ) -> AppResult<Json<graph::Graph>> {
     let scope = graph_scope(query.scope.as_deref(), query.id)?;
     let nodes: Vec<graph::Node> = sqlx::query_as(
-        "SELECT id, kind, label, teacher_id, created_at, deleted FROM research.graph_nodes",
+        "SELECT n.id, n.kind, n.label, n.teacher_id, n.created_at, n.deleted,
+                COALESCE(t.exportable, n.teacher_id IS NULL) AS exportable
+           FROM research.graph_nodes n LEFT JOIN research.teachers t ON t.id = n.teacher_id",
     )
     .fetch_all(&access.reader)
     .await?;
@@ -582,17 +620,16 @@ async fn graph_export(
         graph::Scope::Worksheet(id) => Some(format!("worksheet:{id}")),
     };
     if let Some(focus) = focus {
-        let found: bool =
-            sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM research.graph_nodes WHERE id = $1)")
+        let owner: Option<i64> =
+            sqlx::query_scalar("SELECT teacher_id FROM research.graph_nodes WHERE id = $1")
                 .bind(&focus)
-                .fetch_one(&access.reader)
+                .fetch_optional(&access.reader)
                 .await?;
-        if !found {
-            return Err(match scope {
-                graph::Scope::Teacher(_) => AppError::not_found("找不到這位老師。"),
-                _ => AppError::not_found("找不到這份學習單。"),
-            });
-        }
+        let owner = owner.ok_or_else(|| match scope {
+            graph::Scope::Teacher(_) => AppError::not_found("找不到這位老師。"),
+            _ => AppError::not_found("找不到這份學習單。"),
+        })?;
+        export_consent(&access.reader, owner).await?;
     }
     let mut view = scope_json(scope);
     view["edges"] = json!(body.edges);

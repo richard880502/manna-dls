@@ -2494,24 +2494,31 @@ Phase 1 的確認／修改／停止使用與不可覆寫歷程，以及 Phase 2 
 |---|---|
 | `GET /api/research/session` | 檢查登入與研究資料連線，回傳主持人代號及研究存取到期時間 |
 | `GET /api/research/overview` | 教師、學習單、AI 呼叫、採用與入口統計 |
-| `GET /api/research/teachers` | 教師研究代號、類別、學習單數量與教學年資（見下） |
+| `GET /api/research/teachers` | 教師研究代號、類別、學習單數量、教學年資與研究同意（見下） |
 | `GET /api/research/teachers/{id}` | 一位老師，欄位同上；不存在 → 404。稽核 `action = 'teacher'`、`scope = {"teacher_id":7}` |
 | `GET /api/research/teachers/{id}/worksheets` | 入口、範本、建立日期、版本和模型呼叫等學習單摘要，含已隱藏的學習單 |
 | `GET /api/research/teachers/{id}/core-assists` | 按單元列出 CoRe 協助層級和是否繼續 |
 | `GET /api/research/teachers/{id}/core-assists/{event_id}` | 一筆 CoRe 協助的留存內容 |
-| `GET /api/research/worksheets/{id}` | 一份學習單，欄位同老師的學習單列表，另有 `teacher_id`、`teacher_research_id`；不存在 → 404。稽核 `action = 'worksheet'`、`scope = {"worksheet_id":12}` |
+| `GET /api/research/worksheets/{id}` | 一份學習單，欄位同老師的學習單列表，另有 `teacher_id`、`teacher_research_id`、`exportable`（這位老師的資料能不能匯出）；不存在 → 404。稽核 `action = 'worksheet'`、`scope = {"worksheet_id":12}` |
 | `GET /api/research/worksheets/{id}/timeline` | 老師操作、要求、AI 呼叫、版本、採用和檢核的時間軸摘要 |
 | `GET /api/research/worksheets/{id}/events/{kind}/{event_id}` | 該學習單一筆歷程的完整留存內容 |
-| `GET /api/research/worksheets/{id}/export?format=csv\|xlsx\|jsonl` | 匯出一批時間軸摘要（CSV／XLSX）或完整留存內容（JSONL） |
-| `GET /api/research/teachers/{id}/core-export?format=csv\|jsonl` | 匯出一位老師單元想法每一格的紀錄（見「Manna 有個問題想問你」與 CoRe 研究紀錄） |
+| `GET /api/research/worksheets/{id}/export?format=csv\|xlsx\|jsonl` | 匯出一批時間軸摘要（CSV／XLSX）或完整留存內容（JSONL）；老師沒有同意 → 409（見下「研究同意與匯出」） |
+| `GET /api/research/teachers/{id}/core-export?format=csv\|jsonl` | 匯出一位老師單元想法每一格的紀錄（見「Manna 有個問題想問你」與 CoRe 研究紀錄）；老師沒有同意 → 409 |
 | `GET /api/research/graph?scope=all\|teacher\|worksheet&id=` | 圖譜：全覽、一位老師或一份學習單的脈絡（見下「研究圖譜」） |
 | `POST /api/research/graph/exports` | 下載圖譜的 SVG／PNG 前先記一筆 `research_export_logs`（見下「研究圖譜」） |
 | `GET /api/research/blind/rounds` | 模型盲測的每一輪（新的在前）與各輪比較的模型（見下「模型比較」） |
-| `GET /api/research/blind/rounds/{id}?result_kind=&school_track=&include_staff=` | 一輪各模型的比較數字 |
+| `GET /api/research/blind/rounds/{id}?result_kind=&school_track=&include_staff=` | 一輪各模型的比較數字，和同樣篩選下 CSV 會少掉的筆數（`not_exported`） |
 | `GET /api/research/blind/rounds/{id}/models/{model_id}/comments?…` | 一個模型的老師留言（只有研究代號） |
-| `GET /api/research/blind/rounds/{id}/export?…&comments=true` | 一輪每一筆結果的 CSV（預設不含留言） |
+| `GET /api/research/blind/rounds/{id}/export?…&comments=true` | 一輪每一筆結果的 CSV，只有同意的老師（預設不含留言） |
 
 列表接受 `offset` 及 `limit`，回傳 `{ items, next_offset }`，每頁最多 100 筆。匯出每批最多 500 筆，JSONL 另受 8 MiB 限制，檔案中包含匯出者及時間。回應的 `X-Content-SHA256` 是檔案檢查碼，`X-Next-Offset` 表示下一批。研究查閱和匯出分別寫入稽核表。
+
+**研究同意與匯出（#710，migration `0139`）**：匯出的檔案只有同意研究使用的老師（見 [foundation.md](foundation.md)「研究說明與研究同意」）；第一版研究說明發布之前照舊全部可以匯出。在儀表板上查看不受影響。
+
+- `research.teachers` 每位老師多 `consent`（`pending`／`agreed`／`declined`）、`consent_at`、`consent_version`（她回答的那一版）和 `exportable`。
+- 學習單匯出、CoRe 匯出、一位老師或一份學習單的圖譜下載：還沒回答 → 409「這位老師還沒有回答是否同意研究使用，所以不能匯出。」；不同意 → 409「這位老師沒有同意把資料用於研究，所以不能匯出。」。不寫匯出紀錄。老師改成不同意後，下一次（包含同一份資料的下一批）就不能匯出；已經下載的檔案不受影響。
+- 模型比較的 CSV 略過不能匯出的老師，畫面上的數字仍然算所有人。
+- 檔案記下依據哪一次同意：CSV、XLSX 最後多 `consent_version`、`consent_at` 兩欄，JSONL 在第一行的 `export` 裡。還沒發布研究說明時是空的。
 
 **儀表板的操作**：所在位置記在網址（`/dashboard?teacher=7&worksheet=12&view=graph&section=core`，只放編號，不放標題），所以瀏覽器的上一頁回到上一層、重新整理留在原處、網址可以存起來或傳給其他主持人；重新登入後也回到同一個網址。進到一位老師或一份學習單會多一筆瀏覽紀錄，切換清單／圖譜或「學習單／單元 CoRe 協助」只改網址。直接打開網址時，頁首的研究代號和學習單標題由上面兩個單筆 API 讀取；網址看不懂的部分當作總覽。老師清單、老師的學習單和製作歷程一次讀完全部頁面（各最多 3000 筆，超過時說明只列出多少），以便搜尋、排序和分組：老師清單可以用研究代號搜尋，每張卡只寫學習單數和年資，完整的教學經歷（起始學年度、TALIS、VITAE、十年分組）放在老師頁頂端；學習單是可排序的表格（標題、建立時間、版本數、AI 呼叫數；AI 呼叫數連推估一起排），可以搜尋標題，時間只到分；製作歷程頂端是學習單摘要（入口、建立時間、版本、AI 呼叫、歷程筆數與歷時），依台灣時間分日，每一步只寫時間和距上一步多久（一小時以上標成停頓），可以只看某一種紀錄（間隔照篩選後的步驟算）。提示詞、對話訊息、模型回應和完整留存紀錄都有「複製」鈕；瀏覽器不讓網頁寫剪貼簿時改用選取文字複製，都不行才說無法複製。看圖譜時老師清單收起，讓圖譜用滿寬度，可以用「老師清單」再打開。
 
@@ -2521,14 +2528,14 @@ Phase 1 的確認／修改／停止使用與不可覆寫歷程，以及 Phase 2 
 - **每個模型**：老師數、對話數、結果數、完成數、失敗率、逾時率（有逾時的呼叫）、等待時間的中位數與 95 百分位（完成的結果，最近排名法）、token、評分筆數與評分老師數、平均滿意度、每位老師平均（先算每位老師的平均再平均，避免評很多次的老師主導）、1–5 分布、填答率（評分 ÷ 顯示過評分的結果）、原因次數、有幫助／不合用、匯出比例與每筆修改次數（完成的結果）。比例與平均取到小數兩位，分母是 0 時為 `null`。
 - **`enough`**：評分至少 30 筆、評分老師至少 10 位，畫面才不顯示「資料還不夠比較」。這是先訂的顯示門檻，不是統計檢定。
 - **`mismatched`**：完成的結果裡，實際用到的模型不是只有分配的那一個的筆數（`used_models` 是空的不算）。正常應該是 0。
-- **CSV**：UTF-8（含 BOM），每筆結果一列：研究代號、學校類型、模型、種類、狀態、等待秒數、token、分數、原因（以 `|` 分隔）、是否顯示過、是否略過、學習單版本、有幫助／不合用、是否匯出、修改次數、是否不一致；`comments=true` 才多一欄留言（可能含個資，畫面上的勾選框註明）。不含老師姓名或 Email。
+- **CSV**：UTF-8（含 BOM），每筆結果一列：研究代號、學校類型、模型、種類、狀態、等待秒數、token、分數、原因（以 `|` 分隔）、是否顯示過、是否略過、學習單版本、有幫助／不合用、是否匯出、修改次數、是否不一致、同意的研究說明版本和時間；只有能匯出的老師。`comments=true` 才在最後多一欄留言（可能含個資，畫面上的勾選框註明）。不含老師姓名或 Email。
 
 **研究圖譜（#366，migration `0105`）**：研究儀表板的「圖譜」把老師的作品怎麼連起來畫成點和線。只畫資料庫已經記錄的關係，不做相似度推算。資料來自兩個 view：
 
 - `research.graph_nodes`（`id`、`kind`、`label`、`teacher_id`、`created_at`、`deleted`）：`id` 是「種類:編號」（`teacher:3`、`worksheet:12`、`material:7`、`curriculum:<item_code>`），`teacher_id` 是擁有者（社群資源是分享者），平台教材和課綱條目是 null。`kind`：`teacher`（`label` 是研究代號，只含 `research.teachers` 列出的老師，其他點也只畫這些老師的作品）、`unit`、`lesson`、`own_material`、`platform_material`（有課或學習單用到才畫）、`worksheet`、`activity`（做完的「課堂活動」，`label` 是活動標題）、`curriculum`（有課堂活動的目標引用才畫，一個條目代碼一個點）、`resource`（社群資源）。`deleted`：學習單、單元、課（或它的單元）已刪除，課堂活動所在的對話已刪除，社群資源已收回或被隱藏；教材、課綱條目一律是 false。
 - `research.graph_edges`（`source`、`target`、`kind`、`created_at`）：從「引用的一方」指向「被引用的一方」。`own`（老師 → 她的單元、教材、學習單、課堂活動、社群資源；課透過單元算她的，沒有這條線）、`belong`（課 → 單元、學習單 → 課）、`use`（課或學習單 → 教材，來自 `material_links`，直接貼上課文的學習單沒有；學習單 → 搭配的社群資源）、`plan`（課堂活動 → 依據的學習單，#351 之後才有）、`aligns`（課堂活動 → 目標引用的課綱條目）、`remix`（改編的學習單 → 原本的）、`compose`（合成的學習單 → 每一份來源）、`save`、`sticker`（老師 → 收藏或貼了貼紙的學習單或社群資源）。view 裡的線可能指到 `graph_nodes` 沒有的點（例如非老師帳號的學習單），API 只回兩端都有畫的線。
 
-`GET /api/research/graph?scope=all` → `{ nodes, edges }`（欄位同上兩個 view），點依 `id`、線依 `source`、`target`、`kind` 排序。權限、唯讀連線和 `no-store` 跟其他研究 API 相同；每次呼叫寫一筆 `research_access_logs`（`action = 'graph'`、`scope = {"scope":"all"}`，或 `{"scope":"teacher","id":7}`、`{"scope":"worksheet","id":12}`）。範圍（`api/src/research/graph.rs`）：
+`GET /api/research/graph?scope=all` → `{ nodes, edges }`（欄位同上兩個 view，點另有 `exportable`：老師的資料能不能匯出，沒有老師的點一律 true），點依 `id`、線依 `source`、`target`、`kind` 排序。權限、唯讀連線和 `no-store` 跟其他研究 API 相同；每次呼叫寫一筆 `research_access_logs`（`action = 'graph'`、`scope = {"scope":"all"}`，或 `{"scope":"teacher","id":7}`、`{"scope":"worksheet","id":12}`）。範圍（`api/src/research/graph.rs`）：
 - `scope=all`：所有點，和兩端都有畫的線。
 - `scope=teacher&id=`：這位老師的點（`teacher_id` 是她），一步之內的外部點（別的老師的作品、平台教材、課綱條目），碰到她的點的所有線。
 - `scope=worksheet&id=`：這份學習單沿「改編自／合成自」往上、往下各三步的學習單，這些學習單用的教材和社群資源，依它們規劃的課堂活動，誰收藏、誰給這份學習單貼紙。
@@ -2544,9 +2551,9 @@ Phase 1 的確認／修改／停止使用與不可覆寫歷程，以及 Phase 2 
 
 立體圖：工具列「視圖」可以切換「平面／立體」，選擇記在這個瀏覽器（`localStorage` 的 `manna.research.graphDimension`）。立體圖用 three.js（`web/src/research/Graph3D.tsx`，第一次切到立體才載入，平面頁不多下載）和 d3-force-3d（`graphLayout3d.ts`）：全覽和老師圖把老師排在球面上（老師圖的那位老師在中心），各自的作品聚在老師周圍，課綱條目、平台教材、社群資源這些共用的點被拉向中間，所以跨老師的線會穿過球心；學習單脈絡和平面一樣由左到右、來源在上，同一步的學習單前後排開。每種點有對應的立體形狀，線依種類上色、跨老師為朱紅、有方向的線帶小錐形箭頭，遠處的點、線和標籤隨霧淡出。篩選、搜尋、時間軸、詳情和平面共用；拖曳旋轉、右鍵拖曳平移、滾輪縮放、點一下看詳情（點太小時取 10 px 內最近的點），選取的點會轉到畫面中央；可以「自動旋轉」，鍵盤方向鍵平移、Shift 加方向鍵旋轉、加減號縮放、Esc 取消選取。排版一邊算一邊畫（每格畫面約 14 ms，超過 800 個點改算 200 步），所以大圖也不會卡住頁面；`prefers-reduced-motion` 時只畫排好的結果、不跑鏡頭動畫。立體圖只能下載 PNG（畫面的兩倍大小，含老師標籤），下載紀錄的 `filters` 多一個 `view: "3d"`；瀏覽器不支援 WebGL 時改回平面圖並說明原因。用鍵盤逐一瀏覽各個點仍要用平面圖或清單。
 
-下載圖（#366 第 3 階段）：「下載 SVG」「下載 PNG」把目前畫出的點和線存成圖檔（瀏覽器產生：所有畫出的點都在畫面內、樣式內嵌、白底，不含滑鼠所指或搜尋的標示；PNG 是兩倍大小，一邊最多 8,000 px）。存檔前先 `POST /api/research/graph/exports`，body `{ scope, id?, format: "svg"|"png", sha256, nodes, edges, filters }`（`sha256` 是圖檔的小寫十六進位 SHA-256；`filters` 是 `until`、`cross_only`、`show_deleted`、`hidden_nodes`、`hidden_edges`，最多 4 KB）→ 201 `{ id }`，寫一筆 `research_export_logs`：`subject = 'graph'`、`format`、`row_count` = 點數、`page_offset = 0`、`sha256`、`graph_view = { scope, id?, edges, filters }`（不記學習單或 CoRe 老師）。記不成功就不存檔。格式、雜湊、點數（0–2,000）、線數、範圍不對 → 400；老師或學習單不在圖上 → 404；權限同其他研究 API。
+下載圖（#366 第 3 階段）：「下載 SVG」「下載 PNG」把目前畫出的點和線存成圖檔（瀏覽器產生：所有畫出的點都在畫面內、樣式內嵌、白底，不含滑鼠所指或搜尋的標示；PNG 是兩倍大小，一邊最多 8,000 px）。存檔前先 `POST /api/research/graph/exports`，body `{ scope, id?, format: "svg"|"png", sha256, nodes, edges, filters }`（`sha256` 是圖檔的小寫十六進位 SHA-256；`filters` 是 `until`、`cross_only`、`show_deleted`、`exportable_only`、`hidden_nodes`、`hidden_edges`，最多 4 KB）→ 201 `{ id }`，寫一筆 `research_export_logs`：`subject = 'graph'`、`format`、`row_count` = 點數、`page_offset = 0`、`sha256`、`graph_view = { scope, id?, edges, filters }`（不記學習單或 CoRe 老師）。記不成功就不存檔。格式、雜湊、點數（0–2,000）、線數、範圍不對 → 400；老師或學習單不在圖上 → 404；這位老師（或學習單的老師）沒有同意研究使用 → 409。伺服器看不到圖檔內容，所以圖上還有其他不能匯出的點（`exportable: false`）時由前端擋下，勾「只看可以匯出的」拿掉那些點才能下載。權限同其他研究 API。
 
-**教學年資（#287，migration `0089`）**：`research.teachers` 從每位老師最新一版偏好多給 `teaching_start_year`、`teaching_break_years`、`experience_years`（目前學年度 − 起始學年度 − 離開年數，第一年任教＝0；8/1 換學年度，查詢當下計算）與三個分組：`exp_talis`（`0-5`／`6+`，OECD TALIS 新手定義）、`exp_vitae`（`0-3`／`4-7`／`8-15`／`16-23`／`24-30`／`31+`，Day et al. VITAE 專業生涯階段）、`exp_10yr`（`0-10`／`11+`）；還沒填起始學年度時都是 null，另有 `experience_legacy` 給舊版 P1 的分級。學習單匯出的 CSV／XLSX 每列最後多這六欄（學習單擁有者的值，依匯出當下計算），JSONL 第一行的 `export.teacher` 是同樣的欄位。
+**教學年資（#287，migration `0089`）**：`research.teachers` 從每位老師最新一版偏好多給 `teaching_start_year`、`teaching_break_years`、`experience_years`（目前學年度 − 起始學年度 − 離開年數，第一年任教＝0；8/1 換學年度，查詢當下計算）與三個分組：`exp_talis`（`0-5`／`6+`，OECD TALIS 新手定義）、`exp_vitae`（`0-3`／`4-7`／`8-15`／`16-23`／`24-30`／`31+`，Day et al. VITAE 專業生涯階段）、`exp_10yr`（`0-10`／`11+`）；還沒填起始學年度時都是 null，另有 `experience_legacy` 給舊版 P1 的分級。學習單匯出的 CSV／XLSX 每列多這六欄（學習單擁有者的值，依匯出當下計算），JSONL 第一行的 `export.teacher` 是同樣的欄位。
 
 歷程使用研究代號。舊紀錄只有在對應到同一位老師唯一涵蓋該次呼叫的學習單工作時間時才標為「推估」。新捕捉的提示詞留存實際傳送的文字，較舊的紀錄依當時的欄位顯示。備課對話留存文字和工具交換。伺服器刪除相關來源教材時，清除研究用的原始提示詞與對話回應副本。
 

@@ -14,6 +14,12 @@ use super::{RawResponse, TestApp};
 pub const CLIENT_ID: &str = "test-client.apps.googleusercontent.com";
 pub const REDIRECT_URI: &str = "https://manna.test/api/auth/google/callback";
 pub const KEY: [u8; 32] = [7; 32];
+pub const TERMS_VERSION: &str = "2026-12-28";
+
+/// The least a registration has to say.
+pub fn registration() -> Value {
+    json!({ "school_track": "general", "terms_version": TERMS_VERSION })
+}
 
 pub fn key() -> IdentityKey {
     IdentityKey::from_bytes(KEY)
@@ -199,9 +205,7 @@ impl TestApp {
         let (status, body) = self.google_finish(Some(&ticket)).await;
         assert_eq!(status, StatusCode::OK, "{body}");
         assert_eq!(body, json!({ "needs_registration": true }));
-        let (status, body) = self
-            .google_register(Some(&ticket), json!({ "school_track": "general" }))
-            .await;
+        let (status, body) = self.google_register(Some(&ticket), registration()).await;
         assert_eq!(status, StatusCode::OK, "{body}");
         (
             body["token"].as_str().unwrap().to_string(),

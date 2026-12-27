@@ -46,6 +46,7 @@ pub mod queue;
 pub(crate) mod record;
 pub(crate) mod request_images;
 pub mod research;
+pub(crate) mod research_consent;
 pub mod retrieval;
 pub(crate) mod routes;
 pub(crate) mod search;

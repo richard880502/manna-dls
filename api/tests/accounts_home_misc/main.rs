@@ -22,6 +22,7 @@ mod materials;
 mod notifications;
 mod ocr;
 mod onboarding;
+mod research_consent;
 mod response_shapes;
 mod setup_checklist;
 mod storage_s3;

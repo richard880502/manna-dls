@@ -386,6 +386,7 @@ const ORDER: &[&str] = &[
     "kb_embeddings",
     "notifications",
     "announcements",
+    "research_consent",
     "teacher_tags",
     "materials",
     "material_embeddings",

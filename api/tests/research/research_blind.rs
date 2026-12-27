@@ -12,7 +12,7 @@ async fn research_pi(app: &mut common::TestApp) -> String {
 }
 
 /// A round with two models, in position order.
-async fn round_with_two_models(app: &common::TestApp) -> (i64, i64, i64) {
+pub(crate) async fn round_with_two_models(app: &common::TestApp) -> (i64, i64, i64) {
     // Any account starts the round; the PI's is the first one.
     let actor: i64 = sqlx::query_scalar("SELECT min(id) FROM teachers")
         .fetch_one(&app.db)

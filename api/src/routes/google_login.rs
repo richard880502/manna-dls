@@ -38,6 +38,7 @@ use crate::google_login::{
     ExchangeRequest, Failure, GoogleConfig, AUTH_URL,
 };
 use crate::identity::{self, IdentityKey};
+use crate::research_consent;
 use crate::AppState;
 
 pub const STATE_COOKIE: &str = "manna_google_state";
@@ -421,10 +422,24 @@ pub struct RegisterRequest {
     pub display_name: Option<String>,
     /// 公開名稱, the name she shares under; optional.
     pub public_name: Option<String>,
+    /// The date of the 服務條款 she accepted.
+    pub terms_version: Option<String>,
+    /// Whether she ticked 研究同意; left out when no 研究說明 was there to read.
+    pub research_consent: Option<research_consent::Decision>,
 }
 
-/// `POST /api/auth/google/register { school_track, display_name?, public_name? }` with a registration ticket:
-/// the account is created only here, in one transaction with its session.
+/// `YYYY-MM-DD`, or she has not accepted the 服務條款.
+fn accepted_terms(version: Option<&str>) -> AppResult<&str> {
+    version
+        .filter(|v| {
+            chrono::NaiveDate::parse_from_str(v, "%Y-%m-%d").is_ok_and(|day| day.to_string() == *v)
+        })
+        .ok_or_else(|| AppError::bad_request("請先同意服務條款。"))
+}
+
+/// `POST /api/auth/google/register { school_track, terms_version, display_name?, public_name?,
+/// research_consent? }` with a registration ticket: the account is created only here, in one
+/// transaction with its session.
 pub async fn register(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -439,6 +454,7 @@ pub async fn register(
         .to_string();
     let display_name = crate::teacher_names::clean_display_name(req.display_name.as_deref())?;
     let public_name = crate::teacher_names::clean_public_name(req.public_name.as_deref())?;
+    let terms_version = accepted_terms(req.terms_version.as_deref())?;
     let Some(value) = read_cookie(&headers, TICKET_COOKIE) else {
         return Ok(ticket_gone());
     };
@@ -468,8 +484,12 @@ pub async fn register(
         &track,
         display_name.as_deref(),
         public_name.as_deref(),
+        terms_version,
     )
     .await?;
+    if let Some(decision) = req.research_consent {
+        research_consent::decide_at_registration(&mut tx, teacher.id, decision).await?;
+    }
     accounts::insert_identity(&mut tx, &research_id, &sub_hash, &email_enc).await?;
     let token = auth::create_session(&mut *tx, teacher.id).await?;
     tx.commit().await?;
@@ -541,6 +561,22 @@ mod tests {
             set.to_str().unwrap(),
             "manna_google_ticket=abc; Max-Age=120; Path=/api/auth/google/; HttpOnly; Secure; SameSite=Lax"
         );
+    }
+
+    #[test]
+    fn the_terms_version_is_a_date() {
+        assert_eq!(accepted_terms(Some("2026-12-28")).unwrap(), "2026-12-28");
+        for bad in [
+            None,
+            Some(""),
+            Some("2026-1-5"),
+            Some("2026-02-30"),
+            Some("2026-12-28 "),
+            Some("+2026-1-05"),
+            Some("v1"),
+        ] {
+            assert!(accepted_terms(bad).is_err(), "{bad:?}");
+        }
     }
 
     #[test]
