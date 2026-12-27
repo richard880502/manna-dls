@@ -16,6 +16,7 @@ export * from "./materials";
 export * from "./memory";
 export * from "./preferences";
 export * from "./prep";
+export * from "./researchConsent";
 export * from "./siop";
 export * from "./sop";
 export * from "./teaching";

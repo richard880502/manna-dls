@@ -1,3 +1,5 @@
+import type { ResearchConsentDecision } from "./researchConsent";
+
 export type SchoolTrack = "general" | "vocational" | "comprehensive";
 
 /** kb_manager（知識庫管理員）管理課綱條目與詞彙表，沒有主持人的其他權限。 */
@@ -60,6 +62,10 @@ export interface GoogleRegisterRequest {
   display_name?: string;
   /** 公開名稱，選填（最多 20 字，只能是文字）：分享時其他老師看到的名字 */
   public_name?: string;
+  /** 同意的服務條款是哪一版（必填） */
+  terms_version: string;
+  /** 有沒有勾選研究同意；畫面上沒有這一項（還沒發布研究說明）就不送 */
+  research_consent?: ResearchConsentDecision;
 }
 
 export interface OkResponse {

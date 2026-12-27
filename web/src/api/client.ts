@@ -18,6 +18,7 @@ import { aboutMeApi } from "./aboutMe";
 import { homeApi } from "./home";
 import { notificationsApi } from "./notifications";
 import { announcementsApi } from "./announcements";
+import { researchConsentApi } from "./researchConsent";
 import { draftReviewsApi } from "./draftReviews";
 import { memoryApi } from "./memory";
 import { communityApi } from "./community";
@@ -53,6 +54,7 @@ export const api = {
   ...homeApi,
   ...notificationsApi,
   ...announcementsApi,
+  ...researchConsentApi,
   ...draftReviewsApi,
   ...memoryApi,
   ...communityApi,

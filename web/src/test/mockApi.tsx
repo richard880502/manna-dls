@@ -350,6 +350,9 @@ export function baseRoutes(cfg: Partial<AppConfig> = {}, prefs: Preferences | nu
     "GET /api/config": config(cfg),
     "GET /api/notifications": { items: [], unread: 0 },
     "GET /api/announcements": { items: [] },
+    // No 研究說明 published: nobody is asked.
+    "GET /api/research-statement": { statement: null },
+    "GET /api/me/research-consent": { status: "pending", decided_at: null, version_no: null, statement: null },
     "GET /api/home": homeData(),
     "GET /api/me": teacher,
     "GET /api/me/preferences": prefs,
