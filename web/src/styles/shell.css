@@ -876,6 +876,38 @@
   margin-left: var(--space-2xs);
 }
 
+.register-consents {
+  margin: var(--space-lg) 0 var(--space-md);
+}
+
+.register-consents .check-row {
+  min-height: var(--hit);
+  color: var(--color-ink);
+}
+
+/* 研究說明: the published words, in a box that scrolls where there is little room for them. */
+.consent-statement {
+  max-height: 40vh;
+  margin: var(--space-md) 0;
+  padding: var(--space-md);
+  overflow-y: auto;
+  border: var(--rule-hair) solid var(--color-rule);
+  line-height: var(--leading-body);
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+.consent-statement.is-page {
+  max-height: none;
+  padding: 0;
+  border: 0;
+}
+
+/* Takes focus only so the window opens at the question; it is not a control. */
+.consent-question:focus-visible {
+  outline: none;
+}
+
 .privacy-page {
   width: min(40rem, 100%);
 }

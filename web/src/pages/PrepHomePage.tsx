@@ -1,7 +1,10 @@
+import { useState } from "react";
 import { useLocation } from "react-router";
 import { AboutDialog } from "../components/about/AboutDialog";
 import { useAboutDialog } from "../components/about/useAboutDialog";
 import { HomeAnnouncements } from "../components/announcements/HomeAnnouncements";
+import { ResearchConsentDialog } from "../components/consent/ResearchConsentDialog";
+import { useResearchPrompt } from "../components/consent/useResearchPrompt";
 import { useApp } from "../context/AppContext";
 import { ActivityStrip } from "../components/home/ActivityStrip";
 import { GrowthCard } from "../components/home/GrowthCard";
@@ -30,6 +33,9 @@ export function PrepHomePage() {
   const shell = useShellHome();
   const home = shell?.data ?? null;
   const about = useAboutDialog();
+  // Pressing an announcement in the bell shows that announcement, nothing else first.
+  const [askConsent] = useState(!new URLSearchParams(location.search).has("announcement"));
+  const research = useResearchPrompt(askConsent);
   return (
     <OncePerPage>
       <h1 className="sr-only">首頁</h1>
@@ -50,8 +56,11 @@ export function PrepHomePage() {
         )}
       </div>
       {about.open && <AboutDialog onClose={about.close} />}
-      {/* Never two windows: announcements wait for the introduction to be closed. */}
-      <HomeAnnouncements held={about.open} />
+      {/* Never two windows: the introduction, then the research question, then announcements. */}
+      {!about.open && research.statement && (
+        <ResearchConsentDialog statement={research.statement} onClose={research.close} />
+      )}
+      <HomeAnnouncements held={about.open || research.waiting || research.statement !== null} />
     </OncePerPage>
   );
 }

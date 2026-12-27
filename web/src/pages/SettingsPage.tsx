@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactElement } from "react";
 import { Link, useLocation } from "react-router";
 import { ErrorText } from "../components/common";
+import { ResearchConsentSection } from "../components/consent/ResearchConsentSection";
 import { KeywordsEditor } from "../components/settings/KeywordsEditor";
 import { ProfileCard, type ProfileFields } from "../components/settings/ProfileCard";
 import { ProfileForm } from "../components/settings/ProfileForm";
@@ -51,6 +52,9 @@ function ProfileTab(): ReactElement {
   const location = useLocation();
   // Load the checklist state once; on error the whole section stays hidden (it is only informational).
   const setup = useLoad(api.setup, undefined, { optional: true }).data;
+  const research = useLoad(api.myResearchConsent, undefined, { optional: true });
+  // Nothing to say until a 研究說明 is published; an answer she gave stays visible either way.
+  const consent = research.data && (research.data.statement || research.data.status !== "pending") ? research.data : null;
   const [restored, setRestored] = useState(false);
   const [restoreError, setRestoreError] = useState<string | null>(null);
   const { card, error: cardError, reload: reloadCard, setCard, keywords } = useMyCard(communityEnabled);
@@ -78,6 +82,7 @@ function ProfileTab(): ReactElement {
     ["about", "個人檔案"],
     ["keywords", "我的關鍵字"],
   ];
+  if (consent) jumps.push(["research", "研究資料使用"]);
   if (setup !== null) jumps.push(["checklist", "首頁的完成設定"]);
   const [current, choose] = useCurrentSection(jumps.map(([id]) => id));
   const tabsRef = useRef<HTMLElement>(null);
@@ -135,6 +140,13 @@ function ProfileTab(): ReactElement {
           inputId={FIELDS.keyword}
         />
       </section>
+
+      {consent && (
+        <section className="settings-section" id="research" aria-labelledby="settings-research-title">
+          <h2 id="settings-research-title">研究資料使用</h2>
+          <ResearchConsentSection consent={consent} onChange={research.setData} />
+        </section>
+      )}
 
       {setup !== null && (
         <section className="settings-section" id="checklist" aria-labelledby="settings-checklist-title">
