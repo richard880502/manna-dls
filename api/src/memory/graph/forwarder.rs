@@ -88,7 +88,8 @@ fn tokens(v: &Value) -> Result<u64, AppError> {
 }
 
 /// The chat request rebuilt from allowlisted fields only: model fixed by configuration,
-/// one choice, no tools, bounded messages and output.
+/// one choice (`n` is never sent: 1 is its default, and some models refuse the field), no
+/// tools, bounded messages and output.
 pub fn sanitize_chat(body: &Value, model: &str) -> Result<(Map<String, Value>, u64), AppError> {
     let obj = body.as_object().ok_or_else(|| bad("JSON object"))?;
     const ALLOWED: [&str; 6] = [
@@ -127,7 +128,6 @@ pub fn sanitize_chat(body: &Value, model: &str) -> Result<(Map<String, Value>, u
     let mut out = Map::new();
     out.insert("model".into(), json!(model));
     out.insert("messages".into(), json!(messages));
-    out.insert("n".into(), json!(1));
     if let Some(t) = obj.get("temperature").filter(|t| !t.is_null()) {
         let t = t
             .as_f64()
@@ -429,10 +429,10 @@ mod tests {
     #[test]
     fn chat_requests_are_rebuilt_from_allowlisted_fields() {
         let body = json!({"model":"other","messages":[{"role":"user","content":"x"}],
-            "temperature":0,"max_tokens":100000,"response_format":{"type":"json_object"}});
+            "n":1,"temperature":0,"max_tokens":100000,"response_format":{"type":"json_object"}});
         let (out, limit) = sanitize_chat(&body, "configured").unwrap();
         assert_eq!(out["model"], "configured");
-        assert_eq!(out["n"], 1);
+        assert!(!out.contains_key("n"), "refused by some models");
         assert_eq!(limit, MAX_CHAT_TOKENS);
         assert!(!out.contains_key("max_tokens"), "set per provider");
         for bad in [
