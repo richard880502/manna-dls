@@ -337,7 +337,7 @@ pub async fn run_tasks(
                     item_budget: budget,
                     exact_count: false,
                     only: only.as_deref(),
-                    habits,
+                    habits: &habits,
                     objectives: &objectives,
                 },
             )

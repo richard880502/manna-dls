@@ -37,7 +37,7 @@ async fn preview(app: &common::TestApp, token: &str, text: &str) -> Value {
         ))
         .await;
     assert_eq!(s, StatusCode::OK, "{v}");
-    v
+    v["candidates"][0].clone()
 }
 async fn confirm(app: &common::TestApp, token: &str, c: &Value) -> i64 {
     let (s, v) = app
@@ -230,14 +230,24 @@ async fn last_extract(
 async fn habit_sorting_keeps_wellformed_rejections_and_classifies_failures() {
     let app = test_app!();
     let a = app.teacher("T-MEM", "general").await;
-    for (text, reasons, value) in [
-        ("這次選擇題用三個選項。", json!(["not_persistent"]), "3"),
+    for (text, reasons, kept) in [
+        (
+            "這次選擇題用三個選項。",
+            json!(["not_persistent"]),
+            json!({"reason": "one_time", "habits": []}),
+        ),
         (
             "之後選擇題六個選項",
             json!(["value_not_allowed_for_kind"]),
-            "6",
+            json!({"reason": "none", "habits": [{"kind": "choice_options", "value": "6",
+                "scope": "none", "replaces_id": null, "statement": null,
+                "statement_chars": 0}]}),
         ),
-        ("之後選擇題 FAKE_UNSUPPORTED", json!(["unsupported"]), "3"),
+        (
+            "之後選擇題 FAKE_UNSUPPORTED",
+            json!(["unsupported"]),
+            json!({"reason": "not_teaching_preference", "habits": []}),
+        ),
     ] {
         let (s, _) = app
             .post("/api/me/memories/preview", Some(&a), json!({"text":text}))
@@ -246,8 +256,7 @@ async fn habit_sorting_keeps_wellformed_rejections_and_classifies_failures() {
         let (status, output, checks, detail) = last_extract(&app).await;
         assert_eq!(status, "blocked");
         // Only closed codes, flags and an id: kept with the server's reasons.
-        let output = output.expect("well-formed answer kept");
-        assert_eq!(output["value"], value);
+        assert_eq!(output, Some(kept), "{text}");
         assert_eq!(checks.unwrap()["reasons"], reasons, "{text}");
         assert_eq!(detail, None);
     }
@@ -509,7 +518,8 @@ async fn the_switch_off_leaves_every_prompt_and_check_unchanged_and_on_applies_t
         1
     );
     let context_prompt: i64 = sqlx::query_scalar(
-        "SELECT id FROM prompt_versions WHERE prompt_key='teacher_memory_context' AND version_no=2",
+        "SELECT id FROM prompt_versions WHERE prompt_key='teacher_memory_context'
+         ORDER BY version_no DESC LIMIT 1",
     )
     .fetch_one(&app.db)
     .await
@@ -557,7 +567,7 @@ async fn the_switch_off_leaves_every_prompt_and_check_unchanged_and_on_applies_t
     assert_eq!(
         memory::option_habits(&app.db, teacher).await.unwrap(),
         memory::OptionHabits {
-            choice_options: Some(3),
+            choice_options: vec![3],
             matching_pairs: Some(2)
         }
     );

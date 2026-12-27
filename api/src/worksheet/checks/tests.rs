@@ -31,7 +31,7 @@ fn without_a_habit_the_option_rules_are_exactly_the_old_ones() {
     // The switch off (or no count habit): exactly 4 distinct options, matching ≥ 3, with
     // the same messages as before teacher memory existed.
     let none = OptionHabits::default();
-    assert!(item_wellformed(&choice_item(&["One", "Two", "Three", "Four"]), none).is_ok());
+    assert!(item_wellformed(&choice_item(&["One", "Two", "Three", "Four"]), &none).is_ok());
     for options in [
         &["One", "Two"][..],
         &["One", "Two", "Three"],
@@ -39,60 +39,60 @@ fn without_a_habit_the_option_rules_are_exactly_the_old_ones() {
         &["One", "Two", "Two", "Four"],
     ] {
         assert_eq!(
-            item_wellformed(&choice_item(options), none).unwrap_err(),
+            item_wellformed(&choice_item(options), &none).unwrap_err(),
             "選擇題要有 4 個不重複的選項"
         );
     }
     assert_eq!(
-        item_wellformed(&choice_item(&["Two", "Three", "Four", "Five"]), none).unwrap_err(),
+        item_wellformed(&choice_item(&["Two", "Three", "Four", "Five"]), &none).unwrap_err(),
         "選擇題的 answer_en 必須與其中一個選項完全相同"
     );
     let mut matching = choice_item(&["a", "b"]);
     matching.answer_format = FMT_MATCHING.into();
     assert_eq!(
-        item_wellformed(&matching, none).unwrap_err(),
+        item_wellformed(&matching, &none).unwrap_err(),
         "配對題的 options 至少要 3 個"
     );
     matching.options.push("c".into());
-    assert!(item_wellformed(&matching, none).is_ok());
+    assert!(item_wellformed(&matching, &none).is_ok());
 }
 
 #[test]
 fn a_confirmed_count_habit_additionally_allows_that_count_only() {
     let three = OptionHabits {
-        choice_options: Some(3),
+        choice_options: vec![3],
         matching_pairs: Some(2),
     };
-    assert!(item_wellformed(&choice_item(&["One", "Two", "Three"]), three).is_ok());
+    assert!(item_wellformed(&choice_item(&["One", "Two", "Three"]), &three).is_ok());
     // The default stays acceptable (the teacher's explicit request for this run wins).
-    assert!(item_wellformed(&choice_item(&["One", "Two", "Three", "Four"]), three).is_ok());
+    assert!(item_wellformed(&choice_item(&["One", "Two", "Three", "Four"]), &three).is_ok());
     for options in [
         &["One", "Two"][..],
         &["One", "Two", "Three", "Four", "Five"],
     ] {
         assert_eq!(
-            item_wellformed(&choice_item(options), three).unwrap_err(),
+            item_wellformed(&choice_item(options), &three).unwrap_err(),
             "選擇題要有 4 個或 3 個（老師確認的習慣）不重複的選項"
         );
     }
-    assert!(item_wellformed(&choice_item(&["One", "Two", "Two"]), three).is_err());
+    assert!(item_wellformed(&choice_item(&["One", "Two", "Two"]), &three).is_err());
     let mut matching = choice_item(&["a", "b"]);
     matching.answer_format = FMT_MATCHING.into();
-    assert!(item_wellformed(&matching, three).is_ok());
+    assert!(item_wellformed(&matching, &three).is_ok());
     matching.options.pop();
     assert_eq!(
-        item_wellformed(&matching, three).unwrap_err(),
+        item_wellformed(&matching, &three).unwrap_err(),
         "配對題的 options 至少要 2 個"
     );
     // A habit above the default minimum does not make matching stricter.
     let six = OptionHabits {
-        choice_options: Some(5),
+        choice_options: vec![5],
         matching_pairs: Some(6),
     };
     let mut matching = choice_item(&["a", "b", "c"]);
     matching.answer_format = FMT_MATCHING.into();
-    assert!(item_wellformed(&matching, six).is_ok());
-    assert!(item_wellformed(&choice_item(&["One", "Two", "Three", "Four", "Five"]), six).is_ok());
+    assert!(item_wellformed(&matching, &six).is_ok());
+    assert!(item_wellformed(&choice_item(&["One", "Two", "Three", "Four", "Five"]), &six).is_ok());
 }
 
 fn out_item(
@@ -336,6 +336,11 @@ fn failed(e: &[CheckResult]) -> Vec<&'static str> {
     e.iter().filter(|r| !r.passed).map(|r| r.name).collect()
 }
 
+static NO_HABITS: OptionHabits = OptionHabits {
+    choice_options: Vec::new(),
+    matching_pairs: None,
+};
+
 fn tasks_ctx<'a>(paragraphs: &'a [String], objectives: &'a [String]) -> TasksCtx<'a> {
     TasksCtx {
         paragraphs,
@@ -343,7 +348,7 @@ fn tasks_ctx<'a>(paragraphs: &'a [String], objectives: &'a [String]) -> TasksCtx
         item_budget: 6,
         exact_count: false,
         only: None,
-        habits: OptionHabits::default(),
+        habits: &NO_HABITS,
         objectives: &[],
     }
 }

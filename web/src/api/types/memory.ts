@@ -27,6 +27,11 @@ export interface MemoryState {
   index: { revision: number; indexed_revision: number; error: string | null } | null;
 }
 
+export interface MemoryPreview {
+  candidates: MemoryCandidate[];
+  note: string | null;
+}
+
 export interface MemoryCandidate {
   id: number;
   statement: string;

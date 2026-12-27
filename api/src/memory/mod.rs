@@ -1,5 +1,6 @@
 //! Confirmed, privacy-safe teaching habits. Postgres is authoritative; Graphiti is a
 //! rebuildable index whose ranking is recorded as metadata only (docs/TEACHER_MEMORY.md).
+pub mod answer;
 pub mod candidates;
 pub mod detect;
 pub mod extraction;
@@ -21,7 +22,7 @@ use crate::error::AppResult;
 use crate::AppState;
 
 pub use candidates::Source;
-pub use extraction::{extract, fake_extract, Extraction};
+pub use extraction::{extract, fake_extract};
 
 /// The contract with the Graphiti sidecar (what its episodes mean). Unchanged by the free-form
 /// habits: the index only ever holds canonical sentences.
@@ -215,10 +216,11 @@ pub async fn dirty(
 
 /// The option counts a teacher's confirmed habits allow on top of the default rules, used by
 /// the worksheet checks. Empty (the default rules only) while the PI switch is off.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct OptionHabits {
-    /// `choice_options`: 選擇題 may have this many options as well as the default 4.
-    pub choice_options: Option<usize>,
+    /// 選擇題 may have this many options as well as the default 4: the `choice_options` habit
+    /// and every count a free-form habit names (「單字題用三個選項」).
+    pub choice_options: Vec<usize>,
     /// `matching_pairs`: 配對題 may have this many items when it is below the default minimum.
     pub matching_pairs: Option<usize>,
 }
@@ -229,10 +231,19 @@ impl OptionHabits {
             memories
                 .iter()
                 .find(|m| m.kind == kind && m.invalid_at.is_none())
-                .and_then(|m| m.value.parse().ok())
+                .and_then(|m| m.value.parse::<usize>().ok())
         };
+        let mut options: Vec<usize> = count("choice_options").into_iter().collect();
+        for m in memories
+            .iter()
+            .filter(|m| m.is_custom() && m.invalid_at.is_none())
+        {
+            options.extend(statement::option_counts(&m.statement));
+        }
+        options.sort_unstable();
+        options.dedup();
         Self {
-            choice_options: count("choice_options"),
+            choice_options: options,
             matching_pairs: count("matching_pairs"),
         }
     }
@@ -538,7 +549,7 @@ mod tests {
             m(3, "matching_pairs", "2", true),
             m(4, "avoid_opening", "which_of_the_following", true),
         ]);
-        assert_eq!(h.choice_options, Some(3));
+        assert_eq!(h.choice_options, [3]);
         assert_eq!(h.matching_pairs, Some(2));
     }
 }

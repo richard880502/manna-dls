@@ -12,8 +12,8 @@
 
 習慣有兩個入口，都是「先預覽，再由老師按鈕確認」：
 
-1. **我的學習單設計習慣**（我的備課偏好，#283 前叫「我的出題習慣」）：老師寫下一項習慣，按「整理後讓我確認」，
-   Manna 整理成一句；老師按「確認」後，用整頁唯一的「儲存我的偏好」和 P1–P5 一起記住（#285）。確認後沒儲存就離開
+1. **我的學習單設計習慣**（我的備課偏好，#283 前叫「我的出題習慣」）：老師寫下習慣（一次可以寫好幾個），按「整理後讓我確認」，
+   Manna 整理成一句一個習慣；老師各自按「確認」後，用整頁唯一的「儲存我的偏好」和 P1–P5 一起記住（#285）。確認後沒儲存就離開
    會先問；確認好、還沒儲存的習慣超過 15 分鐘（候選的壽命）就要重新整理。
 2. **對話中偵測**：老師在打給 Manna 的話裡說出長期偏好（「之後選擇題都用三個選項」），
    Manna 在該訊息旁問「要記住這個習慣嗎？『…』」，老師按「記住」、「不用」或「修改後記住」。
@@ -135,8 +135,9 @@
 - 內容：`statement`（一句繁體中文、≤120 字，由模型整理成教學形式）、`scope`（上述七個封閉代碼之一）、
   `valid_at`／`invalid_at`／`superseded_by` 歷程（與封閉習慣相同的 append-only 規則與資料庫 trigger；
   `scope` 也納入不可修改的內容）。`value` 欄位存同一句話。
-- 取代：模型可在 `replaces_id` 填目前有效的某項**自由習慣**（意思相同但內容更新）；伺服器檢查該 id 屬於同一位老師、
-  仍有效、也是自由習慣。確認時同一個交易內失效舊版並寫入新版。
+- 取代：模型可在 `replaces_id` 填目前有效的某項**自由習慣**（講同一件事、不能兩個都照做）；id 不屬於同一位老師、
+  已失效或不是自由習慣時當作沒填。頁面寫「和這個習慣很像」，由老師選「取代舊的」（同一個交易內失效舊版並寫入新版）
+  或「兩個都留」（確認時送 `keep_both: true`，只新增）。封閉類型一項一個值，要取代哪一項由伺服器決定，不看模型。
 - **個人資訊一律不記**。三層防線：
   1. 模型被要求拒絕：涉及特定學生、姓名、班級座號、健康或身心狀況、家庭、成績等可辨識資訊時
      `supported=false`、`reason=personal_information`；
@@ -150,7 +151,7 @@
 - 老師輸入的原始文字（草稿）只存字數與雜湊，見下方〈待 PI 核准〉。通過檢查的句子（模型整理後的版本）
   會存在候選、被記住的習慣與抽取紀錄的 `output`（這是與 v1 的差異：v1 只存封閉代碼）。
 
-超出範圍、兩項以上長期習慣、只有單次修改不建立候選；一項長期習慣夾帶單次修改（「之後選擇題都用三個選項，這一區改成選擇題」）只整理那一項習慣（`teacher_memory_extract` v3）。整理模型由目前生效的文字模型設定（部署的 `AI_PROVIDER`／`AI_MODEL` 為預設，主持人可在後台覆蓋）
+**一段話可以有好幾個習慣**（`memory::answer`，每次最多 10 個）：每個習慣各自檢查、各自成為候選，一個不通過不影響其他。設定頁寫的做法都算長期習慣，不必有「之後」「都」；對話與修改指示要明確表示長期才算，夾帶的單次修改（「之後選擇題都用三個選項，這一區改成選擇題」）略過。限定對象的（「單字題的選擇題用四個選項」）是自由習慣，不併進封閉類型；句子寫到的選項數，學習單檢查也接受。設定頁有內容沒列出時，`note` 告訴老師。整理模型由目前生效的文字模型設定（部署的 `AI_PROVIDER`／`AI_MODEL` 為預設，主持人可在後台覆蓋）
 決定，不偷偷切換供應商；對話中偵測使用**該工作（那一輪對話、那一次修改）開始時固定的模型**。
 未進行付費供應商品質評估；測試使用合成輸入與模型 fixture。
 
@@ -162,16 +163,16 @@
 - **何時**：研究開關開啟、AI 開啟。先過確定性的前置篩選（`memory::detect::looks_persistent`）：
   之後／以後／往後／從現在起／每次／每份／都要／一律／固定／總是／永遠／我習慣／我喜歡／不要再…，
   與 from now on／always／never／every time／I prefer…。沒有命中的文字不呼叫模型（「這次改成三題」「第 2 題太難」）。
-- **怎麼做**：命中的文字（≤1,000 字）在**背景**送 `teacher_memory_extract`（v3 起：長期習慣夾帶單次修改時只整理那一項習慣），不拖慢本次對話。
+- **怎麼做**：命中的文字（≤1,000 字）在**背景**送 `teacher_memory_extract`，不拖慢本次對話。
   輸入是文字、出處（哪一種輸入）、老師目前有效的習慣（≤30 項全給，更多時給全部封閉習慣與最相近的自由習慣）。
-  輸出 `persistent`、`supported`、`kind`、`value`／`statement`／`scope`、`replaces_id`、`reason`；
-  檢查（封閉詞彙、自由句子、scope、替換 id）不過就不建立候選。每次呼叫是獨立的 `ai_interactions`，
+  輸出 `habits`（每項 `kind`、`value`／`statement`／`scope`、`replaces_id`）與 `reason`；
+  檢查（封閉詞彙、自由句子、scope）不過的那一項不建立候選。每次呼叫是獨立的 `ai_interactions`，
   `input_snapshot.source` 記出處（`prep_turn` 含 session／turn／entry、`block_revise` 含 worksheet／proposal、
-  `worksheet_request`）。單次要求（`persistent=false`）、不支援、含個人資訊、已經記住、已達 100 項的不建立候選。
+  `worksheet_request`）。單次要求、不支援、含個人資訊、已經記住、已達 100 項的不建立候選。
   同樣的文字 15 分鐘內不重複詢問；同時等待回答的建議最多 5 則。
 - **老師看到什麼**：該訊息旁的「要記住這個習慣嗎？『…』」，按鈕「記住」（走與設定頁相同的確認路徑：
   同樣的檢查、歷程與索引更新）、「不用」（記 reject）、「修改後記住」（開啟原本的習慣對話框、預填句子）。
-  會取代既有習慣時顯示「會取代：『…』」。第一則建議附一次性說明：Manna 只會在你按「記住」後才記，可隨時停止使用。
+  會取代既有的固定類型時顯示「會取代：『…』」；和既有的自由習慣很像時，「記住」換成「取代舊的」和「兩個都留」。第一則建議附一次性說明：Manna 只會在你按「記住」後才記，可隨時停止使用。
   等待中的建議也列在「我的學習單設計習慣」（標題「Manna 問你要不要記住的習慣」），在那裡按「記住」照舊立即記住。
   逐區修改的建議：學習單頁的問句固定在畫面上方（捲到下面的區塊也看得到，「已記住」幾秒後收起）；
   備課對話中則出現在底部輸入列上方，只列這段對話的學習單。送出「改這一區」後頁面立刻重新讀取建議
@@ -183,9 +184,9 @@
 
 #### 整理呼叫的紀錄（`teacher_memory_extract`）
 
-- 回覆落在封閉詞彙內時（`kind`∈KINDS 或 `custom`、`value`∈VALUES、`scope`、`reason`、布林值與 id），
+- 回覆落在封閉詞彙內時（每項的 `kind`∈KINDS 或 `custom`、`value`∈VALUES、`scope`、id，以及 `reason`），
   **一律保存在 output**，伺服器拒絕的也保存，`check_results.reasons` 寫原因：`unsupported`、`not_persistent`、
-  `value_not_allowed_for_kind`、`replaces_id_mismatch`、`scope_not_allowed`、`statement_*`。
+  `value_not_allowed_for_kind`、`scope_not_allowed`、`statement_*`。
   自由句子只有通過個資檢查才寫進 output（否則 `statement: null`，只留 `statement_chars`）。
 - 其他回覆（可能含自由文字）不保存，`error_detail` 只寫失敗類別，不寫供應商本文
   （本文可能引用草稿）：`bad_format: …`、`refusal: …`、`http_error: HTTP 503`、
@@ -478,8 +479,8 @@ Coolify Postgres 備份涵蓋所有正本、歷程、研究與 outbox 表。`mem
 | 方法／路徑 | 輸入／用途 |
 |---|---|
 | `GET /api/me/memories` | 全歷程（含 `kind`、`scope`）、研究開關、`max_active`（100）、`scopes`、`pending`（等待回答的建議）、`graph_enabled`、索引狀態（未設定索引時 `index: null`） |
-| `POST /api/me/memories/preview` | `{text}`；安全候選 `{id,statement,kind,scope,replaces_id,replaces_statement}` |
-| `POST /api/me/memories` | `{candidate_id,confirmed:true}` 確認 → `{id}`；與有效習慣相同 → `{id,unchanged:true}`；`{candidate_id,confirmed:false}` 取消／不用 → `{ok,cancelled:true}`（加 `edit:true` 為「修改後記住」）；過期／已確認／已取消／過時／已有 100 項（非取代）409 |
+| `POST /api/me/memories/preview` | `{text}` → `{candidates:[{id,statement,kind,scope,replaces_id,replaces_statement}],note}`；`note` 說明沒列出的部分，沒有時 `null` |
+| `POST /api/me/memories` | `{candidate_id,confirmed:true}` 確認 → `{id}`（加 `keep_both:true` 為「兩個都留」）；與有效習慣相同 → `{id,unchanged:true}`；`{candidate_id,confirmed:false}` 取消／不用 → `{ok,cancelled:true}`（加 `edit:true` 為「修改後記住」）；過期／已確認／已取消／過時／已有 100 項（非取代）409 |
 | `GET /api/me/memories/candidates` | 對話中偵測到的待回答建議；`?prep_session_id=` 或 `?worksheet_id=` 篩選 |
 | `POST /api/me/memories/candidates/{id}/shown` | 頁面已顯示建議（只記一次） |
 | `DELETE /api/me/memories/{id}` | 停止使用本人有效的習慣 |

@@ -154,9 +154,57 @@ pub fn check(raw: &str) -> Result<String, &'static str> {
     Ok(text)
 }
 
+/// The option counts a sentence names (「單字題的選擇題用三個選項」 → 3), 2–5 as the closed kind allows.
+pub fn option_counts(text: &str) -> Vec<usize> {
+    let mut counts = Vec::new();
+    for cap in OPTION_COUNTS.captures_iter(text) {
+        // Part of a larger number, or a place (「第三個選項」).
+        if cap.get(1).is_some() {
+            continue;
+        }
+        let count = match cap.get(2).map(|m| m.as_str()) {
+            Some("2") | Some("２") | Some("二") | Some("兩") => 2,
+            Some("3") | Some("３") | Some("三") => 3,
+            Some("4") | Some("４") | Some("四") => 4,
+            Some("5") | Some("５") | Some("五") => 5,
+            _ => continue,
+        };
+        if !counts.contains(&count) {
+            counts.push(count);
+        }
+    }
+    counts
+}
+
+static OPTION_COUNTS: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(concat!(
+        r"([0-9０-９一二三四五六七八九十第])?",
+        r"([2-5２-５二兩三四五])\s*個",
+        r"[\p{Han}&&[^個]]{0,4}選項",
+    ))
+    .expect("option counts pattern")
+});
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn option_counts_reads_only_standalone_counts() {
+        assert_eq!(option_counts("三個選項"), vec![3]);
+        assert_eq!(option_counts("3 個選項"), vec![3]);
+        assert_eq!(option_counts("四個不重複的選項"), vec![4]);
+        assert_eq!(
+            option_counts("閱讀題四個選項，單字題兩個選項。"),
+            vec![4, 2]
+        );
+        assert_eq!(option_counts("十二個選項"), Vec::<usize>::new());
+        assert_eq!(
+            option_counts("正確答案不要放在第三個選項。"),
+            Vec::<usize>::new()
+        );
+        assert_eq!(option_counts("每份附三題反思"), Vec::<usize>::new());
+    }
 
     #[test]
     fn accepts_a_plain_teaching_habit_and_normalises_it() {

@@ -121,7 +121,7 @@ pub async fn spawn(state: &AppState, teacher_id: i64, source: Source, text: &str
     });
 }
 
-/// The detection itself (awaited by tests): extract, check and store at most one candidate.
+/// The detection itself (awaited by tests): extract, check and store a candidate per habit.
 pub async fn detect(
     state: &AppState,
     teacher_id: i64,
@@ -157,17 +157,16 @@ pub async fn detect(
         return Ok(());
     }
     let outcome = extraction::run(state, teacher_id, text, source).await?;
-    let mut verdict = if outcome.proposed.is_some() {
-        "candidate"
-    } else if outcome.reasons.contains(&"not_persistent") {
+    let mut verdict = if outcome.reasons == ["not_persistent"] {
         "not_persistent"
     } else if outcome.status == "shown" || outcome.status == "blocked" {
         "refused"
     } else {
         "failed"
     };
-    if let Some(p) = &outcome.proposed {
-        let active = list(db, teacher_id, false).await?;
+    let active = list(db, teacher_id, false).await?;
+    let mut offered = 0;
+    for p in &outcome.habits {
         let already = active.iter().any(|m| {
             m.kind == p.kind
                 && if p.kind == CUSTOM {
@@ -176,32 +175,35 @@ pub async fn detect(
                     m.value == p.value
                 }
         });
-        let full = p.replaces_id.is_none()
-            && !already
-            && active.len() as i64 >= MAX_ACTIVE
-            && (p.kind == CUSTOM || !active.iter().any(|m| m.kind == p.kind));
-        if already {
-            verdict = "already_active";
-        } else if full {
-            verdict = "limit_reached";
-        } else {
-            candidates::create(
-                db,
-                teacher_id,
-                p,
-                outcome.interaction_id,
-                source,
-                Some(&digest),
-            )
-            .await?;
+        let full = p.replaces_id.is_none() && active.len() as i64 >= MAX_ACTIVE;
+        if already || full {
+            if offered == 0 {
+                verdict = if already {
+                    "already_active"
+                } else {
+                    "limit_reached"
+                };
+            }
+            continue;
         }
+        candidates::create(
+            db,
+            teacher_id,
+            p,
+            outcome.interaction_id,
+            source,
+            Some(&digest),
+        )
+        .await?;
+        offered += 1;
+        verdict = "candidate";
     }
     log_usage(
         db,
         teacher_id,
         "memory_detection_run",
         serde_json::json!({"source": source.code(), "verdict": verdict,
-            "reasons": outcome.reasons, "interaction_id": outcome.interaction_id}),
+            "offered": offered, "reasons": outcome.reasons, "interaction_id": outcome.interaction_id}),
     )
     .await?;
     Ok(())

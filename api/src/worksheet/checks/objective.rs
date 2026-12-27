@@ -711,7 +711,7 @@ mod objective_copy_tests {
             item_budget: 6,
             exact_count: false,
             only: Some(&only),
-            habits: OptionHabits::default(),
+            habits: &OptionHabits::default(),
             objectives: &objectives,
         };
         let e = evaluate_tasks(&raw, &ctx);

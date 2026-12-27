@@ -1570,10 +1570,7 @@ mod tests {
                 crate::objectives::draft_schema(crate::objectives::Stage::Language),
             ),
             ("objective_check", crate::objectives::check_schema(&ids)),
-            (
-                "memory_extraction",
-                crate::memory::extraction::answer_schema(),
-            ),
+            ("memory_extraction", crate::memory::answer::schema()),
             (
                 "prep_activity",
                 crate::prep::activity_schema(&ids, &Default::default()),
