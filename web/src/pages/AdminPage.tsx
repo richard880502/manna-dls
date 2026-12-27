@@ -14,6 +14,7 @@ import { CoreExamplesAdmin } from "../components/admin/CoreExamplesAdmin";
 import { CsvImport } from "../components/admin/CsvImport";
 import { MemorySettings } from "../components/admin/MemorySettings";
 import { PromptsEditor } from "../components/admin/PromptsEditor";
+import { ResearchStatements } from "../components/admin/ResearchStatements";
 import { KB_MANAGER_NOTE } from "../components/admin/roles";
 import { ErrorText } from "../components/common";
 import { Tabs } from "../components/Tabs";
@@ -90,6 +91,7 @@ export function AdminPage() {
             <CommunitySettings />
             {communityEnabled && <CommunityPosts />}
             {communityEnabled && <CommunityCards />}
+            <ResearchStatements />
             <PlatformSettings />
           </>
         )}

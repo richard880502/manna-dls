@@ -358,6 +358,7 @@ export function baseRoutes(cfg: Partial<AppConfig> = {}, prefs: Preferences | nu
     "GET /api/me/preferences": prefs,
     "GET /api/me/tags": { tags: [] },
     "GET /api/me/memories": { memories: [], enabled: false, graph_enabled: false, index: null },
+    "GET /api/admin/research-statements": { items: [], counts: { agreed: 0, declined: 0, pending: 0 } },
     "GET /api/admin/memory-settings": { enabled: false, graph_enabled: false },
     "GET /api/admin/community-settings": { enabled: false, resources_enabled: true },
     "GET /api/admin/memory-index": { pending: 0, failed: 0 },
