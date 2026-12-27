@@ -297,3 +297,86 @@ it("comes back to the same place after signing in", async () => {
   const link = await screen.findByRole("link", { name: /Google/ });
   expect(link).toHaveAttribute("href", "/api/auth/google/start?next=%2Fdashboard%3Fteacher%3D7");
 });
+
+const PENDING = { consent: "pending", consent_at: null, consent_version: null, exportable: false };
+const DECLINED = { consent: "declined", consent_at: "2026-12-26T17:00:00Z", consent_version: 2, exportable: false };
+
+it("shows each teacher's answer on research use and tags the ones who cannot be exported", async () => {
+  signIn();
+  const agreed = { ...T7, consent: "agreed", consent_at: "2026-12-20T02:00:00Z", consent_version: 1, exportable: true };
+  const declined = { ...T9, ...DECLINED };
+  routes({
+    [`GET ${API}/teachers`]: { next_offset: null, items: [agreed, declined] },
+    [`GET ${API}/teachers/7`]: agreed,
+    [`GET ${API}/teachers/9`]: declined,
+    [`GET ${API}/teachers/9/worksheets`]: { next_offset: null, items: [] },
+  });
+  const user = userEvent.setup();
+  render(<Dashboard />);
+  const seven = await screen.findByRole("button", { name: /T-2026-007/ });
+  const nine = screen.getByRole("button", { name: /X-9/ });
+  expect(seven).not.toHaveTextContent("不能匯出");
+  expect(within(nine).getByText("不能匯出")).toHaveClass("research-tag");
+  await user.click(seven);
+  expect(await screen.findByLabelText("老師資料")).toHaveTextContent("研究同意同意（第 1 版，2026/12/20）");
+  await user.click(nine);
+  expect(await screen.findByText("不同意（第 2 版，2026/12/27）")).toBeInTheDocument();
+});
+
+it("leaves consent out for a server that does not send it", async () => {
+  signIn();
+  routes();
+  window.history.replaceState(null, "", "/dashboard?teacher=7");
+  render(<Dashboard />);
+  expect(await screen.findByLabelText("老師資料")).not.toHaveTextContent("研究同意");
+  expect(screen.queryByText("不能匯出")).not.toBeInTheDocument();
+});
+
+it.each([
+  [PENDING, "這位老師還沒有回答是否同意研究使用，所以不能下載。"],
+  [DECLINED, "這位老師沒有同意把資料用於研究，所以不能下載。"],
+])("says why a teacher's CoRe records and 歷程 cannot be downloaded: %j", async (answer, reason) => {
+  signIn();
+  routes({
+    [`GET ${API}/teachers/7`]: { ...T7, ...answer },
+    [`GET ${API}/teachers/7/core-assists`]: { next_offset: null, items: [] },
+    [`GET ${API}/worksheets/1`]: { ...RECORD, exportable: false },
+  });
+  window.history.replaceState(null, "", "/dashboard?teacher=7&section=core");
+  const user = userEvent.setup();
+  render(<Dashboard />);
+  expect(await screen.findByText(reason)).toBeInTheDocument();
+  expect(screen.queryByText("下載 CoRe 紀錄")).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "學習單" }));
+  await user.click(await screen.findByRole("button", { name: "Water cycle" }));
+  await screen.findByRole("heading", { level: 2, name: "製作歷程" });
+  expect(await screen.findByText(reason)).toBeInTheDocument();
+  expect(screen.queryByText("下載歷程")).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "從頭下載" })).not.toBeInTheDocument();
+  // Looking is unchanged.
+  expect(await screen.findByRole("heading", { level: 3, name: /2026-10-01/ })).toBeInTheDocument();
+});
+
+it("goes by the worksheet's own record when it is opened by address", async () => {
+  signIn();
+  routes({ [`GET ${API}/worksheets/1`]: { ...RECORD, exportable: false } });
+  window.history.replaceState(null, "", "/dashboard?worksheet=1");
+  render(<Dashboard />);
+  expect(await screen.findByText("這位老師沒有同意研究使用，或還沒有回答，所以不能下載。")).toBeInTheDocument();
+  expect(screen.queryByText("下載歷程")).not.toBeInTheDocument();
+});
+
+it("shows the server's reason when it refuses a download the page offered", async () => {
+  signIn();
+  const refusal = "這位老師沒有同意把資料用於研究，所以不能匯出。";
+  routes({
+    [`GET ${API}/worksheets/1`]: { ...RECORD, exportable: true },
+    [`GET ${API}/worksheets/1/export`]: respond(409, { error: { message: refusal } }),
+  });
+  window.history.replaceState(null, "", "/dashboard?worksheet=1");
+  const user = userEvent.setup();
+  render(<Dashboard />);
+  await user.click(await screen.findByText("下載歷程"));
+  await user.click(screen.getByRole("button", { name: "從頭下載" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(refusal);
+});

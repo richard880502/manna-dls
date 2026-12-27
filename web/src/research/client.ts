@@ -5,6 +5,8 @@ import type { Graph } from "./graphModel";
 export type GraphScope = { kind: "all" } | { kind: "teacher" | "worksheet"; id: number };
 
 export interface Session { research_id: string; expires_at: string }
+/** #710: a teacher's answer to the 研究說明; pending until they answer. */
+export type Consent = "pending" | "agreed" | "declined";
 export interface Teacher {
   id: number;
   research_id: string;
@@ -19,6 +21,12 @@ export interface Teacher {
   exp_10yr?: string | null;
   /** The question-set-1 bracket while no start year is given. */
   experience_legacy?: string | null;
+  /** #710: their latest answer, when, and to which version of the 研究說明. */
+  consent?: Consent;
+  consent_at?: string | null;
+  consent_version?: number | null;
+  /** #710: whether research exports may hold their records; missing (an older server) means yes. */
+  exportable?: boolean;
 }
 export interface Worksheet {
   id: number;
@@ -36,6 +44,8 @@ export interface Worksheet {
 export interface WorksheetRecord extends Worksheet {
   teacher_id: number;
   teacher_research_id: string | null;
+  /** #710: its teacher's. */
+  exportable?: boolean;
 }
 export interface Overview {
   teachers: number;
@@ -170,6 +180,8 @@ export interface BlindCompare {
   filters: { result_kind: string | null; school_track: string | null; include_staff: boolean };
   tracks: string[];
   models: BlindModelStats[];
+  /** #710: rows the CSV leaves out because their teachers have not agreed. */
+  not_exported?: number;
 }
 /** #617: one teacher's comment on one result turn. */
 export interface BlindComment {

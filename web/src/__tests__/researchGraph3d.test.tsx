@@ -43,11 +43,11 @@ const DIMENSION_KEY = "manna.research.graphDimension";
 function open(extra: Parameters<typeof mockApi>[0] = {}) {
   signIn();
   const calls = mockApi({
-    ...extra,
     [`GET ${API}/session`]: { research_id: "PI-001", expires_at: new Date(Date.now() + 60_000).toISOString() },
     [`GET ${API}/overview`]: { teachers: 2, worksheets: 3, model_calls: 0, estimated_calls: 0, adopted: 0, reviewed: 0, entries: {} },
     [`GET ${API}/teachers`]: { next_offset: null, items: [] },
     [`GET ${API}/graph`]: GRAPH,
+    ...extra,
   });
   const view = render(<Dashboard />);
   return { calls, view, user: userEvent.setup() };
@@ -132,6 +132,28 @@ it("downloads the 3D view as a PNG, logged as a picture of the 3D view; SVG is o
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new Uint8Array([137, 80, 78, 71])));
   expect(body.sha256).toBe(Array.from(digest, (b) => b.toString(16).padStart(2, "0")).join(""));
   expect(createObjectURL.mock.calls[0]?.[0].type).toBe("image/png");
+});
+
+it("holds the 3D picture back too while it shows a teacher who cannot be exported", async () => {
+  const { click } = stubDownload("blob:graph");
+  window.localStorage.setItem(DIMENSION_KEY, "3d");
+  const { calls, user } = open({
+    [`GET ${API}/graph`]: { ...GRAPH, nodes: GRAPH.nodes.map((n) => ({ ...n, exportable: n.teacher_id !== 8 })) },
+    [`POST ${API}/graph/exports`]: { id: 1 },
+  });
+  await user.click(await screen.findByRole("button", { name: "圖譜" }));
+  await screen.findByRole("application", { name: "立體知識圖譜" });
+  expect(screen.getByRole("button", { name: "下載 PNG" })).toBeDisabled();
+  expect(screen.getByText("圖上有不能匯出的老師，先勾「只看可以匯出的」再下載。")).toBeInTheDocument();
+
+  await user.click(screen.getByRole("checkbox", { name: "只看可以匯出的" }));
+  expect(shown().nodes.map((n) => n.id).sort()).toEqual(["teacher:7", "unit:10", "worksheet:20"]);
+  expect(shown().edges).toHaveLength(2);
+  await user.click(screen.getByRole("button", { name: "下載 PNG" }));
+  await vi.waitFor(() => expect(click).toHaveBeenCalledTimes(1));
+  expect(calls.callsTo("POST", `${API}/graph/exports`)[0]?.body).toMatchObject({
+    nodes: 3, edges: 2, filters: { exportable_only: true, view: "3d" },
+  });
 });
 
 it("falls back to the flat graph and says why when the browser cannot draw 3D", async () => {

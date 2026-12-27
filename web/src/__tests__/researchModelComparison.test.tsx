@@ -92,6 +92,31 @@ it("compares the blind round's models, filters them, shows comments and download
   expect(createObjectURL).toHaveBeenCalledTimes(1);
 });
 
+it.each([
+  [{ not_exported: 1234 }, "CSV 不含 1,234 筆：老師沒有同意研究使用，或還沒有回答。"],
+  [{ not_exported: 0 }, null],
+  [{}, null],
+])("says how many rows the CSV leaves out: %j", async (extra, note) => {
+  signIn();
+  window.history.replaceState(null, "", "/dashboard?view=models");
+  mockApi({
+    [`GET ${API}/session`]: { research_id: "PI-001", expires_at: new Date(Date.now() + 60_000).toISOString() },
+    [`GET ${API}/overview`]: {
+      teachers: 1, worksheets: 0, model_calls: 0, estimated_calls: 0, adopted: 0, reviewed: 0, entries: {},
+    },
+    [`GET ${API}/teachers`]: { next_offset: null, items: [] },
+    [`GET ${API}/blind/rounds`]: [ROUND],
+    [`GET ${API}/blind/rounds/3`]: {
+      round: ROUND, filters: { result_kind: null, school_track: null, include_staff: false },
+      tracks: ["general"], models: MODELS, ...extra,
+    },
+  });
+  render(<Dashboard />);
+  const controls = (await screen.findByRole("button", { name: "下載 CSV" })).parentElement!;
+  if (note) expect(within(controls).getByText(note)).toBeInTheDocument();
+  else expect(screen.queryByText(/CSV 不含/)).not.toBeInTheDocument();
+});
+
 it("reads the models view from the address", () => {
   expect(readPlace("?view=models").view).toBe("models");
   expect(placeSearch({ teacher: null, worksheet: null, view: "models", section: "worksheets" })).toBe("?view=models");

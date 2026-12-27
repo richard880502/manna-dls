@@ -11,6 +11,7 @@ import {
   NODE_KINDS,
   NODE_ORDER,
   buildModel,
+  canExport,
   counts,
   days,
   defaultFilters,
@@ -59,6 +60,7 @@ export interface GraphPicture {
     until: string | null;
     cross_only: boolean;
     show_deleted: boolean;
+    exportable_only: boolean;
     hidden_nodes: NodeKind[];
     hidden_edges: EdgeKind[];
     /** Present when the picture is of the 3D view (PNG only). */
@@ -195,6 +197,9 @@ export function GraphView({ graph, focus = null, onOpenTeacher, onOpenWorksheet,
   const suppressClick = useRef(false);
 
   const hasContent = drawn.nodes.length > 0;
+  // #710: a picture never holds the work of a teacher who has not agreed to research use.
+  const someUnexportable = useMemo(() => !graph.nodes.every(canExport), [graph]);
+  const blocked = !drawn.nodes.every(canExport);
   const { transform, setTransform, transformRef, onSvgPointerDown, onSvgPointerMove, onSvgPointerUp } =
     usePanZoom(svgRef, dragRef, hasContent);
 
@@ -361,7 +366,7 @@ export function GraphView({ graph, focus = null, onOpenTeacher, onOpenWorksheet,
   const download = async (format: GraphPicture["format"]) => {
     const svg = svgRef.current;
     const view3d = view3dRef.current;
-    if (!onDownload || (in3d ? !view3d || format !== "png" : !svg)) return;
+    if (!onDownload || blocked || (in3d ? !view3d || format !== "png" : !svg)) return;
     setDownloading(true);
     setDownloadError("");
     try {
@@ -382,6 +387,7 @@ export function GraphView({ graph, focus = null, onOpenTeacher, onOpenWorksheet,
           until,
           cross_only: crossOnly,
           show_deleted: filters.showDeleted,
+          exportable_only: filters.exportableOnly,
           hidden_nodes: NODE_ORDER.filter((kind) => !filters.nodeKinds.has(kind)),
           hidden_edges: EDGE_ORDER.filter((kind) => !filters.edgeKinds.has(kind)),
           ...(in3d ? { view: "3d" as const } : {}),
@@ -452,6 +458,16 @@ export function GraphView({ graph, focus = null, onOpenTeacher, onOpenWorksheet,
             />
             顯示已刪除的
           </label>
+          {someUnexportable ? (
+            <label>
+              <input
+                type="checkbox"
+                checked={filters.exportableOnly}
+                onChange={(ev) => setFilters((f) => ({ ...f, exportableOnly: ev.target.checked }))}
+              />
+              只看可以匯出的
+            </label>
+          ) : null}
           <details className="graph-filters">
             <summary>顯示哪些種類</summary>
             <div className="graph-filter-pop">
@@ -729,16 +745,24 @@ export function GraphView({ graph, focus = null, onOpenTeacher, onOpenWorksheet,
             <span className="graph-export">
               <button
                 type="button"
-                disabled={downloading || !hasContent || in3d}
+                disabled={downloading || !hasContent || blocked || in3d}
                 title={in3d ? "立體圖只能存成 PNG" : undefined}
                 onClick={() => void download("svg")}
               >
                 下載 SVG
               </button>
-              <button type="button" disabled={downloading || !hasContent} onClick={() => void download("png")}>下載 PNG</button>
+              <button
+                type="button"
+                disabled={downloading || !hasContent || blocked}
+                onClick={() => void download("png")}
+              >
+                下載 PNG
+              </button>
             </span>
           ) : null}
         </figcaption>
+        {onDownload && blocked
+          ? <p className="research-muted">圖上有不能匯出的老師，先勾「只看可以匯出的」再下載。</p> : null}
         {downloadError ? <p className="research-error" role="alert">{downloadError}</p> : null}
         </figure>
         <div className="graph-legend" aria-label="圖例">

@@ -8,8 +8,8 @@ import {
   type Overview, type Teacher, type Worksheet, type WorksheetRecord,
 } from "./client";
 import {
-  DEFAULT_SORT, dateTimeOf, duration, experienceFull, experienceShort, kindCounts, nextSort, placeSearch,
-  readPlace, teacherMatches, timeOf, timelineDays, timelineSpan, worksheetRows,
+  DEFAULT_SORT, consentText, dateTimeOf, downloadRefusal, duration, experienceFull, experienceShort, kindCounts,
+  nextSort, placeSearch, readPlace, teacherMatches, timeOf, timelineDays, timelineSpan, worksheetRows,
   type Place, type Section, type Sort, type SortKey, type View,
 } from "./dashboardModel";
 import { GraphView, type GraphPicture, type TeacherRef, type WorksheetRef } from "./GraphView";
@@ -176,7 +176,8 @@ function Teachers({ token, chosen, select, hidden, reauthenticate }: {
               <li key={teacher.id}>
                 <button type="button" aria-pressed={chosen === teacher.id} onClick={() => select(teacher)}>
                   <strong>{teacher.research_id}</strong><span>{number.format(teacher.worksheet_count)} 份</span>
-                  <span className="research-muted">{experienceShort(teacher)}</span>
+                  <span className="research-muted">{experienceShort(teacher)}
+                    {teacher.exportable === false && <>{" "}<span className="research-tag">不能匯出</span></>}</span>
                 </button>
               </li>
             ))}
@@ -192,11 +193,13 @@ function Teachers({ token, chosen, select, hidden, reauthenticate }: {
 
 /** #287 and the teacher page's header: everything the list leaves out. */
 function TeacherFacts({ teacher }: { teacher: Teacher }) {
+  const consent = consentText(teacher);
   return (
     <dl className="research-facts" aria-label="老師資料">
       <div><dt>學習單</dt><dd>{number.format(teacher.worksheet_count)} 份</dd></div>
       <div><dt>學校類型</dt><dd>{trackLabel(teacher.school_track)}</dd></div>
       <div><dt>教學經歷</dt><dd>{experienceFull(teacher)}</dd></div>
+      {consent && <div><dt>研究同意</dt><dd>{consent}</dd></div>}
     </dl>
   );
 }
@@ -417,8 +420,9 @@ function Core({ token, teacher, reauthenticate }: { token: string; teacher: numb
 
 type DownloadTarget = { kind: "worksheet"; worksheet: number } | { kind: "core"; teacher: number };
 
-function Download({ token, target, reauthenticate }: {
-  token: string; target: DownloadTarget; reauthenticate: Reauthenticate;
+/** `refusal` (#710) stands in for the controls when the teacher's records may not be exported. */
+function Download({ token, target, refusal, reauthenticate }: {
+  token: string; target: DownloadTarget; refusal: string | null; reauthenticate: Reauthenticate;
 }) {
   const core = target.kind === "core";
   const [format, setFormat] = useState<Format>("csv");
@@ -445,6 +449,7 @@ function Download({ token, target, reauthenticate }: {
       setBusy(false);
     }
   }
+  if (refusal) return <p className="research-download research-muted">{refusal}</p>;
   return (
     <details className="research-download">
       <summary>{core ? "下載 CoRe 紀錄" : "下載歷程"}</summary>
@@ -497,8 +502,9 @@ function WorksheetFacts({ sheet, entries }: { sheet: WorksheetRecord | null; ent
   );
 }
 
-function Timeline({ token, worksheet, record, reauthenticate }: {
-  token: string; worksheet: number; record: WorksheetRecord | null; reauthenticate: Reauthenticate;
+function Timeline({ token, worksheet, record, refusal, reauthenticate }: {
+  token: string; worksheet: number; record: WorksheetRecord | null; refusal: string | null;
+  reauthenticate: Reauthenticate;
 }) {
   const [opened, setOpened] = useState("");
   const [kind, setKind] = useState<string | null>(null);
@@ -518,7 +524,8 @@ function Timeline({ token, worksheet, record, reauthenticate }: {
   return (
     <>
       <WorksheetFacts sheet={record} entries={entries} />
-      <Download token={token} target={{ kind: "worksheet", worksheet }} reauthenticate={reauthenticate} />
+      {record && <Download token={token} target={{ kind: "worksheet", worksheet }} refusal={refusal}
+        reauthenticate={reauthenticate} />}
       {result.value && entries ? (
         <>
           {counts.length > 1 && (
@@ -683,6 +690,9 @@ function Report({ token, reauthenticate }: { token: string; reauthenticate: Reau
   const wide = graph && !teachersShown;
   const recordError = teacherRecord.error ?? sheetRecord.error;
   const teacher = place.teacher;
+  // The worksheet's record says whether it may be downloaded; its teacher's, if loaded, says why not.
+  const sheetRefusal = downloadRefusal(sheet?.exportable,
+    teacherRecord.value?.id === sheet?.teacher_id ? teacherRecord.value?.consent : undefined);
   return (
     <div className={wide ? "research-layout is-wide" : "research-layout"}>
       <Teachers token={token} chosen={teacherId} select={openTeacher} hidden={wide} reauthenticate={reauthenticate} />
@@ -728,7 +738,7 @@ function Report({ token, reauthenticate }: { token: string; reauthenticate: Reau
           <section className="research-panel">
             <h2>製作歷程</h2>
             <Timeline key={place.worksheet} token={token} worksheet={place.worksheet} record={sheet}
-              reauthenticate={reauthenticate} />
+              refusal={sheetRefusal} reauthenticate={reauthenticate} />
           </section>
         ) : teacher !== null ? (
           <section className="research-panel">
@@ -741,8 +751,9 @@ function Report({ token, reauthenticate }: { token: string; reauthenticate: Reau
             </div>
             {place.section === "core" ? (
               <>
-                <Download key={`core-${teacher}`} token={token}
-                  target={{ kind: "core", teacher }} reauthenticate={reauthenticate} />
+                {teacherRecord.value && <Download key={`core-${teacher}`} token={token}
+                  target={{ kind: "core", teacher }} reauthenticate={reauthenticate}
+                  refusal={downloadRefusal(teacherRecord.value.exportable, teacherRecord.value.consent)} />}
                 <Core key={teacher} token={token} teacher={teacher} reauthenticate={reauthenticate} />
               </>
             ) : (

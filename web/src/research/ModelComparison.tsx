@@ -225,6 +225,11 @@ export function ModelComparison({ token, reauthenticate, openWorksheet }: {
                   包含老師留言（可能含個資）
                 </label>
                 <button type="button" disabled={saving} onClick={download}>下載 CSV</button>
+                {(data.not_exported ?? 0) > 0 && (
+                  <span className="research-muted">
+                    CSV 不含 {count.format(data.not_exported ?? 0)} 筆：老師沒有同意研究使用，或還沒有回答。
+                  </span>
+                )}
               </div>
               {downloadError && <p className="research-error" role="alert">{downloadError}</p>}
               <p className="research-muted">預設不計入主持人與工作人員帳號、後台測試呼叫，以及標記為不列入比較的輪次。門檻是先訂的顯示標準，達到不代表有統計顯著。</p>

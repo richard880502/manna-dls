@@ -1,6 +1,6 @@
 // The research dashboard's pure helpers: where the PI is (and how the address says it), the
 // worksheet table's sorting and search, and the 製作歷程 grouped by day. No DOM, so tested alone.
-import type { Entry, Teacher, Worksheet } from "./client";
+import type { Consent, Entry, Teacher, Worksheet } from "./client";
 
 export type View = "list" | "graph" | "models";
 export type Section = "worksheets" | "core";
@@ -59,6 +59,22 @@ export function experienceFull(teacher: Teacher): string {
       + ` · TALIS ${teacher.exp_talis} · VITAE ${teacher.exp_vitae} · ${teacher.exp_10yr}`;
   }
   return teacher.experience_legacy ? `年資未補填（舊答案 ${teacher.experience_legacy} 年）` : "年資未填";
+}
+
+/** #710: a teacher's answer on research use, for their page; null from a server that does not send it. */
+export function consentText(teacher: Teacher): string | null {
+  if (!teacher.consent) return null;
+  if (teacher.consent === "pending") return "還沒回答";
+  const day = teacher.consent_at ? `，${dayOf(teacher.consent_at).replaceAll("-", "/")}` : "";
+  return `${teacher.consent === "agreed" ? "同意" : "不同意"}（第 ${teacher.consent_version} 版${day}）`;
+}
+
+/** #710: why a teacher's records cannot be downloaded, or null when they can. */
+export function downloadRefusal(exportable: boolean | undefined, consent?: Consent): string | null {
+  if (exportable !== false) return null;
+  if (consent === "pending") return "這位老師還沒有回答是否同意研究使用，所以不能下載。";
+  if (consent === "declined") return "這位老師沒有同意把資料用於研究，所以不能下載。";
+  return "這位老師沒有同意研究使用，或還沒有回答，所以不能下載。";
 }
 
 /** Whether a teacher's research ID contains the search text (case and surrounding spaces ignored). */

@@ -2,9 +2,11 @@ import { describe, expect, it } from "vitest";
 import type { Entry, Teacher, Worksheet } from "../research/client";
 import {
   DEFAULT_SORT,
+  consentText,
   dateTimeOf,
   dayLabel,
   dayOf,
+  downloadRefusal,
   duration,
   experienceFull,
   experienceShort,
@@ -118,6 +120,25 @@ it.each([
   [{}, "年資未填"],
 ] as const)("experienceShort for %j", (extra, expected) => {
   expect(experienceShort(teacher(extra))).toBe(expected);
+});
+
+it.each([
+  [{ consent: "agreed", consent_version: 2, consent_at: "2026-12-27T16:30:00Z" }, "同意（第 2 版，2026/12/28）"],
+  [{ consent: "declined", consent_version: 1, consent_at: "2026-12-01T02:00:00Z" }, "不同意（第 1 版，2026/12/01）"],
+  [{ consent: "pending", consent_version: null, consent_at: null }, "還沒回答"],
+  [{}, null],
+] as const)("consentText for %j", (extra, expected) => {
+  expect(consentText(teacher(extra))).toBe(expected);
+});
+
+it.each([
+  [undefined, undefined, null],
+  [true, "pending", null],
+  [false, "pending", "這位老師還沒有回答是否同意研究使用，所以不能下載。"],
+  [false, "declined", "這位老師沒有同意把資料用於研究，所以不能下載。"],
+  [false, undefined, "這位老師沒有同意研究使用，或還沒有回答，所以不能下載。"],
+] as const)("downloadRefusal for exportable %s and consent %s", (exportable, consent, expected) => {
+  expect(downloadRefusal(exportable, consent)).toBe(expected);
 });
 
 describe("experienceFull", () => {
