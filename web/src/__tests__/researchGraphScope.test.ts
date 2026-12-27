@@ -120,6 +120,33 @@ describe("shown: focus", () => {
   });
 });
 
+describe("shown: exportableOnly", () => {
+  const graph: Graph = {
+    nodes: [
+      { ...node("teacher:1", "teacher", 1, "2026-09-01T00:00:00Z"), exportable: true },
+      { ...node("teacher:2", "teacher", 2, "2026-09-01T00:00:00Z"), exportable: false },
+      { ...node("worksheet:3", "worksheet", 2, "2026-09-01T00:00:00Z"), exportable: false },
+      node("material:4", "platform_material", null, "2026-09-01T00:00:00Z"),
+    ],
+    edges: [
+      edge("teacher:2", "worksheet:3", "own", "2026-09-01T00:00:00Z"),
+      edge("worksheet:3", "material:4", "use", "2026-09-01T00:00:00Z"),
+      edge("teacher:1", "material:4", "save", "2026-09-01T00:00:00Z"),
+    ],
+  };
+  const scope = buildModel(graph);
+
+  it("draws every point until asked", () => {
+    expect(shown(scope, defaultFilters()).nodes).toHaveLength(4);
+  });
+
+  it("leaves out points that cannot be exported and their edges, the focus too", () => {
+    const result = shown(scope, { ...defaultFilters(), exportableOnly: true }, "worksheet:3");
+    expect(result.nodes.map((n) => n.id)).toEqual(["teacher:1", "material:4"]);
+    expect(result.edges.map((e) => e.kind)).toEqual(["save"]);
+  });
+});
+
 describe("lineageDepth", () => {
   it("walks remix and compose in both directions from the focus", () => {
     const graph: Graph = {

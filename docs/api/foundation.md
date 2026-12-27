@@ -76,6 +76,7 @@ interface CoreAssistOutput { level: 1 | 2 | 3; text: string; }
 | GET | `/api/auth/config` | – | `{ google: boolean, registration_open: boolean }`（見「Google 登入」） |
 | GET | `/api/auth/google/start`、`/api/auth/google/callback` | – | 整頁導向（見「Google 登入」） |
 | POST | `/api/auth/google/finish`、`/api/auth/google/register` | 見「Google 登入」 | `{ token, teacher }` 或 `{ needs_registration: true }` |
+| GET | `/api/research-statement` | – | `{ statement: ResearchStatement \| null }`（見「研究說明與研究同意」） |
 
 ### 教師
 | 方法 | 路徑 | 請求 | 回應 |
@@ -374,11 +375,14 @@ callback 拿到 `sub` 後依序判斷：
 
 ## 註冊
 
-`POST /api/auth/google/register`，body `{ school_track: "general" | "vocational" | "comprehensive"; display_name?: string; public_name?: string }`，要帶註冊票 cookie（`public_name` 規則同 `PUT /api/me/public-name`）。
+`POST /api/auth/google/register`，body `{ school_track: "general" | "vocational" | "comprehensive"; terms_version: "YYYY-MM-DD"; display_name?: string; public_name?: string; research_consent?: { agreed: boolean; version_no: number } }`，要帶註冊票 cookie（`public_name` 規則同 `PUT /api/me/public-name`）。
 
-- `school_track` 必填（一般、技職、綜高三選一），之後要改得找主持人；沒帶或值不對 → 400。`display_name`（稱呼）選填，規則和 `PUT /api/me/display-name` 相同（最多 20 字，不能有換行或控制字元）→ 400。**這兩項先檢查，填錯不會用掉票。**
+- `school_track` 必填（一般、技職、綜高三選一），之後要改得找主持人；沒帶或值不對 → 400。`display_name`（稱呼）選填，規則和 `PUT /api/me/display-name` 相同（最多 20 字，不能有換行或控制字元）→ 400。
+- `terms_version` 必填，是她同意的服務條款的日期（issue #710）；沒帶或不是日期 → 400「請先同意服務條款。」。
+- `research_consent` 是研究同意那一格有沒有勾（`agreed`）和她看到的是哪一版研究說明；還沒發布研究說明、畫面上沒有這一格時不送，帳號就是「還沒回答」。沒有這一版 → 400（見「研究說明與研究同意」）。
+- **表單填錯都不會用掉票**：前面幾項在用票之前檢查，研究說明的版本不對時整個交易取消，票還能再用。
 - 票已用過、過期、不是註冊票 → 401。「開放註冊」在發票之後被關掉 → 403（票不作廢，重新開放後還能用）。這個 Google 帳戶同時已在另一個分頁註冊完成 → 409。
-- 建帳號：`role = teacher`、`consent_scope = pending`、`identity_map` 一列（`google_sub_hash`、加密的 Email）。研究編號沿用 `T-{西元年}-{流水號}`，年份用台灣時間，流水號三位數起（`T-2026-001`），取同一年現有最大號＋1；在交易裡用 advisory lock，同時註冊不會撞號。
+- 建帳號：`role = teacher`、`terms_version` 與 `terms_accepted_at`、`identity_map` 一列（`google_sub_hash`、加密的 Email），有回答研究同意時再加 `research_consents` 一列（`source = 'register'`）。研究編號沿用 `T-{西元年}-{流水號}`，年份用台灣時間，流水號三位數起（`T-2026-001`），取同一年現有最大號＋1；在交易裡用 advisory lock，同時註冊不會撞號。
 - 帳號只在這一步建立，和 session 同一個交易：不會留下半途而廢的帳號。成功回 `{ token, teacher }`，票作廢並清掉 cookie。
 
 ## 存什麼
@@ -389,6 +393,7 @@ callback 拿到 `sub` 後依序判斷：
 | `identity_map.email_enc` | Google 回的 Email（轉小寫），AES-256-GCM（`IDENTITY_KEY`，每筆隨機 nonce；格式：版本位元組＋12 位元組 nonce＋密文） |
 | `identity_map.assigned_email_enc` | 主持人指定、還沒有人用來登入的 Email，同樣加密；綁定成功就清掉 |
 | `teachers.disabled_at` | 停用時間 |
+| `teachers.terms_version`、`terms_accepted_at` | 註冊時同意的服務條款是哪一版、什麼時候同意；#710 之前的帳號和 `PI-001` 是 null |
 | `login_tickets` | 一次性票的雜湊、種類、帳號或（註冊票）`sub` 雜湊與加密的 Email、到期與使用時間 |
 
 - 移除沒用到的 `identity_map.google_sub_enc`、`name_enc`。
@@ -412,7 +417,7 @@ callback 拿到 `sub` 後依序判斷：
 ## 前端
 
 - **登入頁 `/login`**：先讀 `GET /api/auth/config`。`google: true` 時主按鈕是依 Google 品牌規範的「使用 Google 帳戶繼續」（白底、灰框、四色 G，`web/src/components/GoogleButton.tsx`），開放註冊時不顯示任何說明，關閉註冊時顯示「目前不開放註冊，只有已經有帳號的老師可以登入。」，之後只放「隱私說明」連結（issue #589）。`google: false` 時顯示「目前無法登入：這個站還沒有設定 Google 登入。請聯絡計畫團隊。」；讀不到這個端點時顯示「連不上伺服器，請稍後重新整理再試。」。`?error=` 依上表顯示中文說明（`web/src/lib/googleLogin.ts`）；`?next=` 照伺服器的規則檢查後帶給 Google 登入。標題下「第一次來？先看看蔓娜是什麼。」的「蔓娜是什麼」打開「關於蔓娜」彈出視窗；這個瀏覽器沒看過時，視窗自己打開，但網址帶 `?error=` 或有登入過期等訊息時不自己打開。
-- **`/login/google`**：呼叫一次 `finish`（React 重跑 effect 也只呼叫一次，票只能用一次）。已有帳號：存 token 後進 `next`（`/dashboard` 是獨立頁面，整頁導過去）。新帳號：「完成註冊」畫面——學校類型（普高／技高／綜高，必選）、稱呼（選填）、隱私說明摘要與完整說明的連結；送出後進首頁。票過期或被拒時顯示伺服器的訊息和「回到登入頁」。
+- **`/login/google`**：呼叫一次 `finish`（React 重跑 effect 也只呼叫一次，票只能用一次）。已有帳號：存 token 後進 `next`（`/dashboard` 是獨立頁面，整頁導過去）。新帳號：「完成註冊」畫面——學校類型（普高／技高／綜高，必選）、稱呼（選填）、同意服務條款（必勾）、研究同意（選填，預設不勾，發布過研究說明才顯示）、隱私說明摘要與完整說明的連結；送出後進首頁。票過期或被拒時顯示伺服器的訊息和「回到登入頁」。
 - **隱私說明 `/privacy`**：不需登入，Google 的 OAuth 同意畫面也連到這頁。存了什麼（Email 加密、只有主持人看得到；Google 帳戶編號的雜湊；研究編號、學校類型、稱呼；備課內容，研究資料只用研究編號）、不存什麼（姓名、頭像、Google 密碼；只向 Google 要 Email 與帳戶編號）、聯絡與刪除方式（寫信給計畫聯絡窗口 `CONTACT_EMAIL`，`web/src/lib/contact.ts`；IRB 要求列出，issue #547）。
 - **關於蔓娜 `/about`**：不需登入（issue #547），第一次來的老師先知道這是什麼平台。內容是主持人提供的介紹文字與聯絡方式（同 `web/src/lib/contact.ts`）；頁尾在未登入時放「用 Google 帳號登入」（Google 登入沒設定時改成「前往登入頁」），已登入時放「回到 Manna」，另有隱私說明的連結。隱私說明頁尾連到這頁。
 - **「關於蔓娜」彈出視窗**（issue #631）：介紹文字與 `/about` 相同（`web/src/components/about/AboutText.tsx`），按「知道了」、「關閉」、Escape 或視窗外關掉。沒看過的瀏覽器在登入頁與首頁 `/`（已經登入的老師）自己打開一次，其他頁不會；關掉就在 `localStorage` 記 `manna.aboutSeen=1`（瀏覽器擋住儲存時只記到重新整理前）。之後可從登入頁的「蔓娜是什麼」或帳號選單的「關於蔓娜」再打開。
@@ -427,6 +432,27 @@ callback 拿到 `sub` 後依序判斷：
 - **學校的 Google Workspace 帳號**：學校管理員可能擋掉第三方應用程式，這時請老師改用個人 Google 帳戶。
 - **關閉註冊時加不了新人**：邀請碼移除後，帳號只能由 Google 註冊建立；「指定 Google Email」只能指向已經存在的帳號。「開放註冊」關著時要加新的老師，得先暫時打開。
 - **沒設 Google 就沒有人能登入**：本機開發也要有一個重新導向到 `http://localhost:5173/api/auth/google/callback` 的 OAuth 用戶端（見 README）。
+
+---
+
+# 研究說明與研究同意（issue #710）
+
+主持人在後台發布「研究說明」，老師看過後決定要不要讓自己的資料用於研究。同不同意、有沒有回答，網站的功能都一樣，只影響研究資料的匯出（見 [worksheets.md](worksheets.md)「學習單製作歷程（研究儀表板）」）。Migration `0139_research_consent.sql`；規則在 `api/src/research_consent.rs`。
+
+- **研究說明**（`research_statements`）：每發布一次就是新的一版，已發布的不能改也不能刪。第一版發布之前，不問任何人，匯出照舊。
+- **研究同意**（`research_consents`）：每次回答加一列，不修改舊的，以最新一列為準：`agreed` 同意、`declined` 不同意；一列都沒有是 `pending`（還沒回答）。發布新的一版不會讓之前的回答失效。
+- **在哪裡回答**（`source`）：註冊時（`register`，沒勾就記為不同意，之後不再問）、首頁的視窗（`prompt`，還沒回答的帳號；關掉不算回答）、個人設定（`settings`，隨時可以改）。
+- view `teacher_research_consent` 是唯一算「目前狀態」和「能不能匯出」（`exportable`：最新的回答是同意，或還沒有任何一版研究說明）的地方。`teachers.consent_scope` 沒有用到。
+
+型別：`ResearchStatement` = `{ version_no: number; body: string; published_at: string }`；`MyResearchConsent` = `{ status: "pending" | "agreed" | "declined"; decided_at: string | null; version_no: number | null; statement: ResearchStatement | null }`（`version_no` 是她回答的那一版，`statement` 是目前這一版）。
+
+| 方法 | 路徑 | 請求 | 回應 |
+|---|---|---|---|
+| GET | `/api/research-statement` | – | `{ statement: ResearchStatement \| null }`：目前這一版。不需登入（註冊畫面要用） |
+| GET | `/api/me/research-consent` | – | `MyResearchConsent`；任何已登入的帳號 |
+| PUT | `/api/me/research-consent` | `{ agreed: boolean; version_no: number; source: "prompt" \| "settings" }` | `MyResearchConsent`。`version_no` 是她看到的那一版，任何發布過的版本都收；沒有這一版 → 400「找不到這一版研究說明，請重新整理頁面再選一次。」。和最新的回答完全相同（同一版、同一個答案）時不多寫一列 |
+| GET | `/api/admin/research-statements` | – | `{ items: Array<ResearchStatement & { published_by: string }>; counts: { agreed; declined; pending } }`：每一版，新的在前（`published_by` 是研究編號）；`counts` 算沒刪除、沒停用的帳號。只有主持人 |
+| POST | `/api/admin/research-statements` | `{ body: string }` | 201，新的一版。去頭尾空白；空白 → 400，超過 10,000 字 → 400，和目前這一版相同 → 409。同時發布時一個一個來，版號不會重複。只有主持人 |
 
 ---
 

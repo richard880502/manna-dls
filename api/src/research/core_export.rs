@@ -10,7 +10,7 @@ use chrono::{DateTime, Utc};
 use serde::Deserialize;
 use serde_json::json;
 
-use super::{Access, Page, MAX_EXPORT};
+use super::{export_consent, Access, Consent, Page, MAX_EXPORT};
 use crate::auth::sha256_hex;
 use crate::error::{ApiPath, ApiQuery, AppError, AppResult};
 use crate::AppState;
@@ -72,6 +72,8 @@ struct ExportMeta {
     exported_at: DateTime<Utc>,
     offset: i32,
     next_offset: Option<i32>,
+    #[serde(flatten)]
+    consent: Consent,
 }
 
 pub(super) async fn download(
@@ -90,6 +92,7 @@ pub(super) async fn download(
     let Some(research_id) = research_id else {
         return Err(AppError::not_found("找不到這位老師。"));
     };
+    let consent = export_consent(&access.reader, teacher_id).await?;
     let (offset, limit) = Page {
         offset: query.offset,
         limit: query.limit,
@@ -122,6 +125,7 @@ pub(super) async fn download(
         exported_at: Utc::now(),
         offset,
         next_offset,
+        consent,
     };
     let format = query.format;
     let bytes = tokio::task::spawn_blocking(move || make(format, meta, rows))
@@ -161,7 +165,7 @@ pub(super) async fn download(
     Ok(response)
 }
 
-const COLUMN_COUNT: usize = 20;
+const COLUMN_COUNT: usize = 22;
 
 const COLUMNS: [&str; COLUMN_COUNT] = [
     "teacher_research_id",
@@ -184,6 +188,8 @@ const COLUMNS: [&str; COLUMN_COUNT] = [
     "answer_version",
     "exported_by",
     "exported_at",
+    "consent_version",
+    "consent_at",
 ];
 
 fn cells(meta: &ExportMeta, row: &ExportRow) -> [String; COLUMN_COUNT] {
@@ -211,6 +217,11 @@ fn cells(meta: &ExportMeta, row: &ExportRow) -> [String; COLUMN_COUNT] {
         int4(row.answer_version),
         meta.exported_by.clone(),
         meta.exported_at.to_rfc3339(),
+        int4(meta.consent.consent_version),
+        meta.consent
+            .consent_at
+            .map(|at| at.to_rfc3339())
+            .unwrap_or_default(),
     ]
 }
 

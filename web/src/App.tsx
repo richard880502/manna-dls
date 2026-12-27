@@ -30,6 +30,8 @@ import { DraftReviewOpenPage, DraftReviewPage } from "./pages/DraftReviewPage";
 import { PrepListPage } from "./pages/PrepListPage";
 import { PrepSessionPage } from "./pages/PrepSessionPage";
 import { PrivacyPage } from "./pages/PrivacyPage";
+import { ResearchInfoPage } from "./pages/ResearchInfoPage";
+import { TermsPage } from "./pages/TermsPage";
 import { RecordIndexPage } from "./pages/RecordIndexPage";
 import { ReferencePage } from "./pages/ReferencePage";
 import { RemotePage } from "./pages/RemotePage";
@@ -85,6 +87,9 @@ export function AppRoutes() {
       {/* Google sends the browser back here (through the API) with a one-time ticket cookie. */}
       <Route path="/login/google" element={<GoogleLoginPage />} />
       <Route path="/privacy" element={<PrivacyPage />} />
+      {/* Read before an account exists (#710). */}
+      <Route path="/terms" element={<TermsPage />} />
+      <Route path="/research-info" element={<ResearchInfoPage />} />
       {/* No sign-in needed: what the site is, for a teacher who comes for the first time (#547). */}
       <Route path="/about" element={<AboutPage />} />
       {/* Phone remote opened from the QR code: no teacher login, run-scoped token only. */}

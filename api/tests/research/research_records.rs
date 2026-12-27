@@ -37,6 +37,7 @@ async fn a_teacher_or_worksheet_opens_on_its_own_and_each_read_is_logged() {
     assert_eq!(body["title"], json!("Water cycle"));
     assert_eq!(body["teacher_id"], json!(teacher));
     assert_eq!(body["teacher_research_id"], json!("T-RECORD"));
+    assert_eq!(body["exportable"], json!(true));
     assert_eq!(body["version_count"], json!(0));
 
     // Missing records are 404 and leave no log row.

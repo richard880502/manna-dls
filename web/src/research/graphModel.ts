@@ -22,6 +22,8 @@ export interface GraphNode {
   teacher_id: number | null;
   created_at: string;
   deleted: boolean;
+  /** #710: false when its teacher has not agreed to research use; missing (an older server) means yes. */
+  exportable?: boolean;
 }
 /** From the work that refers to the one referred to; `own`, `save` and `sticker` start at a teacher. */
 export interface GraphEdge {
@@ -210,19 +212,25 @@ export interface Filters {
   edgeKinds: ReadonlySet<EdgeKind>;
   /** Deleted worksheets, units, lessons and 課堂活動, withdrawn resources: off by default. */
   showDeleted: boolean;
+  /** #710: leaves out every point that may not be in a downloaded picture: off by default. */
+  exportableOnly: boolean;
   /** Only what was made on or before this day (YYYY-MM-DD); null draws every day. */
   until: string | null;
 }
 export const defaultFilters = (): Filters => ({
-  nodeKinds: new Set(NODE_ORDER), edgeKinds: new Set(EDGE_ORDER), showDeleted: false, until: null,
+  nodeKinds: new Set(NODE_ORDER), edgeKinds: new Set(EDGE_ORDER), showDeleted: false, exportableOnly: false,
+  until: null,
 });
 
 const madeBy = (created: string, until: string | null) => until === null || dayOf(created) <= until;
 
+/** Whether a downloaded picture may show the point (#710). */
+export const canExport = (node: GraphNode) => node.exportable !== false;
+
 /** The focus (the teacher or worksheet a scoped graph is about) is drawn even when deleted. */
 export const nodeShown = (node: GraphNode, filters: Filters, focus: string | null = null) =>
   filters.nodeKinds.has(node.kind) && (filters.showDeleted || !node.deleted || node.id === focus)
-  && madeBy(node.created_at, filters.until);
+  && (!filters.exportableOnly || canExport(node)) && madeBy(node.created_at, filters.until);
 
 /** Which of the laid-out points and edges are drawn under the filters. An edge needs both ends. */
 export function shown(scope: { nodes: GraphNode[]; edges: ModelEdge[] }, filters: Filters, focus: string | null = null) {

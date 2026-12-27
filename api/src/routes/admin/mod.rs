@@ -12,6 +12,7 @@ pub mod blind_test;
 mod core_examples;
 mod imports;
 mod prompts;
+pub mod research_statements;
 mod settings;
 
 pub use accounts::{

@@ -253,23 +253,26 @@ pub(crate) async fn sub_hash_taken(
     Ok(taken)
 }
 
-/// A new teacher account.
+/// A new teacher account; `terms_version` is the 服務條款 it was registered with.
 pub(crate) async fn insert_teacher(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     research_id: &str,
     track: &str,
     display_name: Option<&str>,
     public_name: Option<&str>,
+    terms_version: &str,
 ) -> sqlx::Result<Teacher> {
     let teacher: Teacher = sqlx::query_as(&format!(
-        "INSERT INTO teachers (research_id, school_track, role, display_name, public_name)
-         VALUES ($1, $2, 'teacher', $3, $4) RETURNING {}",
+        "INSERT INTO teachers (research_id, school_track, role, display_name, public_name,
+                               terms_version, terms_accepted_at)
+         VALUES ($1, $2, 'teacher', $3, $4, $5, now()) RETURNING {}",
         auth::TEACHER_COLUMNS
     ))
     .bind(research_id)
     .bind(track)
     .bind(display_name)
     .bind(public_name)
+    .bind(terms_version)
     .fetch_one(&mut **tx)
     .await?;
     Ok(teacher)

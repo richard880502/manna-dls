@@ -250,6 +250,32 @@ pub fn session_id(session: &Value) -> i64 {
 }
 
 impl TestApp {
+    /// The PI publishes a 研究說明; its version number.
+    pub async fn publish_statement(&self, pi: &str, body: &str) -> i64 {
+        let (s, v) = self
+            .post(
+                "/api/admin/research-statements",
+                Some(pi),
+                json!({ "body": body }),
+            )
+            .await;
+        assert_eq!(s, StatusCode::CREATED, "{v}");
+        v["version_no"].as_i64().unwrap()
+    }
+
+    /// Answers the 研究同意 question in 個人設定; her state after it.
+    pub async fn research_consent(&self, token: &str, version_no: i64, agreed: bool) -> Value {
+        let (s, v) = self
+            .put(
+                "/api/me/research-consent",
+                Some(token),
+                json!({ "agreed": agreed, "version_no": version_no, "source": "settings" }),
+            )
+            .await;
+        assert_eq!(s, StatusCode::OK, "{v}");
+        v
+    }
+
     /// A session from pasted material, first turn `kind`.
     pub async fn pasted_session(&self, token: &str, kind: &str, marker: &str) -> Value {
         self.create_prep_session(

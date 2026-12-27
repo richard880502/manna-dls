@@ -8,6 +8,16 @@ import { baseRoutes, mockApi, renderApp, respond, signIn } from "../test/mockApi
 
 const LIST = "/api/announcements";
 const SEEN = "/api/announcements/seen";
+const CONSENT = "/api/me/research-consent";
+/** A teacher who has not answered the published 研究說明 (#710). */
+const ASKED = {
+  [`GET ${CONSENT}`]: {
+    status: "pending",
+    decided_at: null,
+    version_no: null,
+    statement: { version_no: 1, body: "研究目的", published_at: "2026-12-20T02:00:00Z" },
+  },
+};
 
 // Each test uses its own ids: what was closed is remembered for as long as the module lives.
 const item = (id: number, extra: Partial<Announcement> = {}): Announcement => ({
@@ -96,6 +106,28 @@ describe("首頁的更新公告", () => {
     await user.click(within(about).getByRole("button", { name: "知道了" }));
     await findDialog();
     expect(screen.getAllByRole("dialog")).toHaveLength(1);
+  });
+
+  it("waits until the research question is answered or put off, and that waits for 「關於蔓娜」", async () => {
+    window.localStorage.removeItem(ABOUT_SEEN_KEY);
+    const { api, user } = open("/", [item(45)], ASKED);
+    const about = await screen.findByRole("dialog", { name: "關於蔓娜" });
+    await waitFor(() => expect(api.callsTo("GET", CONSENT)).toHaveLength(1));
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    await user.click(within(about).getByRole("button", { name: "知道了" }));
+    const research = await screen.findByRole("dialog", { name: "研究資料使用" });
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    await user.click(within(research).getByRole("button", { name: "之後再說" }));
+    await findDialog();
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    expect(api.callsTo("PUT", CONSENT)).toHaveLength(0);
+  });
+
+  it("opened from the bell, asks nothing about research", async () => {
+    const { api, user } = open("/?announcement=47", [item(47)], ASKED);
+    await user.click((await findDialog()).getByRole("button", { name: "知道了" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(api.callsTo("GET", CONSENT)).toHaveLength(0);
   });
 
   it("opens the one a bell line names from another page, and nothing else", async () => {

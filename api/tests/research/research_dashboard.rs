@@ -310,12 +310,12 @@ async fn the_reader_serves_real_history_and_writes_audit_and_checksum_rows() {
             let text = String::from_utf8_lossy(&raw.body);
             let mut lines = text.lines();
             assert!(lines.next().unwrap().ends_with(
-                "exported_at,teaching_start_year,teaching_break_years,experience_years,exp_talis,exp_vitae,exp_10yr"
+                "exported_at,teaching_start_year,teaching_break_years,experience_years,exp_talis,exp_vitae,exp_10yr,consent_version,consent_at"
             ));
             assert!(lines
                 .next()
                 .unwrap()
-                .ends_with(&format!(",{},1,8,6+,8-15,0-10", now - 9)));
+                .ends_with(&format!(",{},1,8,6+,8-15,0-10,,", now - 9)));
             assert!(!text.contains(marker));
         }
     }
@@ -467,7 +467,7 @@ async fn revision_help_appears_on_applicable_converted_worksheets_once() {
 }
 
 /// The columns the CoRe export lists, in the contract's order.
-const CORE_CELL_COLUMNS: [&str; 20] = [
+const CORE_CELL_COLUMNS: [&str; 22] = [
     "teacher_research_id",
     "unit_id",
     "unit_title",
@@ -488,6 +488,8 @@ const CORE_CELL_COLUMNS: [&str; 20] = [
     "answer_version",
     "exported_by",
     "exported_at",
+    "consent_version",
+    "consent_at",
 ];
 
 /// Writes one CoRe cell (Q1) for `token` and asks Manna for help with it at layer 1, so the

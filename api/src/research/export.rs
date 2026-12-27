@@ -8,7 +8,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use zip::write::SimpleFileOptions;
 
-use super::{worksheet_exists, Access, Page, MAX_EXPORT};
+use super::{export_consent, worksheet_owner, Access, Consent, Page, MAX_EXPORT};
 use crate::auth::sha256_hex;
 use crate::error::{ApiPath, ApiQuery, AppError, AppResult};
 use crate::AppState;
@@ -63,6 +63,8 @@ struct ExportMeta {
     next_offset: Option<i32>,
     /// The worksheet owner's years of teaching as of the export (#287), from `research.teachers`.
     teacher: TeacherExperience,
+    #[serde(flatten)]
+    consent: Consent,
 }
 
 /// P1 as answered and the research groupings; all null until the teacher gives a start year.
@@ -82,7 +84,8 @@ pub(super) async fn download(
     ApiPath(id): ApiPath<i64>,
     ApiQuery(query): ApiQuery<Query>,
 ) -> AppResult<Response> {
-    worksheet_exists(&access.reader, id).await?;
+    let owner = worksheet_owner(&access.reader, id).await?;
+    let consent = export_consent(&access.reader, owner).await?;
     let (offset, limit) = Page {
         offset: query.offset,
         limit: query.limit,
@@ -107,12 +110,11 @@ pub(super) async fn download(
     }
     let count = rows.len() as i32;
     let teacher = sqlx::query_as(
-        "SELECT t.teaching_start_year, t.teaching_break_years, t.experience_years,
-                t.exp_talis, t.exp_vitae, t.exp_10yr
-           FROM research.worksheets w JOIN research.teachers t ON t.id = w.teacher_id
-          WHERE w.id = $1",
+        "SELECT teaching_start_year, teaching_break_years, experience_years,
+                exp_talis, exp_vitae, exp_10yr
+           FROM research.teachers WHERE id = $1",
     )
-    .bind(id)
+    .bind(owner)
     .fetch_optional(&access.reader)
     .await?
     .unwrap_or_default();
@@ -123,6 +125,7 @@ pub(super) async fn download(
         offset,
         next_offset,
         teacher,
+        consent,
     };
     let format = query.format;
     let bytes = tokio::task::spawn_blocking(move || make(format, meta, rows))
@@ -155,7 +158,7 @@ pub(super) async fn download(
     Ok(response)
 }
 
-const COLUMN_COUNT: usize = 14;
+const COLUMN_COUNT: usize = 16;
 
 const COLUMNS: [&str; COLUMN_COUNT] = [
     "worksheet_id",
@@ -172,6 +175,8 @@ const COLUMNS: [&str; COLUMN_COUNT] = [
     "exp_talis",
     "exp_vitae",
     "exp_10yr",
+    "consent_version",
+    "consent_at",
 ];
 
 fn cells(meta: &ExportMeta, row: &ExportRow) -> [String; COLUMN_COUNT] {
@@ -192,6 +197,11 @@ fn cells(meta: &ExportMeta, row: &ExportRow) -> [String; COLUMN_COUNT] {
         teacher.exp_talis.clone().unwrap_or_default(),
         teacher.exp_vitae.clone().unwrap_or_default(),
         teacher.exp_10yr.clone().unwrap_or_default(),
+        number(meta.consent.consent_version),
+        meta.consent
+            .consent_at
+            .map(|at| at.to_rfc3339())
+            .unwrap_or_default(),
     ]
 }
 

@@ -2,6 +2,7 @@ import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import { TOKEN_STORAGE_KEY } from "../lib/storage";
+import { TERMS_VERSION } from "../lib/terms";
 import { baseRoutes, config, mockApi, renderApp, respond, signIn, teacher } from "../test/mockApi";
 import { openAccountMenu } from "../test/menus";
 
@@ -133,6 +134,7 @@ describe("Google sign-in", () => {
 
     await user.click(screen.getByRole("radio", { name: "技高（技術型高中）" }));
     await user.type(screen.getByLabelText("稱呼（選填）"), " 林老師 ");
+    await user.click(screen.getByRole("checkbox", { name: "我同意服務條款（必填）" }));
     await user.click(screen.getByRole("button", { name: "完成註冊" }));
 
     // A new account goes on to the welcome steps (#313 B), not straight home.
@@ -140,6 +142,7 @@ describe("Google sign-in", () => {
     expect(api.lastBody("POST", "/api/auth/google/register")).toEqual({
       school_track: "vocational",
       display_name: "林老師",
+      terms_version: TERMS_VERSION,
     });
     expect(window.localStorage.getItem(TOKEN_STORAGE_KEY)).toBe("tok-new");
   });
@@ -156,11 +159,13 @@ describe("Google sign-in", () => {
 
     await user.click(screen.getByRole("radio", { name: "普高（普通型高中）" }));
     await user.type(screen.getByLabelText("公開名稱（選填）"), " 王老師 ");
+    await user.click(screen.getByRole("checkbox", { name: "我同意服務條款（必填）" }));
     await user.click(screen.getByRole("button", { name: "完成註冊" }));
     expect(await screen.findByRole("heading", { name: "歡迎來到 Manna", level: 1 })).toBeInTheDocument();
     expect(api.lastBody("POST", "/api/auth/google/register")).toEqual({
       school_track: "general",
       public_name: "王老師",
+      terms_version: TERMS_VERSION,
     });
   });
 
@@ -175,9 +180,13 @@ describe("Google sign-in", () => {
     const user = userEvent.setup();
     renderApp("/login/google");
     await user.click(await screen.findByRole("radio", { name: "普高（普通型高中）" }));
+    await user.click(screen.getByRole("checkbox", { name: "我同意服務條款（必填）" }));
     await user.click(screen.getByRole("button", { name: "完成註冊" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("登入已逾時或已使用過");
-    expect(api.lastBody("POST", "/api/auth/google/register")).toEqual({ school_track: "general" });
+    expect(api.lastBody("POST", "/api/auth/google/register")).toEqual({
+      school_track: "general",
+      terms_version: TERMS_VERSION,
+    });
     expect(screen.getByRole("link", { name: /回到登入頁/ })).toHaveAttribute("href", "/login");
     expect(screen.queryByRole("button", { name: "完成註冊" })).not.toBeInTheDocument();
     expect(window.localStorage.getItem(TOKEN_STORAGE_KEY)).toBeNull();
@@ -201,6 +210,19 @@ describe("Google sign-in", () => {
     expect(await screen.findByRole("heading", { name: "隱私說明" })).toBeInTheDocument();
     expect(screen.getByText(/你的 Google 密碼/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "回到登入頁" })).toHaveAttribute("href", "/login");
+  });
+
+  it("the privacy page explains research use once a 研究說明 is published", async () => {
+    mockApi({
+      "GET /api/config": config(),
+      "GET /api/research-statement": {
+        statement: { version_no: 1, body: "研究目的", published_at: "2026-12-20T02:00:00Z" },
+      },
+    });
+    renderApp("/privacy");
+    expect(await screen.findByRole("heading", { name: "研究使用" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "研究說明" })).toHaveAttribute("href", "/research-info");
+    expect(screen.getByRole("link", { name: "服務條款" })).toHaveAttribute("href", "/terms");
   });
 
   it("shows the about page without signing in, with the Google sign-in and the privacy page", async () => {

@@ -37,6 +37,10 @@ pub struct ResultRow {
     pub thumbs_down: i64,
     pub exported: bool,
     pub edits: i64,
+    pub consent_at: Option<DateTime<Utc>>,
+    pub consent_version: Option<i32>,
+    /// Whether the CSV may carry it: the teacher agreed to research use.
+    pub exportable: bool,
 }
 
 /// One compared model of a round (`research.blind_models`).
@@ -90,7 +94,7 @@ pub struct ModelStats {
     pub mismatched: i64,
 }
 
-const CSV_HEADER: [&str; 19] = [
+const CSV_HEADER: [&str; 21] = [
     "turn_id",
     "session_id",
     "research_id",
@@ -110,6 +114,8 @@ const CSV_HEADER: [&str; 19] = [
     "exported",
     "edits",
     "mismatch",
+    "consent_version",
+    "consent_at",
 ];
 
 fn round2(value: f64) -> f64 {
@@ -248,6 +254,13 @@ pub fn stats(models: &[ModelRow], rows: &[ResultRow], f: &Filters) -> Vec<ModelS
         .collect()
 }
 
+/// The rows that count but that [`csv`] leaves out, because their teachers have not agreed.
+pub fn not_exported(rows: &[ResultRow], f: &Filters) -> usize {
+    rows.iter()
+        .filter(|row| counts(row, f) && !row.exportable)
+        .count()
+}
+
 pub fn csv(rows: &[ResultRow], models: &[ModelRow], f: &Filters, with_comments: bool) -> Vec<u8> {
     let mut header: Vec<&str> = CSV_HEADER.to_vec();
     if with_comments {
@@ -258,7 +271,7 @@ pub fn csv(rows: &[ResultRow], models: &[ModelRow], f: &Filters, with_comments: 
     for model in models {
         for row in rows
             .iter()
-            .filter(|row| row.model_id == model.id && counts(row, f))
+            .filter(|row| row.model_id == model.id && counts(row, f) && row.exportable)
         {
             let mut fields = vec![
                 row.turn_id.to_string(),
@@ -284,6 +297,10 @@ pub fn csv(rows: &[ResultRow], models: &[ModelRow], f: &Filters, with_comments: 
                 row.exported.to_string(),
                 row.edits.to_string(),
                 is_mismatch(row, model).to_string(),
+                row.consent_version
+                    .map(|version| version.to_string())
+                    .unwrap_or_default(),
+                row.consent_at.map(|at| at.to_rfc3339()).unwrap_or_default(),
             ];
             if with_comments {
                 fields.push(row.comment.clone().unwrap_or_default());
@@ -337,6 +354,9 @@ mod tests {
             thumbs_down: 0,
             exported: false,
             edits: 0,
+            consent_at: None,
+            consent_version: None,
+            exportable: true,
         }
     }
 
@@ -641,10 +661,10 @@ mod tests {
         let text = String::from_utf8(bytes[3..].to_vec()).expect("utf-8");
         let mut reader = csv::Reader::from_reader(text.as_bytes());
         let headers = reader.headers().expect("headers").clone();
-        assert_eq!(headers.len(), 20);
+        assert_eq!(headers.len(), 22);
         assert_eq!(headers.get(0), Some("turn_id"));
         assert_eq!(headers.get(18), Some("mismatch"));
-        assert_eq!(headers.get(19), Some("comment"));
+        assert_eq!(headers.get(21), Some("comment"));
         let records: Vec<csv::StringRecord> = reader
             .records()
             .map(|record| record.expect("record"))
@@ -652,8 +672,8 @@ mod tests {
         assert_eq!(records.len(), 7);
         assert_eq!(records[0].get(0), Some("1"));
         assert_eq!(records[0].get(10), Some("good"));
-        assert_eq!(records[0].get(19), Some("很好, 但是 \"太慢\""));
-        assert_eq!(records[1].get(19), Some(""));
+        assert_eq!(records[0].get(21), Some("很好, 但是 \"太慢\""));
+        assert_eq!(records[1].get(21), Some(""));
         let seventh = records
             .iter()
             .find(|record| record.get(0) == Some("7"))
@@ -662,13 +682,38 @@ mod tests {
     }
 
     #[test]
-    fn csv_without_comments_has_nineteen_columns() {
+    fn csv_leaves_out_teachers_who_have_not_agreed() {
+        let mut rows = rows();
+        rows[0].exportable = false;
+        // Not counted by the filters, so not a row the CSV leaves out.
+        rows[8].exportable = false;
+        rows[2].consent_version = Some(2);
+        rows[2].consent_at = Some(ts());
+        let f = Filters::default();
+        assert_eq!(not_exported(&rows, &f), 1);
+        let bytes = csv(&rows, &models(), &f, false);
+        let mut reader = csv::Reader::from_reader(&bytes[3..]);
+        let records: Vec<csv::StringRecord> = reader.records().map(Result::unwrap).collect();
+        let turns: Vec<&str> = records.iter().filter_map(|r| r.get(0)).collect();
+        assert_eq!(turns, ["2", "3", "4", "5", "6", "7"]);
+        assert_eq!(
+            (records[0].get(19), records[0].get(20)),
+            (Some(""), Some(""))
+        );
+        assert_eq!(records[1].get(19), Some("2"));
+        assert_eq!(records[1].get(20), Some("2025-01-01T00:00:00+00:00"));
+    }
+
+    #[test]
+    fn csv_without_comments_ends_with_the_consent() {
         let bytes = csv(&rows(), &models(), &Filters::default(), false);
         assert!(bytes.starts_with(&[0xEF, 0xBB, 0xBF]));
         let text = String::from_utf8(bytes[3..].to_vec()).expect("utf-8");
         let mut reader = csv::Reader::from_reader(text.as_bytes());
         let headers = reader.headers().expect("headers").clone();
-        assert_eq!(headers.len(), 19);
+        assert_eq!(headers.len(), 21);
         assert_eq!(headers.get(18), Some("mismatch"));
+        assert_eq!(headers.get(19), Some("consent_version"));
+        assert_eq!(headers.get(20), Some("consent_at"));
     }
 }

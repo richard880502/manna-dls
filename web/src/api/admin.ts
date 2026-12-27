@@ -1,12 +1,14 @@
 import type {
   Account,
   AdminAnnouncement,
+  AdminResearchStatements,
   AdminSettings,
   AiDailyLimit,
   AiModelRequest,
   AiModelSettings,
   AiTraffic,
   AnnouncementInput,
+  ResearchStatement,
   BlindModelTest,
   BlindRound,
   BlindTestStatus,
@@ -64,6 +66,10 @@ export const adminApi = {
     withdrawAnnouncement: (id: number) => post<AdminAnnouncement>(`/admin/announcements/${id}/withdraw`, {}),
     /** 只能刪草稿 */
     deleteAnnouncement: (id: number) => del<{ ok: true }>(`/admin/announcements/${id}`),
+    /** 研究說明：每一版，新的在前，和目前各帳號的回答 */
+    researchStatements: () => get<AdminResearchStatements>("/admin/research-statements"),
+    /** 發布新的一版；和目前這一版相同 → 409 */
+    publishResearchStatement: (body: string) => post<ResearchStatement>("/admin/research-statements", { body }),
     /** 帳號與角色：未刪除的帳號，最早加入的在前 */
     listAccounts: () => get<Account[]>("/admin/accounts"),
     /** 變更角色；對方下一次操作時生效。自己的角色、最後一位主持人 → 409 */

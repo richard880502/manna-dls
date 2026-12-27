@@ -16,6 +16,8 @@ export const REMOTE_KEY = "manna_dls_remote";
 export const NOTICE_SEEN_KEY = "manna.noticeSeen";
 /** The 「關於蔓娜」 pop-up was closed on this browser, so it no longer opens by itself. */
 export const ABOUT_SEEN_KEY = "manna.aboutSeen";
+/** The teacher and 研究說明 version the home page has asked about in this tab. */
+export const RESEARCH_ASKED_KEY = "manna.researchAsked";
 /** Who is signed in on this device, and the lessons in progress as it last saw them (offline reopening). */
 export const TEACHER_STORAGE_KEY = "manna_dls_teacher";
 export const RUN_SNAPSHOT_PREFIX = "manna_dls_run:";

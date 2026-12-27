@@ -15,7 +15,7 @@ use serde_json::{json, Value};
 use sha2::Digest;
 
 use common::google::{self, claims, set_cookie, set_cookie_line};
-use common::{err_code, TestApp};
+use common::{err_code, err_message, TestApp};
 
 async fn google_app() -> Option<(TestApp, Arc<FakeGoogle>)> {
     let fake = Arc::new(FakeGoogle::default());
@@ -137,23 +137,31 @@ async fn a_new_google_account_registers_and_comes_back_to_the_same_account() {
         "nothing is created before registering"
     );
 
-    // A school type is required; a mistake keeps the ticket.
-    for body in [json!({}), json!({ "school_track": "elementary" })] {
+    // A school type and the 服務條款 are required; a mistake keeps the ticket.
+    let terms = google::TERMS_VERSION;
+    for body in [
+        json!({ "terms_version": terms }),
+        json!({ "school_track": "elementary", "terms_version": terms }),
+        json!({ "school_track": "general", "terms_version": terms, "display_name": "a\nb" }),
+    ] {
         let (s, v) = app.google_register(Some(&ticket), body).await;
         assert_eq!(s, StatusCode::BAD_REQUEST, "{v}");
     }
-    let (s, _) = app
-        .google_register(
-            Some(&ticket),
-            json!({ "school_track": "general", "display_name": "a\nb" }),
-        )
-        .await;
-    assert_eq!(s, StatusCode::BAD_REQUEST);
+    for body in [
+        json!({ "school_track": "general" }),
+        json!({ "school_track": "general", "terms_version": "" }),
+        json!({ "school_track": "general", "terms_version": "latest" }),
+    ] {
+        let (s, v) = app.google_register(Some(&ticket), body).await;
+        assert_eq!(s, StatusCode::BAD_REQUEST, "{v}");
+        assert_eq!(err_message(&v), "請先同意服務條款。");
+    }
+    assert_eq!(teacher_count(&app).await, 0);
 
     let (s, v) = app
         .google_register(
             Some(&ticket),
-            json!({ "school_track": "vocational", "display_name": " 林老師 " }),
+            json!({ "school_track": "vocational", "display_name": " 林老師 ", "terms_version": terms }),
         )
         .await;
     assert_eq!(s, StatusCode::OK, "{v}");
@@ -172,7 +180,7 @@ async fn a_new_google_account_registers_and_comes_back_to_the_same_account() {
         "{me_body}"
     );
 
-    // What is stored: the sub's hash, the Email sealed, consent pending.
+    // What is stored: the sub's hash, the Email sealed, the terms she accepted.
     let (sub_hash, email_enc, assigned): (Option<String>, Vec<u8>, Option<Vec<u8>>) =
         sqlx::query_as(
             "SELECT google_sub_hash, email_enc, assigned_email_enc FROM identity_map
@@ -189,13 +197,16 @@ async fn a_new_google_account_registers_and_comes_back_to_the_same_account() {
         Some("new.teacher@example.com")
     );
     assert!(assigned.is_none());
-    let consent: String =
-        sqlx::query_scalar("SELECT consent_scope FROM teachers WHERE research_id = $1")
-            .bind(format!("T-{year}-001"))
-            .fetch_one(&app.db)
-            .await
-            .unwrap();
-    assert_eq!(consent, "pending");
+    let (consent, version, accepted_now): (String, String, bool) = sqlx::query_as(
+        "SELECT consent_scope, terms_version, terms_accepted_at > now() - interval '1 minute'
+           FROM teachers WHERE research_id = $1",
+    )
+    .bind(format!("T-{year}-001"))
+    .fetch_one(&app.db)
+    .await
+    .unwrap();
+    assert_eq!((consent.as_str(), version.as_str()), ("pending", terms));
+    assert!(accepted_now);
     // Nothing about the Email reached the research tables.
     let logged: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM usage_logs WHERE payload::text ILIKE '%example.com%'",
@@ -207,7 +218,7 @@ async fn a_new_google_account_registers_and_comes_back_to_the_same_account() {
 
     // The ticket is spent.
     let (s, v) = app
-        .google_register(Some(&ticket), json!({ "school_track": "general" }))
+        .google_register(Some(&ticket), google::registration())
         .await;
     assert_eq!(s, StatusCode::UNAUTHORIZED, "{v}");
 
@@ -267,7 +278,7 @@ async fn research_ids_count_up_within_the_year_without_collisions() {
         .await
         .ticket
         .unwrap();
-    let body = json!({ "school_track": "comprehensive" });
+    let body = json!({ "school_track": "comprehensive", "terms_version": google::TERMS_VERSION });
     let ((sb, vb), (sc, vc)) = tokio::join!(
         app.google_register(Some(&b), body.clone()),
         app.google_register(Some(&c), body.clone())
@@ -411,7 +422,7 @@ async fn tickets_are_single_use_and_expire() {
     let (s, _) = app.google_finish(Some(&register)).await;
     assert_eq!(s, StatusCode::UNAUTHORIZED);
     let (s, _) = app
-        .google_register(Some(&register), json!({ "school_track": "general" }))
+        .google_register(Some(&register), google::registration())
         .await;
     assert_eq!(s, StatusCode::UNAUTHORIZED);
 
@@ -422,7 +433,7 @@ async fn tickets_are_single_use_and_expire() {
         .ticket
         .unwrap();
     let (s, _) = app
-        .google_register(Some(&login), json!({ "school_track": "general" }))
+        .google_register(Some(&login), google::registration())
         .await;
     assert_eq!(s, StatusCode::UNAUTHORIZED);
     let stored: i64 =
@@ -494,7 +505,7 @@ async fn closed_registration_refuses_new_accounts_but_not_existing_ones() {
     assert_eq!(called.error().as_deref(), Some("registration_closed"));
     assert!(called.ticket.is_none());
     let (s, v) = app
-        .google_register(Some(&pending), json!({ "school_track": "general" }))
+        .google_register(Some(&pending), google::registration())
         .await;
     assert_eq!(s, StatusCode::FORBIDDEN, "{v}");
 
@@ -509,7 +520,7 @@ async fn closed_registration_refuses_new_accounts_but_not_existing_ones() {
     )
     .await;
     let (s, v) = app
-        .google_register(Some(&pending), json!({ "school_track": "general" }))
+        .google_register(Some(&pending), google::registration())
         .await;
     assert_eq!(s, StatusCode::OK, "{v}");
 

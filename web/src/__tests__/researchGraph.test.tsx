@@ -47,7 +47,6 @@ function graphFor(call: MockCall) {
 function open(extra: Parameters<typeof mockApi>[0] = {}) {
   signIn();
   const calls = mockApi({
-    ...extra,
     [`GET ${API}/session`]: { research_id: "PI-001", expires_at: new Date(Date.now() + 60_000).toISOString() },
     [`GET ${API}/overview`]: { teachers: 2, worksheets: 3, model_calls: 0, estimated_calls: 0, adopted: 0, reviewed: 0, entries: {} },
     [`GET ${API}/teachers`]: { next_offset: null, items: [] },
@@ -61,6 +60,7 @@ function open(extra: Parameters<typeof mockApi>[0] = {}) {
       version_count: 1, model_count: 0, estimated_model_count: 0,
     },
     [`GET ${API}/worksheets/21/timeline`]: { next_offset: null, items: [] },
+    ...extra,
   });
   render(<Dashboard />);
   return { calls, user: userEvent.setup() };
@@ -177,7 +177,9 @@ it("logs a downloaded picture of the graph before saving it, and saves nothing w
   const body = logged[0]?.body as Record<string, unknown>;
   expect(body).toMatchObject({
     scope: "all", format: "svg", nodes: 4, edges: 3,
-    filters: { until: null, cross_only: true, show_deleted: false, hidden_nodes: [], hidden_edges: [] },
+    filters: {
+      until: null, cross_only: true, show_deleted: false, exportable_only: false, hidden_nodes: [], hidden_edges: [],
+    },
   });
   expect(body.sha256).toMatch(/^[0-9a-f]{64}$/);
   // The checksum is the saved file's.
@@ -195,4 +197,44 @@ it("logs a downloaded picture of the graph before saving it, and saves nothing w
   expect(await screen.findByRole("alert")).toHaveTextContent("研究資料庫暫時無法使用。");
   expect(calls.callsTo("POST", `${API}/graph/exports`)).toHaveLength(2);
   expect(click).toHaveBeenCalledTimes(1);
+});
+
+it("keeps teachers who cannot be exported out of a downloaded picture", async () => {
+  const { createObjectURL, click } = stubDownload("blob:graph");
+  const { calls, user } = open({
+    [`GET ${API}/graph`]: { ...GRAPH, nodes: GRAPH.nodes.map((n) => ({ ...n, exportable: n.teacher_id !== 8 })) },
+    [`POST ${API}/graph/exports`]: { id: 1 },
+  });
+  await user.click(await screen.findByRole("button", { name: "圖譜" }));
+  const graph = await screen.findByRole("group", { name: /知識圖譜/ });
+  const reason = "圖上有不能匯出的老師，先勾「只看可以匯出的」再下載。";
+  expect(within(graph).getByRole("button", { name: "老師：T-08" })).toBeInTheDocument();
+  expect(screen.getByText(reason)).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "下載 SVG" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "下載 PNG" })).toBeDisabled();
+
+  await user.click(screen.getByRole("checkbox", { name: "只看可以匯出的" }));
+  expect(screen.getByText("顯示 3 個點、2 條線")).toBeInTheDocument();
+  expect(screen.queryByText(reason)).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "下載 PNG" })).toBeEnabled();
+  await user.click(screen.getByRole("button", { name: "下載 SVG" }));
+  await vi.waitFor(() => expect(click).toHaveBeenCalledTimes(1));
+  expect(calls.callsTo("POST", `${API}/graph/exports`)[0]?.body).toMatchObject({
+    nodes: 3, edges: 2, filters: { exportable_only: true },
+  });
+  const text = await createObjectURL.mock.calls[0]![0].text();
+  expect(text).toContain("Water cycle");
+  expect(text).not.toContain("T-08");
+  expect(text).not.toContain("Rain remix");
+
+  await user.click(screen.getByRole("checkbox", { name: "只看可以匯出的" }));
+  expect(screen.getByRole("button", { name: "下載 SVG" })).toBeDisabled();
+});
+
+it("offers no such filter when every point can be exported", async () => {
+  const { user } = open();
+  await user.click(await screen.findByRole("button", { name: "圖譜" }));
+  await screen.findByRole("group", { name: /知識圖譜/ });
+  expect(screen.queryByRole("checkbox", { name: "只看可以匯出的" })).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "下載 SVG" })).toBeEnabled();
 });

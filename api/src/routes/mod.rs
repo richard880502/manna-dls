@@ -30,6 +30,7 @@ pub mod pattern_suggestions;
 pub mod preferences;
 pub mod prep;
 pub mod remote;
+mod research_consent;
 pub mod runs;
 mod session;
 pub mod sop;
@@ -71,6 +72,7 @@ pub fn api_router() -> Router<AppState> {
         .route("/auth/google/callback", get(google_login::callback))
         .route("/auth/google/finish", post(google_login::finish))
         .route("/auth/google/register", post(google_login::register))
+        .route("/research-statement", get(research_consent::statement))
         // teacher
         .route("/home-stats", get(home_stats::get))
         .route(
@@ -263,6 +265,10 @@ pub fn api_router() -> Router<AppState> {
             get(preferences::get_mine).put(preferences::put_mine),
         )
         .route("/me/tags", get(me_tags::get_tags).put(me_tags::put_tags))
+        .route(
+            "/me/research-consent",
+            get(research_consent::mine).put(research_consent::decide),
+        )
         .route("/search", get(me_tags::search))
         .route("/units", get(units::list).post(units::create))
         .route(
@@ -745,6 +751,10 @@ pub fn api_router() -> Router<AppState> {
         .route(
             "/admin/announcements/{id}/withdraw",
             post(admin::announcements::withdraw),
+        )
+        .route(
+            "/admin/research-statements",
+            get(admin::research_statements::list).post(admin::research_statements::publish),
         )
         .route("/admin/accounts", get(admin::list_accounts))
         .route("/admin/accounts/{id}", patch(admin::update_account_role))

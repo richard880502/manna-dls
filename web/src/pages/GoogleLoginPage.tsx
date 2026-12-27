@@ -5,7 +5,9 @@ import type { SchoolTrack } from "../api/types";
 import { DemoBanner, ErrorText, Loading } from "../components/common";
 import { useApp } from "../context/AppContext";
 import { isOwnPage, safeNext } from "../lib/googleLogin";
+import { TERMS_VERSION } from "../lib/terms";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
+import { useLoad } from "../lib/useLoad";
 import { PUBLIC_NAME_MAX } from "../components/community/ShareNameField";
 
 const TRACKS: ReadonlyArray<readonly [SchoolTrack, string]> = [
@@ -79,14 +81,23 @@ function RegisterForm() {
   const [track, setTrack] = useState<SchoolTrack | null>(null);
   const [name, setName] = useState("");
   const [publicNameValue, setPublicNameValue] = useState("");
+  const [termsAgreed, setTermsAgreed] = useState(false);
+  const [researchAgreed, setResearchAgreed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [expired, setExpired] = useState(false);
+  // Optional: while loading, on failure, or when none is published, there is no research choice.
+  const { data: researchData } = useLoad(() => api.researchStatement(), undefined, { optional: true });
+  const statement = researchData?.statement ?? null;
 
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
     if (!track) {
       setError("請選擇學校類型。");
+      return;
+    }
+    if (!termsAgreed) {
+      setError("請先同意服務條款。");
       return;
     }
     setBusy(true);
@@ -96,8 +107,10 @@ function RegisterForm() {
       const publicName = publicNameValue.trim();
       const session = await api.googleRegister({
         school_track: track,
+        terms_version: TERMS_VERSION,
         ...(displayName ? { display_name: displayName } : {}),
         ...(publicName ? { public_name: publicName } : {}),
+        ...(statement ? { research_consent: { agreed: researchAgreed, version_no: statement.version_no } } : {}),
       });
       signIn(session);
       // A new account goes through the welcome steps (#313 B); each can be skipped.
@@ -161,6 +174,47 @@ function RegisterForm() {
         <a href="/privacy" target="_blank" rel="noopener">
           完整的隱私說明
         </a>
+      </div>
+      <div className="register-consents">
+        <label className="check-row">
+          <input
+            type="checkbox"
+            checked={termsAgreed}
+            disabled={busy}
+            onChange={(e) => setTermsAgreed(e.target.checked)}
+          />
+          <span>我同意服務條款（必填）</span>
+        </label>
+        <p className="field-hint">
+          請詳閱
+          <a href="/terms" target="_blank" rel="noopener">
+            服務條款
+          </a>
+          {" 與 "}
+          <a href="/privacy" target="_blank" rel="noopener">
+            隱私說明
+          </a>
+          。
+        </p>
+        {statement && (
+          <>
+            <label className="check-row">
+              <input
+                type="checkbox"
+                checked={researchAgreed}
+                disabled={busy}
+                onChange={(e) => setResearchAgreed(e.target.checked)}
+              />
+              <span>我同意把我在平台上的使用紀錄用於研究（選填）</span>
+            </label>
+            <p className="field-hint">
+              不勾選也能正常使用，之後可以在「個人設定」更改。
+              <a href="/research-info" target="_blank" rel="noopener">
+                查看研究說明
+              </a>
+            </p>
+          </>
+        )}
       </div>
       <ErrorText message={error} />
       {expired ? (

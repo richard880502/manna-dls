@@ -5,6 +5,7 @@
 mod common;
 
 mod research_blind;
+mod research_consent;
 mod research_dashboard;
 mod research_graph;
 mod research_records;

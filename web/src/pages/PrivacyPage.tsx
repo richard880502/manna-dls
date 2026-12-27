@@ -1,13 +1,17 @@
 import { Link } from "react-router";
 import { DemoBanner } from "../components/common";
+import { api } from "../api/client";
 import { useApp } from "../context/AppContext";
 import { CONTACT_EMAIL, CONTACT_PERSON } from "../lib/contact";
 import { useDocumentTitle } from "../lib/useDocumentTitle";
+import { useLoad } from "../lib/useLoad";
 
 /** `/privacy`: no sign-in needed; Google's OAuth consent screen links here too. */
 export function PrivacyPage() {
   useDocumentTitle("隱私說明");
   const { token } = useApp();
+  // Teachers are asked from the day the first 研究說明 is published.
+  const research = useLoad(() => api.researchStatement(), undefined, { optional: true }).data?.statement;
   return (
     <>
       <DemoBanner />
@@ -46,6 +50,16 @@ export function PrivacyPage() {
             你上傳的圖片、掃描檔和部分 PDF 會送到國網中心辨識文字；教材 PDF 的頁面（每份最多 40 頁）也會轉成圖片送去，請 AI 描述頁面上的圖，讓你用圖片的內容也找得到教材；Word 檔裡的圖和你上傳的圖片檔，同樣會送到國網中心請 AI 描述。你上傳或貼上的教材，文字也會送到國網中心建立搜尋索引；你搜尋教材時輸入的字會一起送去比對，所以用意思相近的字詞也找得到。索引存在平台的資料庫，你自己的教材只有你搜尋得到，刪除教材時索引會一起刪除。
           </p>
 
+          {research && (
+            <>
+              <h2>研究使用</h2>
+              <p>
+                你的使用紀錄要經過你同意才會用於研究。註冊時或登入後會問你一次，之後可以在「個人設定」更改；不同意也能正常使用平台。研究目的、資料範圍和撤回方式寫在
+                <Link to="/research-info">研究說明</Link>。
+              </p>
+            </>
+          )}
+
           <h2>我們不存什麼</h2>
           <ul>
             <li>你的全名和 Google 帳戶的大頭貼。</li>
@@ -62,6 +76,8 @@ export function PrivacyPage() {
 
           <p>
             <Link to={token ? "/" : "/login"}>{token ? "回到 Manna" : "回到登入頁"}</Link>
+            {" · "}
+            <Link to="/terms">服務條款</Link>
             {" · "}
             <Link to="/about">關於蔓娜</Link>
           </p>

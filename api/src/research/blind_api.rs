@@ -158,6 +158,7 @@ pub(super) async fn compare(
         },
         "tracks": tracks,
         "models": stats,
+        "not_exported": blind::not_exported(&rows, f),
     })))
 }
 
@@ -211,7 +212,8 @@ pub(super) async fn comments(
     Ok(Json(Value::Array(items)))
 }
 
-/// `GET /api/research/blind/rounds/{id}/export`: the round's rows as CSV, research ids only.
+/// `GET /api/research/blind/rounds/{id}/export`: the round's rows as CSV, research ids only, of
+/// the teachers who agreed to research use.
 pub(super) async fn export(
     State(state): State<AppState>,
     access: Access,

@@ -14,6 +14,9 @@ pub(super) struct Node {
     pub teacher_id: Option<i64>,
     pub created_at: DateTime<Utc>,
     pub deleted: bool,
+    /// Whether a downloaded picture may show it: its teacher agreed to research use, or it is
+    /// nobody's.
+    pub exportable: bool,
 }
 
 #[derive(Debug, Clone, Serialize, sqlx::FromRow)]
@@ -182,6 +185,7 @@ mod tests {
             teacher_id: teacher,
             created_at: Utc.with_ymd_and_hms(2026, 9, day, 0, 0, 0).unwrap(),
             deleted: false,
+            exportable: true,
         }
     }
 
