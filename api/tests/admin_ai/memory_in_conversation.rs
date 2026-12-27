@@ -35,7 +35,8 @@ async fn preview_raw(app: &common::TestApp, t: &str, text: &str) -> (StatusCode,
 async fn preview(app: &common::TestApp, t: &str, text: &str) -> Value {
     let (s, v) = preview_raw(app, t, text).await;
     assert_eq!(s, StatusCode::OK, "{text}: {v}");
-    v
+    assert_eq!(v["candidates"].as_array().unwrap().len(), 1, "{v}");
+    v["candidates"][0].clone()
 }
 
 async fn confirm_raw(app: &common::TestApp, t: &str, id: &Value) -> (StatusCode, Value) {
@@ -228,7 +229,7 @@ async fn a_free_form_habit_has_a_scope_history_and_closed_kinds_still_hold_one_v
     assert_eq!(
         memory::option_habits(&app.db, teacher).await.unwrap(),
         memory::OptionHabits {
-            choice_options: Some(4),
+            choice_options: vec![4],
             matching_pairs: None
         }
     );
@@ -256,13 +257,104 @@ async fn a_free_form_habit_has_a_scope_history_and_closed_kinds_still_hold_one_v
 }
 
 #[tokio::test]
+async fn every_habit_of_one_text_is_offered_and_the_teacher_decides_on_each() {
+    let app = test_app!();
+    let t = app.teacher("T-MANY", "general").await;
+    let teacher = teacher_id(&app.db, "T-MANY").await;
+    let (s, v) = preview_raw(
+        &app,
+        &t,
+        "選擇題三個選項｜自訂：每份學習單最後加一題反思。｜自訂：單字題的選擇題用五個選項。 FAKE_SCOPE_format",
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["note"], Value::Null);
+    let found = v["candidates"].as_array().unwrap();
+    let statements: Vec<&str> = found
+        .iter()
+        .map(|c| c["statement"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        statements,
+        [
+            "選擇題使用 3 個選項。",
+            "每份學習單最後加一題反思。",
+            "單字題的選擇題用五個選項。"
+        ]
+    );
+    // One is dropped, the others are remembered.
+    let (s, _) = app
+        .post(
+            "/api/me/memories",
+            Some(&t),
+            json!({"candidate_id": found[1]["id"], "confirmed": false}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK);
+    confirm(&app, &t, &found[0]).await;
+    confirm(&app, &t, &found[2]).await;
+    // The check of a worksheet's questions accepts the count named for one kind of question too.
+    switch(&app, true).await;
+    assert_eq!(
+        memory::option_habits(&app.db, teacher)
+            .await
+            .unwrap()
+            .choice_options,
+        [3, 5]
+    );
+    // A part that cannot be kept does not take the others with it, and the page says so.
+    let (s, v) = preview_raw(&app, &t, "自訂：題目都標上段落編號。｜FAKE_PII").await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["candidates"].as_array().unwrap().len(), 1);
+    assert!(v["note"].as_str().unwrap().contains("個人資訊"));
+    assert!(!v.to_string().contains("王小明"));
+}
+
+#[tokio::test]
+async fn a_habit_that_resembles_an_old_one_can_be_kept_next_to_it() {
+    let app = test_app!();
+    let t = app.teacher("T-BOTH", "general").await;
+    let old = remember(&app, &t, "每份學習單最後加一題反思。").await;
+    let c = preview(
+        &app,
+        &t,
+        "自訂：每份學習單最後寫一個學到的單字。 FAKE_REPLACE",
+    )
+    .await;
+    assert_eq!(c["replaces_id"], old);
+    let (s, v) = app
+        .post(
+            "/api/me/memories",
+            Some(&t),
+            json!({"candidate_id": c["id"], "confirmed": true, "keep_both": true}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let (_, page) = app.get("/api/me/memories", Some(&t)).await;
+    let rows = page["memories"].as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    assert!(rows.iter().all(|m| m["invalid_at"].is_null()), "{page}");
+    // In a conversation every habit of the message is asked about.
+    switch(&app, true).await;
+    let session = start_chat(
+        &app,
+        &t,
+        "之後都要這樣 選擇題四個選項｜自訂：題目都標上段落編號。",
+    )
+    .await;
+    let query = format!("prep_session_id={}", session["id"].as_i64().unwrap());
+    wait_for_detection(&app, 1).await;
+    assert_eq!(candidates(&app, &t, &query).await.len(), 2);
+}
+
+#[tokio::test]
 async fn one_time_requests_personal_information_and_bad_sentences_never_become_candidates() {
     let app = test_app!();
     let t = app.teacher("T-REFUSE", "general").await;
-    // One-time: the model says it is not persistent; the sentence itself is fine and is kept in
-    // the interaction, the reasons are closed codes.
-    let (s, _) = preview_raw(&app, &t, "這次 自訂：這份學習單改成三題。").await;
+    // One-time: nothing is a habit, and the page says why.
+    let (s, v) = preview_raw(&app, &t, "這次 自訂：這份學習單改成三題。").await;
     assert_eq!(s, StatusCode::BAD_REQUEST);
+    assert!(v["error"]["message"].as_str().unwrap().contains("這一次"));
     let (status, output, checks): (String, Option<Value>, Option<Value>) = sqlx::query_as(
         "SELECT status, output, check_results FROM ai_interactions
          WHERE module='teacher_memory_extract' ORDER BY id DESC LIMIT 1",
@@ -271,7 +363,7 @@ async fn one_time_requests_personal_information_and_bad_sentences_never_become_c
     .await
     .unwrap();
     assert_eq!(status, "blocked");
-    assert_eq!(output.unwrap()["persistent"], false);
+    assert_eq!(output.unwrap(), json!({"reason": "one_time", "habits": []}));
     assert_eq!(checks.unwrap()["reasons"], json!(["not_persistent"]));
     // Personal information: refused by the server whatever the model says, and the sentence is
     // not stored anywhere.
@@ -286,8 +378,8 @@ async fn one_time_requests_personal_information_and_bad_sentences_never_become_c
     .await
     .unwrap();
     let output = output.unwrap();
-    assert!(output["statement"].is_null());
-    assert!(output["statement_chars"].as_i64().unwrap() > 0);
+    assert!(output["habits"][0]["statement"].is_null());
+    assert!(output["habits"][0]["statement_chars"].as_i64().unwrap() > 0);
     assert_eq!(
         checks.unwrap()["reasons"],
         json!(["statement_personal_information"])

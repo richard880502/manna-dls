@@ -59,7 +59,7 @@ describe("habit suggestions found in what the teacher typed", () => {
     expect(screen.queryByRole("button", { name: "記住" })).not.toBeInTheDocument();
   });
 
-  it("says what it would replace, and 不用 is sent to the server", async () => {
+  it("says which habit it is like, and 不用 is sent to the server", async () => {
     const api = mockApi({
       [`GET ${LIST}`]: {
         candidates: [
@@ -71,18 +71,39 @@ describe("habit suggestions found in what the teacher typed", () => {
     });
     const user = userEvent.setup();
     render(<Suggestions filter={{ prepSessionId: 7 }} />);
-    expect(await screen.findByText(/會取代：『題目前面先放一小段短文。』/)).toBeInTheDocument();
+    expect(await screen.findByText(/和這個習慣很像：『題目前面先放一小段短文。』/)).toBeInTheDocument();
     expect(screen.queryByText(/只會在你按「記住」後才記/)).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "不用" }));
     await waitFor(() => expect(api.lastBody("POST", "/api/me/memories")).toEqual({ candidate_id: 32, confirmed: false }));
     await waitFor(() => expect(screen.queryByText(/要記住這個習慣嗎？/)).not.toBeInTheDocument());
   });
 
+  it("兩個都留 remembers it next to the habit it is like", async () => {
+    const api = mockApi({
+      [`GET ${LIST}`]: {
+        candidates: [suggestion({ id: 34, replaces_id: 4, replaces_statement: "題目前面先放一小段短文。" })],
+      },
+      "POST /api/me/memories/candidates/34/shown": { ok: true },
+      "POST /api/me/memories": { id: 12 },
+    });
+    const user = userEvent.setup();
+    render(<Suggestions filter={{ prepSessionId: 7 }} />);
+    expect(await screen.findByRole("button", { name: "取代舊的" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "記住" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "兩個都留" }));
+    await waitFor(() =>
+      expect(api.lastBody("POST", "/api/me/memories")).toEqual({ candidate_id: 34, confirmed: true, keep_both: true }),
+    );
+  });
+
   it("修改後記住 opens the habit dialog with the sentence, and saves only what is confirmed there", async () => {
     const api = mockApi({
       [`GET ${LIST}`]: { candidates: [suggestion({ id: 33 })] },
       "POST /api/me/memories/candidates/33/shown": { ok: true },
-      "POST /api/me/memories/preview": { id: 90, statement: "每份學習單最後附兩題反思問題。", replaces_id: null, replaces_statement: null },
+      "POST /api/me/memories/preview": {
+        candidates: [{ id: 90, statement: "每份學習單最後附兩題反思問題。", replaces_id: null, replaces_statement: null }],
+        note: null,
+      },
       "POST /api/me/memories": { id: 12 },
     });
     const user = userEvent.setup();
@@ -92,7 +113,7 @@ describe("habit suggestions found in what the teacher typed", () => {
     await waitFor(() => expect(api.callsTo("POST", "/api/me/memories")[0]?.body).toEqual({ candidate_id: 33, confirmed: false, edit: true }));
     const dialog = await screen.findByRole("dialog");
     const draft = within(dialog).getByLabelText("習慣");
-    expect(draft).toHaveValue("之後每份學習單最後附一題反思問題。");
+    expect(draft).toHaveValue("每份學習單最後附一題反思問題。");
     await user.clear(draft);
     await user.type(draft, "之後每份學習單最後附兩題反思問題");
     await user.click(within(dialog).getByRole("button", { name: "整理後讓我確認" }));

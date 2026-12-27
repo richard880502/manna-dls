@@ -7,7 +7,7 @@ use serde::Serialize;
 use serde_json::{json, Value};
 use sqlx::PgPool;
 
-use super::extraction::Proposed;
+use super::answer::Proposed;
 use super::{dirty, selection, IndexChange, CUSTOM, MAX_ACTIVE};
 use crate::ai::decisions;
 use crate::audit::log_usage;
@@ -47,7 +47,7 @@ impl Source {
     /// What the extraction model is told about where the text was typed.
     pub fn where_said(&self) -> &'static str {
         match self {
-            Source::Manual => "老師在「我的出題習慣」頁直接寫下想記住的習慣。",
+            Source::Manual => "老師在「我的學習單設計習慣」頁直接寫下想記住的習慣。",
             Source::PrepTurn { .. } => "老師在備課對話中打給 Manna 的一段話（可能只針對這一次）。",
             Source::BlockRevise { .. } => {
                 "老師在學習單某一區按「請 Manna 修改」時打的修改指示（多半只針對這一區）。"
@@ -309,8 +309,14 @@ pub struct Confirmed {
 
 /// The teacher said 記住. Same transaction for the limit, the replacement, the history and the
 /// index operations; a candidate that expired, was decided on or no longer matches the habits
-/// now is a 409 and the teacher starts again.
-pub async fn confirm(state: &AppState, teacher_id: i64, candidate_id: i64) -> AppResult<Confirmed> {
+/// now is a 409 and the teacher starts again. `keep_both`: a free-form habit is remembered next
+/// to the one it resembles instead of in its place (a closed kind holds one value).
+pub async fn confirm(
+    state: &AppState,
+    teacher_id: i64,
+    candidate_id: i64,
+    keep_both: bool,
+) -> AppResult<Confirmed> {
     let mut tx = state.db.begin().await?;
     // Serialize all confirms/removals for this teacher, including the limit and replacements.
     sqlx::query("SELECT id FROM teachers WHERE id=$1 FOR UPDATE")
@@ -387,7 +393,7 @@ pub async fn confirm(state: &AppState, teacher_id: i64, candidate_id: i64) -> Ap
     }
     // The habit this one replaces: the closed kind's current one, or the free-form one named.
     let target: Option<i64> = if custom {
-        if let Some(id) = c.replaces_id {
+        if let Some(id) = c.replaces_id.filter(|_| !keep_both) {
             let active: Option<i64> = sqlx::query_scalar(
                 "SELECT id FROM teacher_memories
                 WHERE id=$1 AND teacher_id=$2 AND kind='custom' AND invalid_at IS NULL",
@@ -464,6 +470,7 @@ pub async fn confirm(state: &AppState, teacher_id: i64, candidate_id: i64) -> Ap
         teacher_id,
         "memory_confirmed",
         json!({"candidate_id": candidate_id, "memory_id": id, "replaces_id": target,
+            "kept_both": custom && keep_both && c.replaces_id.is_some(),
             "kind": c.kind, "value": closed_value(&c), "scope": c.scope, "source": c.source,
             "unchanged": false}),
     )

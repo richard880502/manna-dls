@@ -5,6 +5,7 @@ import type { MemoryScopeCode, TeacherMemory } from "../../api/types";
 import { ErrorText, Loading, Notice } from "../common";
 import { matchesAll } from "../../lib/search";
 import { Dialog } from "../Dialog";
+import { HabitPreview } from "../memory/HabitPreview";
 import { MemorySuggestionCards } from "../memory/MemorySuggestions";
 import type { Habits } from "./useHabits";
 import { useAction } from "../../lib/useAction";
@@ -25,12 +26,12 @@ const CLOSED_GROUP = "固定類型（選項數、說明語言等）";
 
 /**
  * 我的學習單設計習慣 (#283): what the teacher always does when making a worksheet. One word for
- * the thing (習慣) and three steps: Manna 整理 the words into one sentence, the teacher 確認s it,
+ * the thing (習慣) and three steps: Manna 整理 the words into one sentence per habit, the teacher 確認s each,
  * and 「儲存我的偏好」 at the bottom of the page remembers it together with P1–P5 (#285).
  * 停用 an old habit is its own confirmed action and happens at once.
  */
 export function TeacherMemories({ habits, saving = false }: { habits: Habits; saving?: boolean }) {
-  const { data, draft, candidate, queued } = habits;
+  const { data, draft, candidates, note, queued } = habits;
   const [organising, setOrganising] = useState(false);
   const [removing, setRemoving] = useState<TeacherMemory | null>(null);
   const { busy: working, error, run: runAction } = useAction();
@@ -73,7 +74,6 @@ export function TeacherMemories({ habits, saving = false }: { habits: Habits; sa
   const history = data?.memories.filter((m) => m.invalid_at) ?? [];
   const replacedText = (c: { replaces_id: number | null; replaces_statement?: string | null }) =>
     data?.memories.find((m) => m.id === c.replaces_id)?.statement ?? c.replaces_statement ?? null;
-  const replaced = candidate ? replacedText(candidate) : null;
 
   return (
     <section className="prefs-panel teacher-memories" aria-labelledby="memories-heading">
@@ -86,7 +86,7 @@ export function TeacherMemories({ habits, saving = false }: { habits: Habits; sa
       {data && (
         <>
           <h3 className="memory-add-heading">
-            <label htmlFor="memory-draft">新增一個習慣</label>
+            <label htmlFor="memory-draft">新增習慣</label>
           </h3>
           <textarea
             id="memory-draft"
@@ -105,48 +105,31 @@ export function TeacherMemories({ habits, saving = false }: { habits: Habits; sa
             <button
               type="button"
               className="secondary-button"
-              disabled={busy || !draft.trim() || candidate !== null}
+              disabled={busy || !draft.trim() || candidates.length > 0}
               onClick={() => void organise()}
             >
               {organising ? "Manna 整理中…" : "整理後讓我確認"}
             </button>
-            <p className="field-hint">Manna 會把你的話整理成一句習慣；你確認後，按最下面的「儲存我的偏好」才會記住。</p>
+            <p className="field-hint">可以一次寫好幾個。Manna 會整理成一句一個習慣；你確認後，按最下面的「儲存我的偏好」才會記住。</p>
           </div>
-          {candidate && (
-            <div className="memory-preview" role="region" aria-label="確認這個習慣">
-              <p className="memory-preview-label">Manna 整理成這一句：</p>
-              <p className="memory-preview-statement">{candidate.statement}</p>
-              {replaced && <p className="field-hint">會取代原本的：{replaced}</p>}
-              <div className="memory-preview-actions">
-                <button
-                  type="button"
-                  className="primary-button"
-                  disabled={busy}
-                  onClick={() => {
-                    const superseded = habits.accept();
-                    if (superseded.length > 0) setMessage(`已改用這一句，取代先前確認的「${superseded.join("」「")}」。`);
-                  }}
-                >
-                  確認
-                </button>
-                <button
-                  type="button"
-                  className="text-link is-plain"
-                  disabled={busy}
-                  onClick={() => void run(habits.reject)}
-                >
-                  不要這句
-                </button>
-              </div>
-            </div>
-          )}
+          <HabitPreview
+            items={candidates}
+            note={note}
+            replacedText={replacedText}
+            busy={busy}
+            onAccept={(c, keepBoth) => {
+              const superseded = habits.accept(c.id, keepBoth);
+              if (superseded.length > 0) setMessage(`已改用這一句，取代先前確認的「${superseded.join("」「")}」。`);
+            }}
+            onReject={(c) => void run(() => habits.reject(c.id))}
+          />
           {queued.length > 0 && (
             <div className="memory-queued" role="region" aria-label="確認好、等你儲存的習慣">
               <h3>確認好、等你儲存的習慣</h3>
               <ul className="memory-list">
-                {queued.map(({ candidate: c, error }) => {
-                  const replacing = replacedText(c);
-                  const boxBusy = draft.trim() !== "" || candidate !== null;
+                {queued.map(({ candidate: c, keepBoth, error }) => {
+                  const replacing = keepBoth ? null : replacedText(c);
+                  const boxBusy = draft.trim() !== "" || candidates.length > 0;
                   return (
                     <li key={c.id}>
                       <div>
@@ -159,7 +142,7 @@ export function TeacherMemories({ habits, saving = false }: { habits: Habits; sa
                           type="button"
                           className="text-link is-plain"
                           disabled={busy || boxBusy}
-                          title={boxBusy ? "先處理「新增一個習慣」裡的內容" : undefined}
+                          title={boxBusy ? "先處理「新增習慣」裡的內容" : undefined}
                           onClick={() => {
                             habits.rewrite(c.id);
                             field.current?.focus();
@@ -241,7 +224,7 @@ export function TeacherMemories({ habits, saving = false }: { habits: Habits; sa
                       className="secondary-button"
                       disabled={busy}
                       onClick={() => {
-                        habits.setDraft(`之後${m.statement}`);
+                        habits.setDraft(m.statement);
                         setMessage(null);
                         field.current?.focus();
                       }}

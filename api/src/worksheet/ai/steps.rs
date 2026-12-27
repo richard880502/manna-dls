@@ -505,7 +505,7 @@ pub(super) async fn step_tasks(
                     item_budget: budget,
                     exact_count: exact,
                     only: only_nos.as_deref(),
-                    habits,
+                    habits: &habits,
                     objectives: &objectives,
                 },
             )

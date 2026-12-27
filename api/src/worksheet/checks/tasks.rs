@@ -33,7 +33,7 @@ pub struct TasksCtx<'a> {
     pub only: Option<&'a [i64]>,
     /// Option counts the teacher's confirmed habits allow besides the defaults (empty while
     /// the teacher-memory switch is off, which keeps the default rules exactly).
-    pub habits: OptionHabits,
+    pub habits: &'a OptionHabits,
     /// The sheet's learning objectives ([`objective_lines`]): no question may copy one so that it
     /// gives the answer away ([`copied_objective`], [`CHECK_NOT_AN_OBJECTIVE`]).
     pub objectives: &'a [String],

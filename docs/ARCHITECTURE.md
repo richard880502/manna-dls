@@ -32,7 +32,8 @@ HTTP 合約見 [API.md](API.md)（章節索引，內文在 `docs/api/`），部�
 | 模組 | 責任 |
 |---|---|
 | `memory`（`mod.rs`） | 封閉類型與 canonical 句子、`Memory`、帶入習慣的上下文（`habit_context`、`augment`）與研究 snapshot |
-| `memory::extraction` | `teacher_memory_extract` 的一次呼叫、回覆驗證（封閉詞彙、自由句子、scope、替換 id）與測試用 fixture |
+| `memory::extraction` | `teacher_memory_extract` 的一次呼叫、紀錄與測試用 fixture |
+| `memory::answer` | 這次呼叫的 schema，以及伺服器接受回覆裡的哪些習慣（封閉詞彙、自由句子、scope、取代哪一項） |
 | `memory::statement`、`memory::scope` | 自由習慣句子的個資／格式檢查；適用範圍對應到 `HABIT_STEPS` |
 | `memory::selection` | 帶入哪些習慣：scope 篩選、embedding 排序（pgvector）、最近確認備援，並產生 `selection` 紀錄 |
 | `memory::candidates` | 候選（出處、顯示、確認、不用、修改、過期）與其研究事件；確認的交易（上限、取代、歷程、索引工作） |

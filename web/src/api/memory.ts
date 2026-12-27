@@ -1,6 +1,6 @@
 import type {
-  MemoryCandidate,
   MemoryIndexStatus,
+  MemoryPreview,
   MemorySettings,
   MemoryState,
   MemorySuggestion,
@@ -11,8 +11,9 @@ import { del, get, post, put } from "./http";
 
 export const memoryApi = {
   memories: () => get<MemoryState>("/me/memories"),
-  previewMemory: (text: string) => post<MemoryCandidate>("/me/memories/preview", { text }),
-  confirmMemory: (candidate_id: number) => post<{ id: number; unchanged?: boolean }>("/me/memories", { candidate_id, confirmed: true }),
+  previewMemory: (text: string) => post<MemoryPreview>("/me/memories/preview", { text }),
+  confirmMemory: (candidate_id: number, keepBoth = false) =>
+    post<{ id: number; unchanged?: boolean }>("/me/memories", keepBoth ? { candidate_id, confirmed: true, keep_both: true } : { candidate_id, confirmed: true }),
   /** 取消預覽：伺服器記錄老師拒絕這項整理結果，之後不能再確認。 */
   /** `edit`: 老師要修改後再記住（研究紀錄為「修改」而不是「不用」）。 */
   cancelMemory: (candidate_id: number, edit = false) => post<{ ok: boolean; cancelled: boolean }>("/me/memories", edit ? { candidate_id, confirmed: false, edit: true } : { candidate_id, confirmed: false }),

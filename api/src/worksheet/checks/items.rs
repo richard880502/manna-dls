@@ -316,9 +316,9 @@ pub(super) fn true_false_check(
 
 /// How many options a choice item may have.
 #[derive(Clone, Copy)]
-pub(super) enum ChoiceRule {
-    /// 4, or the teacher's habit count as well.
-    Exactly(Option<usize>),
+pub(super) enum ChoiceRule<'a> {
+    /// 4, or one of the teacher's habit counts as well.
+    Exactly(&'a [usize]),
     AtLeast(usize),
 }
 
@@ -337,7 +337,7 @@ pub(super) fn choice_rule(
 ) -> Result<(), ChoiceFault> {
     let distinct: HashSet<&str> = options.iter().map(|o| o.trim()).collect();
     let counted = match rule {
-        ChoiceRule::Exactly(habit) => options.len() == 4 || habit == Some(options.len()),
+        ChoiceRule::Exactly(habits) => options.len() == 4 || habits.contains(&options.len()),
         ChoiceRule::AtLeast(n) => options.len() >= n,
     };
     if !counted || distinct.len() != options.len() {
@@ -357,20 +357,33 @@ pub(super) fn matching_rule(options: &[String], min: usize) -> bool {
 /// The default rules: 選擇題 exactly 4 distinct options, 配對題 at least 3. A teacher's confirmed
 /// option-count habit (only while the PI switch is on, [`crate::memory::option_habits`])
 /// additionally allows that count; nothing else changes.
-pub(super) fn item_wellformed(it: &RawItem, habits: OptionHabits) -> Result<(), Cow<'static, str>> {
+pub(super) fn item_wellformed(
+    it: &RawItem,
+    habits: &OptionHabits,
+) -> Result<(), Cow<'static, str>> {
     match it.answer_format.as_str() {
         f if f == FMT_CHOICE => match choice_rule(
             &it.options,
             Some(&it.answer_en),
-            ChoiceRule::Exactly(habits.choice_options),
+            ChoiceRule::Exactly(&habits.choice_options),
         ) {
             Ok(()) => Ok(()),
-            Err(ChoiceFault::Options) => Err(match habits.choice_options.filter(|n| *n != 4) {
-                None => Cow::Borrowed("選擇題要有 4 個不重複的選項"),
-                Some(n) => Cow::Owned(format!(
-                    "選擇題要有 4 個或 {n} 個（老師確認的習慣）不重複的選項"
-                )),
-            }),
+            Err(ChoiceFault::Options) => {
+                let other: Vec<String> = habits
+                    .choice_options
+                    .iter()
+                    .filter(|n| **n != 4)
+                    .map(|n| format!("{n} 個"))
+                    .collect();
+                Err(if other.is_empty() {
+                    Cow::Borrowed("選擇題要有 4 個不重複的選項")
+                } else {
+                    Cow::Owned(format!(
+                        "選擇題要有 4 個或 {}（老師確認的習慣）不重複的選項",
+                        other.join("、")
+                    ))
+                })
+            }
             Err(ChoiceFault::Answer) => Err(Cow::Borrowed(
                 "選擇題的 answer_en 必須與其中一個選項完全相同",
             )),

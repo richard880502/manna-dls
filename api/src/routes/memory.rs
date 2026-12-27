@@ -42,30 +42,25 @@ pub async fn preview(
     teacher: AuthTeacher,
     ApiJson(req): ApiJson<Preview>,
 ) -> AppResult<Json<Value>> {
-    let (p, interaction_id) = extract(&state, teacher.id(), &req.text).await?;
-    let id = candidates::create(
-        &state.db,
-        teacher.id(),
-        &p,
-        interaction_id,
-        &candidates::Source::Manual,
-        None,
-    )
-    .await?;
-    let replaces_statement: Option<String> = match p.replaces_id {
-        Some(old) => {
-            sqlx::query_scalar(
-                "SELECT statement FROM teacher_memories WHERE id=$1 AND teacher_id=$2",
-            )
-            .bind(old)
-            .bind(teacher.id())
-            .fetch_optional(&state.db)
-            .await?
-        }
-        None => None,
-    };
-    Ok(Json(json!({"id":id,"statement":p.statement,"kind":p.kind,
-        "scope":p.scope,"replaces_id":p.replaces_id,"replaces_statement":replaces_statement})))
+    let (found, note) = extract(&state, teacher.id(), &req.text).await?;
+    let active = list(&state.db, teacher.id(), false).await?;
+    let mut candidates = Vec::with_capacity(found.habits.len());
+    for p in &found.habits {
+        let id = candidates::create(
+            &state.db,
+            teacher.id(),
+            p,
+            found.interaction_id,
+            &candidates::Source::Manual,
+            None,
+        )
+        .await?;
+        let replaces = active.iter().find(|m| Some(m.id) == p.replaces_id);
+        candidates.push(json!({"id": id, "statement": p.statement, "kind": p.kind,
+            "scope": p.scope, "replaces_id": p.replaces_id,
+            "replaces_statement": replaces.map(|m| &m.statement)}));
+    }
+    Ok(Json(json!({"candidates": candidates, "note": note})))
 }
 
 #[derive(Deserialize)]
@@ -77,6 +72,9 @@ pub struct Confirm {
     /// With `confirmed: false`: the teacher closes the suggestion to edit it (修改後記住).
     #[serde(default)]
     pub edit: bool,
+    /// With `confirmed: true`: remember it next to the free-form habit it resembles (兩個都留).
+    #[serde(default)]
+    pub keep_both: bool,
 }
 
 pub async fn confirm(
@@ -93,7 +91,7 @@ pub async fn confirm(
         candidates::dismiss(&state, teacher.id(), req.candidate_id, how).await?;
         return Ok(Json(json!({"ok": true, "cancelled": true})));
     }
-    let done = candidates::confirm(&state, teacher.id(), req.candidate_id).await?;
+    let done = candidates::confirm(&state, teacher.id(), req.candidate_id, req.keep_both).await?;
     if done.unchanged {
         Ok(Json(json!({"id": done.id, "unchanged": true})))
     } else {

@@ -6,6 +6,7 @@ import { SENT_EVENT } from "../../lib/memory";
 import { ErrorText, Notice } from "../common";
 import { Dialog } from "../Dialog";
 import { useAction } from "../../lib/useAction";
+import { HabitPreview } from "./HabitPreview";
 
 /** Manna detects in the background; ask again a few times after something was sent (tests shorten it). */
 export const memorySuggestionsConfig = { pollAtMs: [2500, 7000, 18000, 40000] };
@@ -93,9 +94,9 @@ export function MemorySuggestionCards({ items, onDone, onRemembered }: Props) {
     }
   }
 
-  const remember = (c: MemorySuggestion) =>
+  const remember = (c: MemorySuggestion, keepBoth = false) =>
     act(c, async () => {
-      const saved = await api.confirmMemory(c.id);
+      const saved = await api.confirmMemory(c.id, keepBoth);
       onDone(c.id);
       setNotes((n) => [...n, { id: c.id, text: saved.unchanged ? "這個習慣本來就記住了。" : "已記住這個習慣，可以在「我的備課偏好 → 我的學習單設計習慣」修改或停用。" }]);
       onRemembered?.();
@@ -120,19 +121,36 @@ export function MemorySuggestionCards({ items, onDone, onRemembered }: Props) {
     <>
       {listed && (
     <div className="memory-suggestions" role="region" aria-label="Manna 的習慣建議">
-      {items.map((c) => (
+      {items.map((c) => {
+        const similar = c.replaces_id !== null && c.replaces_statement !== null && c.kind === "custom";
+        return (
         <div key={c.id} className="memory-suggestion" role="group" aria-label="習慣建議">
           <p className="memory-suggestion-ask">
             要記住這個習慣嗎？『<strong>{c.statement}</strong>』
           </p>
-          {c.replaces_id !== null && c.replaces_statement && (
-            <p className="field-hint">會取代：『{c.replaces_statement}』，舊的會保留在歷程。</p>
+          {similar ? (
+            <p className="field-hint">和這個習慣很像：『{c.replaces_statement}』</p>
+          ) : (
+            c.replaces_id !== null && c.replaces_statement && (
+              <p className="field-hint">會取代：『{c.replaces_statement}』，舊的會保留在歷程。</p>
+            )
           )}
           {c.intro && <p className="field-hint">{INTRO}</p>}
           <div className="memory-suggestion-actions">
-            <button type="button" className="primary-button small-button" disabled={busy !== null} onClick={() => void remember(c)}>
-              記住
-            </button>
+            {similar ? (
+              <>
+                <button type="button" className="secondary-button small-button" disabled={busy !== null} onClick={() => void remember(c, false)}>
+                  取代舊的
+                </button>
+                <button type="button" className="secondary-button small-button" disabled={busy !== null} onClick={() => void remember(c, true)}>
+                  兩個都留
+                </button>
+              </>
+            ) : (
+              <button type="button" className="primary-button small-button" disabled={busy !== null} onClick={() => void remember(c)}>
+                記住
+              </button>
+            )}
             <button type="button" className="secondary-button small-button" disabled={busy !== null} onClick={() => void dismiss(c)}>
               不用
             </button>
@@ -141,7 +159,8 @@ export function MemorySuggestionCards({ items, onDone, onRemembered }: Props) {
             </button>
           </div>
         </div>
-      ))}
+        );
+      })}
       {notes.map((n) => (
         <Notice key={n.id} tone="success">
           {n.text}
@@ -177,18 +196,39 @@ function HabitEditDialog({
   onClose: () => void;
   onSaved: (message: string) => void;
 }) {
-  const [text, setText] = useState(`之後${start.statement}`);
-  const [candidate, setCandidate] = useState<MemoryCandidate | null>(null);
+  const [text, setText] = useState(start.statement);
+  const [items, setItems] = useState<MemoryCandidate[]>([]);
+  const [note, setNote] = useState<string | null>(null);
+  // One of several was remembered: leaving the dialog says so.
+  const rememberedRef = useRef(false);
   const { busy, error, run: runAction } = useAction();
 
   async function run(action: () => Promise<void>) {
     await runAction(() => action());
   }
 
+  const saved = () => onSaved("已記住這個習慣。");
+
   const close = () => {
-    if (candidate) api.cancelMemory(candidate.id).catch(() => undefined);
-    onClose();
+    for (const c of items) api.cancelMemory(c.id).catch(() => undefined);
+    if (rememberedRef.current) saved();
+    else onClose();
   };
+
+  async function accept(c: MemoryCandidate, keepBoth: boolean) {
+    await api.confirmMemory(c.id, keepBoth);
+    rememberedRef.current = true;
+    const remaining = items.filter((item) => item.id !== c.id);
+    setItems(remaining);
+    if (remaining.length === 0) saved();
+  }
+
+  async function reject(c: MemoryCandidate) {
+    await api.cancelMemory(c.id);
+    const remaining = items.filter((item) => item.id !== c.id);
+    setItems(remaining);
+    if (remaining.length === 0 && rememberedRef.current) saved();
+  }
 
   return (
     <Dialog title="修改後記住" busy={busy} onClose={close}>
@@ -203,40 +243,36 @@ function HabitEditDialog({
         disabled={busy}
         onChange={(e) => {
           setText(e.target.value);
-          if (candidate) {
-            api.cancelMemory(candidate.id).catch(() => undefined);
-            setCandidate(null);
+          if (items.length > 0) {
+            for (const c of items) api.cancelMemory(c.id).catch(() => undefined);
+            setItems([]);
+            setNote(null);
           }
         }}
       />
       <button
         type="button"
         className="secondary-button"
-        disabled={busy || !text.trim()}
-        onClick={() => void run(async () => setCandidate(await api.previewMemory(text)))}
+        disabled={busy || !text.trim() || items.length > 0}
+        onClick={() =>
+          void run(async () => {
+            const preview = await api.previewMemory(text);
+            setItems(preview.candidates);
+            setNote(preview.note);
+          })
+        }
       >
         {busy ? "Manna 整理中…" : "整理後讓我確認"}
       </button>
-      {candidate && (
-        <div className="memory-preview" role="region" aria-label="確認這個習慣">
-          <p className="memory-preview-label">Manna 整理成這一句：</p>
-          <p className="memory-preview-statement">{candidate.statement}</p>
-          {candidate.replaces_statement && <p className="field-hint">會取代原本的：{candidate.replaces_statement}</p>}
-          <button
-            type="button"
-            className="primary-button"
-            disabled={busy}
-            onClick={() =>
-              void run(async () => {
-                await api.confirmMemory(candidate.id);
-                onSaved("已記住這個習慣。");
-              })
-            }
-          >
-            確認並記住
-          </button>
-        </div>
-      )}
+      <HabitPreview
+        items={items}
+        note={note}
+        confirmLabel="確認並記住"
+        replacedText={(c) => c.replaces_statement ?? null}
+        busy={busy}
+        onAccept={(c, keepBoth) => void run(() => accept(c, keepBoth))}
+        onReject={(c) => void run(() => reject(c))}
+      />
       <ErrorText message={error} />
       <button type="button" className="text-link is-plain" disabled={busy} onClick={close}>
         取消

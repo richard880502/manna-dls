@@ -13,9 +13,9 @@ import { useApp } from "../context/AppContext";
 import { PREFERENCE_SOURCE_LABELS, answersFrom, teachingYearsError } from "../lib/preferences";
 import { MetaList } from "../components/MetaList";
 
-const UNCONFIRMED_HABIT = "「新增一個習慣」裡的內容還沒確認，所以沒有存：按「整理後讓我確認」，確認後再儲存。";
+const UNCONFIRMED_HABIT = "「新增習慣」裡的內容還沒確認，所以沒有存：按「整理後讓我確認」，確認後再儲存。";
 const UNCONFIRMED_SENTENCE = "Manna 整理成的那一句還沒按「確認」，所以沒有存：確認後再按「儲存我的偏好」。";
-const FAILED_HABIT = "沒有記住的習慣要先按「重新整理」放回「新增一個習慣」，確認後才能儲存。";
+const FAILED_HABIT = "沒有記住的習慣要先按「重新整理」放回「新增習慣」，確認後才能儲存。";
 
 /**
  * The 備課偏好 tab of 個人設定 (#597): P2–P5 as the main column and 我的學習單設計習慣 as a
@@ -63,7 +63,7 @@ export function PreferencesPanel() {
     }
     if (!savable) {
       if (habits.unconfirmed) {
-        setWarning(habits.candidate ? UNCONFIRMED_SENTENCE : UNCONFIRMED_HABIT);
+        setWarning(habits.candidates.length > 0 ? UNCONFIRMED_SENTENCE : UNCONFIRMED_HABIT);
       } else if (habits.queued.some((h) => h.error)) {
         setWarning(FAILED_HABIT);
       } else {
@@ -93,7 +93,7 @@ export function PreferencesPanel() {
         problems.push(
           failed.retry
             ? `「${failed.statement}」沒有記住：${failed.message} 它還在清單裡，再儲存一次就會再試。`
-            : `「${failed.statement}」沒有記住：${failed.message} 它留在「確認好、等你儲存的習慣」裡，可以按「重新整理」放回「新增一個習慣」再確認一次。`,
+            : `「${failed.statement}」沒有記住：${failed.message} 它留在「確認好、等你儲存的習慣」裡，可以按「重新整理」放回「新增習慣」再確認一次。`,
         );
       }
     }
@@ -101,7 +101,7 @@ export function PreferencesPanel() {
     if (done.length > 0) setMessage(`已儲存（${done.join("、")}）。之後產生的建議與學習單會照新的設定。`);
     // Typed or written but not confirmed text is not saved, but it is not a failure either.
     if (habits.unconfirmed) {
-      setWarning(habits.candidate ? UNCONFIRMED_SENTENCE : UNCONFIRMED_HABIT);
+      setWarning(habits.candidates.length > 0 ? UNCONFIRMED_SENTENCE : UNCONFIRMED_HABIT);
     }
     if (problems.length > 0) {
       setError(problems.join(" "));
@@ -159,11 +159,11 @@ export function PreferencesPanel() {
 
   // Not savable: the box is still unconfirmed, or queued habits failed and leaving loses them.
   const lostParts = [
-    habits.unconfirmed ? "「新增一個習慣」裡的內容還沒確認" : null,
+    habits.unconfirmed ? "「新增習慣」裡的內容還沒確認" : null,
     habits.queued.some((h) => h.error) ? "沒有記住的習慣還在「確認好、等你儲存的習慣」裡" : null,
   ].filter((part): part is string => part !== null);
   const savableMessage = `你改的偏好或確認好的習慣還沒儲存，離開這頁就不會保留。${
-    habits.unconfirmed ? "「新增一個習慣」裡還沒確認的內容不會儲存。" : ""
+    habits.unconfirmed ? "「新增習慣」裡還沒確認的內容不會儲存。" : ""
   }${habits.queued.some((h) => h.error) ? "沒有記住的習慣也不會儲存。" : ""}`;
   // Not dirty: the moment before the effect proceeds, so the savable text is the right one.
   const leaveMessage = savable || !dirty ? savableMessage : `${lostParts.join("；")}，離開這頁就不會保留。`;
