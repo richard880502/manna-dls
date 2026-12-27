@@ -1193,7 +1193,7 @@ async fn the_forwarder_is_internal_authenticated_first_allowlisted_and_audited()
     assert_eq!(s, StatusCode::OK, "{v}");
     let sent = upstream.lock().unwrap()[0].clone();
     assert_eq!(sent["model"], "configured-model");
-    assert_eq!(sent["n"], 1);
+    assert!(sent.get("n").is_none());
     assert_eq!(sent["max_tokens"], graph::MAX_CHAT_TOKENS);
     let (snapshot, output, model): (Value, Value, String) = sqlx::query_as(
         "SELECT input_snapshot,output,model_version FROM ai_interactions WHERE module='memory_graph_extract'",

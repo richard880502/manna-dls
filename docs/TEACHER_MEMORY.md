@@ -313,7 +313,7 @@ Sidecar 沒有上游 API key。它的 chat／embedding 請求回到主服務的 
 - 請求只接受白名單欄位，其餘一律 400：
   - chat：`messages`（1–32 則，role 只能 system／user／assistant，內容為純文字）、`temperature`
     （0–2）、`max_tokens`（夾在 256–8192）、`response_format`（text／json_object／json_schema）、
-    `n`（只能 1，並強制送 `n: 1`）、`model`（忽略，一律用設定的 `AI_MODEL`）。不接受 `tools`、
+    `n`（只能 1，而且不轉送：預設就是 1，有些模型不接受這個欄位）、`model`（忽略，一律用設定的 `AI_MODEL`）。不接受 `tools`、
     `stream` 等。
   - embeddings：`input`（字串或最多 64 筆，每筆 ≤ 8192 字）、`encoding_format`（float／base64）、
     `model`（忽略，用 `EMBEDDING_MODEL`）。
