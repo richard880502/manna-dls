@@ -642,6 +642,8 @@ export interface WorksheetState extends WorksheetSummary {
   composed_from: CommunityRemixSource[];
   /** 合成的學習單：各區塊的來源（只列最新版本裡還有的區塊；別人的來源只在仍分享時列出） */
   block_sources: WsBlockSource[];
+  /** 現在打得開原作者紀錄的區塊（`own`：裡面有她自己寫的說明） */
+  explanations?: { block_id: string; own: boolean }[];
   /** 「回到初稿檢核」：由初稿檢核「轉入學習單」做出來的，那份初稿檢核還在時才有，否則是 null */
   draft_review: WorksheetDraftReview | null;
 }

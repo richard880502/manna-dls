@@ -545,6 +545,163 @@
   }
 }
 
+.com-share[hidden] {
+  display: none;
+}
+
+/* ---------------------------------------------------------------- 教學設計歷程 in the share dialog */
+.com-share-process {
+  display: grid;
+  gap: var(--space-xs);
+  justify-items: start;
+}
+
+.com-share-process h3 {
+  font-size: var(--text-md);
+}
+
+.com-share-process > p {
+  margin: 0;
+}
+
+/* What a Tab brings into view stops above the bar with 完成. */
+.dialog.is-large.com-process-dialog {
+  padding-bottom: 0;
+  scroll-padding-bottom: 5rem;
+}
+
+.com-process {
+  display: grid;
+  gap: var(--space-sm);
+}
+
+.com-process > .button-row {
+  margin-top: 0;
+}
+
+.com-process-cols {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--space-lg);
+  align-items: start;
+}
+
+.com-process-choices {
+  display: grid;
+  gap: var(--space-lg);
+  min-width: 0;
+}
+
+.com-process-group {
+  padding: var(--space-xs) 0;
+  border-top: var(--rule-hair) solid var(--color-rule);
+}
+
+.com-process-group > summary {
+  font-weight: var(--weight-strong);
+  overflow-wrap: anywhere;
+}
+
+.com-process-count {
+  color: var(--color-muted);
+  font-weight: var(--weight-regular);
+  font-variant-numeric: tabular-nums;
+}
+
+.com-process-group ul {
+  display: grid;
+  gap: var(--space-xs);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.com-process-group .check-row > input {
+  flex: none;
+}
+
+/* Under the words of its checkbox. */
+.com-process-text {
+  padding-left: calc(1em + var(--space-sm));
+  font-size: var(--text-sm);
+}
+
+.com-process-text .com-text,
+.shared-record .com-text {
+  font-size: var(--text-sm);
+}
+
+.com-process-preview {
+  position: sticky;
+  top: 0;
+  max-height: 60dvh;
+  min-width: 0;
+  padding: var(--space-sm);
+  overflow-y: auto;
+  border-radius: var(--radius-card);
+  background: var(--color-paper-2);
+}
+
+.com-process-foot {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-xs) var(--space-md);
+  padding: var(--space-sm) 0;
+  border-top: var(--rule-hair) solid var(--color-rule);
+  background: var(--color-paper);
+}
+
+.com-process-foot p {
+  margin: 0;
+}
+
+@media (max-width: 47.5rem) {
+  .com-process-cols {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .com-process-preview {
+    position: static;
+    max-height: none;
+    overflow: visible;
+  }
+}
+
+/* The records as the adopting teacher reads them: in the preview above and beside a block. */
+.shared-records {
+  display: grid;
+  gap: var(--space-sm);
+  margin-top: var(--space-xs);
+  font-size: var(--text-sm);
+}
+
+.shared-records p {
+  margin: 0;
+}
+
+.shared-records-group,
+.shared-records > details > summary {
+  font-weight: var(--weight-strong);
+}
+
+.shared-record {
+  margin-top: var(--space-xs);
+}
+
+.shared-record.is-manna {
+  padding-left: var(--space-xs);
+  border-left: 2px solid var(--color-manna-rule);
+}
+
+.shared-record-label,
+.shared-record-heading {
+  color: var(--color-ink-2);
+}
+
 /* ---------------------------------------------------------------- notes, links and pictures */
 .com-extras {
   display: grid;
@@ -1148,8 +1305,23 @@
   padding-left: var(--space-md);
 }
 
+/* 「打開原作者的說明」 beside an adopted block. */
+.ws-explanation {
+  margin: 0 0 var(--space-xs);
+  font-family: var(--font-body);
+  font-size: var(--text-sm);
+}
+
+.ws-explanation .shared-records {
+  max-width: var(--measure);
+  padding: var(--space-xs) var(--space-sm);
+  border-radius: var(--radius-card);
+  background: var(--color-paper-2);
+}
+
 /* A reference for the teacher only: it never reaches paper. */
 @media print {
+  .ws-explanation,
   .ws-resources,
   .ws-block-resources,
   .ws-block-source {

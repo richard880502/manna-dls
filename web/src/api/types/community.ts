@@ -12,6 +12,8 @@ export interface CommunityRemixSource {
   owner_name: string;
   /** 名字連到的名片（`/community/teachers/{key}`）；匿名時是 null */
   owner_key?: string | null;
+  /** 採用時是原件的第幾版；以前做的副本沒有 */
+  version_no?: number | null;
 }
 
 /** 分享時的名稱：研究代號、「一位老師」，或「{姓氏}老師」（#281，要先設定姓氏）。 */
@@ -147,6 +149,41 @@ export interface CommunityShareRequest {
   links?: PostLink[];
   /** 要留下的圖片（依序）：這些在儲存時才公開，貼文其他的圖片（沒列的新上傳、被移除的）一起刪掉；不送＝不變 */
   images?: number[];
+  /** 要一起分享的歷程（`ProcessCandidate.ref`）；不送＝不變，送了就整份取代 */
+  process?: string[];
+}
+
+export type ProcessKind = "core" | "chat" | "version" | "bookmark" | "followup" | "reflection";
+
+/** 一筆歷程裡的一段：`block_id` 是 null 時講的是整份學習單 */
+export interface ProcessPart {
+  block_id: string | null;
+  heading: string | null;
+  text: string;
+}
+
+/** 教師歷程的一筆紀錄 */
+export interface ProcessItem {
+  kind: ProcessKind;
+  group: string;
+  label: string;
+  /** 老師自己寫的（「說明」）；Manna 的回應和學習單版本不是 */
+  own: boolean;
+  parts: ProcessPart[];
+}
+
+/** 分享時可以勾選的一筆（`GET /worksheets/{id}/share/process`） */
+export interface ProcessCandidate extends ProcessItem {
+  ref: string;
+  /** 目前已經分享 */
+  shared: boolean;
+}
+
+/** 原作者對副本裡一個大題的說明（`GET /worksheets/{id}/blocks/{block_id}/explanation`） */
+export interface WsExplanation {
+  /** 至少有一筆是她自己寫的 */
+  own: boolean;
+  items: ProcessItem[];
 }
 
 export interface CommunityShareState {
