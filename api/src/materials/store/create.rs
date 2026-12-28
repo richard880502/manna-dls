@@ -373,7 +373,10 @@ pub async fn create_upload(
         .await
         .map_err(|e| AppError::Internal(anyhow::anyhow!("extraction task failed: {e}")))?
     };
-    if let Some(row) = find_duplicate(db, teacher_id, placement, &sha256).await? {
+    let mut conn = db.acquire().await?;
+    let existing = find_duplicate(&mut conn, teacher_id, placement, &sha256).await?;
+    drop(conn);
+    if let Some(row) = existing {
         return Ok(Uploaded { row, reused: true });
     }
     accept(file_type.kind, &extracted)?;
@@ -422,16 +425,14 @@ pub async fn create_upload(
         seq,
         placement,
     };
-    match insert_upload_row(state, &new).await {
-        Ok(row) => Ok(Uploaded { row, reused: false }),
-        Err(e) => {
-            // The row is what makes the object reachable and deletable: without it, remove it.
-            if let Err(cleanup) = storage.delete(&key).await {
-                tracing::error!(key, error = %cleanup, "orphaned object after a failed insert");
-            }
-            Err(e.into())
+    let saved = insert_upload_row(state, &new).await;
+    if !matches!(&saved, Ok(uploaded) if !uploaded.reused) {
+        // The row is what makes the object reachable and deletable: without it, remove it.
+        if let Err(cleanup) = storage.delete(&key).await {
+            tracing::error!(key, error = %cleanup, "orphaned object after a failed insert");
         }
     }
+    saved
 }
 
 /// Whether anything is built on a material's paragraphs: annotations, lessons it is linked to
@@ -530,7 +531,7 @@ async fn check_room(
 /// purpose first. The teacher's own copy for the same purpose is returned to be used again; the
 /// platform's copy is a 409; her own copy for another purpose is stored again, as this purpose.
 async fn find_duplicate(
-    db: &PgPool,
+    db: &mut PgConnection,
     teacher_id: i64,
     placement: &Placement,
     sha256: &str,
@@ -547,7 +548,7 @@ async fn find_duplicate(
     .bind(sha256)
     .bind(placement.scope)
     .bind(placement.purpose)
-    .fetch_optional(db)
+    .fetch_optional(&mut *db)
     .await?;
     let existing = match existing {
         Some((id, _, purpose)) if !placement.is_platform() && purpose == placement.purpose => {
@@ -601,8 +602,9 @@ struct NewUpload<'a> {
 }
 
 /// The row, its usage log and, for a scan or a broken text layer, the queued OCR run: one
-/// transaction.
-async fn insert_upload_row(state: &AppState, new: &NewUpload<'_>) -> sqlx::Result<MaterialRow> {
+/// transaction. Uploads of one file into one library take turns here, and the later one gets the
+/// row of the earlier: both may have passed the first look for a duplicate.
+async fn insert_upload_row(state: &AppState, new: &NewUpload<'_>) -> AppResult<Uploaded> {
     let NewUpload {
         teacher_id,
         file_type,
@@ -611,6 +613,18 @@ async fn insert_upload_row(state: &AppState, new: &NewUpload<'_>) -> sqlx::Resul
         ..
     } = *new;
     let mut tx = state.db.begin().await?;
+    let library = if placement.is_platform() {
+        0
+    } else {
+        teacher_id
+    };
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+        .bind(format!("upload {library} {}", new.sha256))
+        .execute(&mut *tx)
+        .await?;
+    if let Some(row) = find_duplicate(&mut tx, teacher_id, placement, new.sha256).await? {
+        return Ok(Uploaded { row, reused: true });
+    }
     let row: MaterialRow = sqlx::query_as(&format!(
         "INSERT INTO materials
            (teacher_id, kind, origin, title, source_note, filename, ext, content_type,
@@ -665,5 +679,5 @@ async fn insert_upload_row(state: &AppState, new: &NewUpload<'_>) -> sqlx::Resul
         row
     };
     tx.commit().await?;
-    Ok(row)
+    Ok(Uploaded { row, reused: false })
 }

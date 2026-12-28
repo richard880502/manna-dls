@@ -55,6 +55,7 @@ pub(crate) mod settings;
 pub(crate) mod setup;
 pub(crate) mod sop;
 pub mod storage;
+mod submissions;
 pub(crate) mod syllables;
 pub(crate) mod teacher_names;
 pub(crate) mod teacher_tags;
@@ -198,7 +199,15 @@ pub fn build_app(state: AppState) -> Router {
     let files = ServeDir::new(&static_dir).fallback(spa_fallback.into_service());
     let (worker, shell) = (static_dir.join("sw.js"), static_dir.join("index.html"));
     Router::new()
-        .nest("/api", routes::api_router().with_state(state))
+        .nest(
+            "/api",
+            routes::api_router()
+                .route_layer(axum::middleware::from_fn_with_state(
+                    state.clone(),
+                    submissions::answer_once,
+                ))
+                .with_state(state),
+        )
         .route(
             "/sw.js",
             get(move || service_worker(worker.clone(), shell.clone())),

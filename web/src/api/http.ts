@@ -86,13 +86,60 @@ export async function send(path: string, query: object | undefined, init: Reques
   }
 }
 
-async function readJson(response: Response): Promise<unknown> {
+function parseJson(raw: string): unknown {
   try {
-    const raw = await response.text();
     return raw ? JSON.parse(raw) : null;
   } catch {
     return null;
   }
+}
+
+async function readJson(response: Response): Promise<unknown> {
+  try {
+    return parseJson(await response.text());
+  } catch {
+    return null;
+  }
+}
+
+/** An answer cut off half way must not pass for an empty one. */
+async function readAnswer(response: Response): Promise<unknown> {
+  let raw: string;
+  try {
+    raw = await response.text();
+  } catch {
+    throw new ApiError(0, "network", NETWORK_ERROR_MESSAGE);
+  }
+  return parseJson(raw);
+}
+
+/** Submissions whose answer has not arrived, so a repeat carries the same id and is done only once. */
+const unanswered = new Map<string, string>();
+
+/** What was sent. A file is told apart by its details, without reading it. */
+function submissionOf(url: string, body: string | FormData | undefined): string {
+  if (!(body instanceof FormData)) return JSON.stringify([url, body]);
+  const entries = Array.from(body, ([name, value]) =>
+    typeof value === "string" ? [name, value] : [name, value.name, value.size, value.lastModified, value.type],
+  );
+  return JSON.stringify([url, entries]);
+}
+
+/** Not `crypto.randomUUID`, which only works over HTTPS. */
+function newId(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+function idFor(submission: string): string {
+  const id = unanswered.get(submission) ?? newId();
+  unanswered.set(submission, id);
+  return id;
+}
+
+/** A late answer must not drop the id of a newer submission with the same content. */
+function settle(submission: string, id: string): void {
+  if (unanswered.get(submission) === id) unanswered.delete(submission);
 }
 
 async function apiError(response: Response, skipAuthHandler = false): Promise<ApiError> {
@@ -119,11 +166,27 @@ export async function request<T>(method: string, path: string, options: RequestO
     headers["Content-Type"] = "application/json";
   }
 
+  // Only the teacher's own submissions: the server remembers them per account.
+  const submission = method === "POST" && options.token === undefined
+    ? submissionOf(buildUrl(path, options.query), body)
+    : undefined;
+  const id = submission === undefined ? undefined : idFor(submission);
+  if (id !== undefined) headers["Idempotency-Key"] = id;
+
   const response = await send(path, options.query, {
     method, headers, body, ...(options.keepalive ? { keepalive: true } : {}),
   });
-  if (!response.ok) throw await apiError(response, options.skipAuthHandler);
-  return await readJson(response) as T;
+  if (!response.ok) {
+    const error = await apiError(response, options.skipAuthHandler);
+    // After a server error nobody knows whether it was done.
+    if (submission !== undefined && id !== undefined && response.status < 500) settle(submission, id);
+    throw error;
+  }
+  const answer = await readAnswer(response);
+  if (submission !== undefined && id !== undefined) settle(submission, id);
+  // What an earlier submission made may be what was just deleted: sending it again must make a new one.
+  if (method === "DELETE") unanswered.clear();
+  return answer as T;
 }
 
 export const get = <T>(path: string, query?: object) => request<T>("GET", path, { query });
