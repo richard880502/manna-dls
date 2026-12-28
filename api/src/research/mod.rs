@@ -4,6 +4,7 @@
 pub(crate) mod blind;
 mod blind_api;
 mod core_export;
+mod explanations;
 mod export;
 mod graph;
 
@@ -140,6 +141,9 @@ pub(crate) fn router() -> Router<AppState> {
             "/teachers/{teacher_id}/core-export",
             get(core_export::download),
         )
+        .route("/explanations", get(explanations::list))
+        .route("/explanations/export", get(explanations::download))
+        .route("/explanations/{id}", get(explanations::detail))
         .route("/graph", get(graph))
         .route("/graph/exports", post(graph_export))
         .route("/worksheets/{id}", get(worksheet))

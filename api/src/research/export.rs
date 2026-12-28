@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::io::{Cursor, Write};
 
 use axum::extract::State;
@@ -13,18 +14,18 @@ use crate::auth::sha256_hex;
 use crate::error::{ApiPath, ApiQuery, AppError, AppResult};
 use crate::AppState;
 
-const MAX_EXPORT_BYTES: usize = 8 * 1024 * 1024;
+pub(super) const MAX_EXPORT_BYTES: usize = 8 * 1024 * 1024;
 
 #[derive(Clone, Copy, Deserialize)]
 #[serde(rename_all = "snake_case")]
-enum Format {
+pub(super) enum Format {
     Jsonl,
     Csv,
     Xlsx,
 }
 
 impl Format {
-    fn info(self) -> (&'static str, &'static str) {
+    pub(super) fn info(self) -> (&'static str, &'static str) {
         match self {
             Self::Jsonl => ("jsonl", "application/x-ndjson"),
             Self::Csv => ("csv", "text/csv; charset=utf-8"),
@@ -38,10 +39,10 @@ impl Format {
 
 #[derive(Deserialize)]
 pub(super) struct Query {
-    format: Format,
+    pub(super) format: Format,
     #[serde(default)]
-    offset: i32,
-    limit: Option<i32>,
+    pub(super) offset: i32,
+    pub(super) limit: Option<i32>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -138,7 +139,19 @@ pub(super) async fn download(
          VALUES ($1, $2, $3, $4, $5, $6)",
     ).bind(access.actor.id()).bind(id).bind(ext).bind(count).bind(offset).bind(&checksum)
       .execute(&state.db).await?;
-    let disposition = format!("attachment; filename=\"worksheet-{id}-{offset}.{ext}\"");
+    let name = format!("worksheet-{id}-{offset}.{ext}");
+    Ok(attachment(bytes, &checksum, media, &name, next_offset))
+}
+
+/// An export file as the response: its name, checksum and where the next page starts.
+pub(super) fn attachment(
+    bytes: Vec<u8>,
+    checksum: &str,
+    media: &str,
+    name: &str,
+    next_offset: Option<i32>,
+) -> Response {
+    let disposition = format!("attachment; filename=\"{name}\"");
     let mut response = (
         [
             (CONTENT_TYPE.as_str(), media),
@@ -147,15 +160,12 @@ pub(super) async fn download(
         bytes,
     )
         .into_response();
-    response
-        .headers_mut()
-        .insert("x-content-sha256", checksum.parse().unwrap());
+    let headers = response.headers_mut();
+    headers.insert("x-content-sha256", checksum.parse().unwrap());
     if let Some(next) = next_offset {
-        response
-            .headers_mut()
-            .insert("x-next-offset", next.to_string().parse().unwrap());
+        headers.insert("x-next-offset", next.to_string().parse().unwrap());
     }
-    Ok(response)
+    response
 }
 
 const COLUMN_COUNT: usize = 16;
@@ -208,25 +218,39 @@ fn cells(meta: &ExportMeta, row: &ExportRow) -> [String; COLUMN_COUNT] {
 fn make(format: Format, meta: ExportMeta, rows: Vec<ExportRow>) -> AppResult<Vec<u8>> {
     match format {
         Format::Csv => csv(&meta, &rows),
-        Format::Xlsx => workbook(&meta, &rows).map_err(AppError::Internal),
-        Format::Jsonl => {
-            let mut bytes = json!({ "export": meta }).to_string().into_bytes();
-            bytes.push(b'\n');
-            for row in rows {
-                let line = json!({
+        Format::Xlsx => workbook(
+            &COLUMNS,
+            rows.iter().map(|row| Vec::from(cells(&meta, row))),
+        )
+        .map_err(AppError::Internal),
+        Format::Jsonl => jsonl_bytes(
+            &meta,
+            rows.into_iter().map(|row| {
+                json!({
                     "created_at": row.created_at, "kind": row.kind, "event_id": row.event_id,
                     "label": row.label, "estimated": row.estimated, "details": row.details,
                 })
-                .to_string();
-                if bytes.len() + line.len() + 1 > MAX_EXPORT_BYTES {
-                    return Err(AppError::bad_request("這批完整紀錄過大，請減少匯出筆數。"));
-                }
-                bytes.extend_from_slice(line.as_bytes());
-                bytes.push(b'\n');
-            }
-            Ok(bytes)
-        }
+            }),
+        ),
     }
+}
+
+/// A JSONL file: the export's own line, then one line per row.
+pub(super) fn jsonl_bytes(
+    meta: &impl serde::Serialize,
+    rows: impl Iterator<Item = Value>,
+) -> AppResult<Vec<u8>> {
+    let mut bytes = json!({ "export": meta }).to_string().into_bytes();
+    bytes.push(b'\n');
+    for row in rows {
+        let line = row.to_string();
+        if bytes.len() + line.len() + 1 > MAX_EXPORT_BYTES {
+            return Err(AppError::bad_request("這批完整紀錄過大，請減少匯出筆數。"));
+        }
+        bytes.extend_from_slice(line.as_bytes());
+        bytes.push(b'\n');
+    }
+    Ok(bytes)
 }
 
 fn csv(meta: &ExportMeta, rows: &[ExportRow]) -> AppResult<Vec<u8>> {
@@ -257,7 +281,10 @@ pub(super) fn csv_bytes(
         .map_err(|error| AppError::Internal(error.into_error().into()))
 }
 
-fn workbook(meta: &ExportMeta, rows: &[ExportRow]) -> anyhow::Result<Vec<u8>> {
+pub(super) fn workbook(
+    columns: &[&str],
+    rows: impl Iterator<Item = Vec<String>>,
+) -> anyhow::Result<Vec<u8>> {
     let mut archive = zip::ZipWriter::new(Cursor::new(Vec::new()));
     let options = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
     for (path, content) in [
@@ -283,18 +310,22 @@ fn workbook(meta: &ExportMeta, rows: &[ExportRow]) -> anyhow::Result<Vec<u8>> {
     }
     archive.start_file("xl/worksheets/sheet1.xml", options)?;
     archive.write_all(br#"<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>"#)?;
-    write_row(&mut archive, COLUMNS)?;
+    write_row(&mut archive, columns)?;
     for row in rows {
-        let cells = cells(meta, row);
-        write_row(&mut archive, cells.each_ref().map(String::as_str))?;
+        write_row(&mut archive, &row)?;
     }
     archive.write_all(b"</sheetData></worksheet>")?;
     Ok(archive.finish()?.into_inner())
 }
 
-fn write_row(output: &mut impl Write, cells: [&str; COLUMN_COUNT]) -> std::io::Result<()> {
+/// The most characters Excel takes in one cell; it calls a file with a longer one damaged.
+const MAX_CELL: usize = 32_767;
+const CUT: &str = "…（太長，完整內容請下載 JSONL）";
+
+fn write_row(output: &mut impl Write, cells: &[impl AsRef<str>]) -> std::io::Result<()> {
     output.write_all(b"<row>")?;
     for cell in cells {
+        let cell = fitted(cell.as_ref());
         // Explicit inline strings keep user-entered data out of spreadsheet formulas.
         let text: String = cell
             .chars()
@@ -307,4 +338,21 @@ fn write_row(output: &mut impl Write, cells: [&str; COLUMN_COUNT]) -> std::io::R
         )?;
     }
     output.write_all(b"</row>")
+}
+
+/// A cell's text, cut (and saying so) when Excel could not hold it. Excel counts UTF-16 units.
+fn fitted(text: &str) -> Cow<'_, str> {
+    if text.encode_utf16().count() <= MAX_CELL {
+        return text.into();
+    }
+    let room = MAX_CELL - CUT.encode_utf16().count();
+    let mut used = 0;
+    let kept: String = text
+        .chars()
+        .take_while(|c| {
+            used += c.len_utf16();
+            used <= room
+        })
+        .collect();
+    (kept + CUT).into()
 }

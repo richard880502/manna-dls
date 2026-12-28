@@ -194,6 +194,77 @@ export interface BlindComment {
   rated_at: string;
 }
 
+/** #713: whether an adopted 大題 came with an explanation in its author's words, and whether it was opened. */
+export type AdoptionState = "none" | "unopened" | "opened";
+/** #713: one 大題 a teacher adopted from another teacher. */
+export interface Adoption {
+  id: number;
+  adopter_research_id: string;
+  adopter_exportable: boolean;
+  author_research_id: string;
+  author_exportable: boolean;
+  copy_id: number;
+  /** The block of the copy, and its title when it was adopted. */
+  block_id: string;
+  block_title: string | null;
+  source_id: number;
+  source_title: string;
+  source_version_no: number;
+  source_block_id: string;
+  process_version_no: number | null;
+  items_available: number;
+  own_items_available: number;
+  state: AdoptionState;
+  adopted_at: string;
+  first_opened_at: string | null;
+}
+/** #713: every adoption counted, whatever page or state is asked for. */
+export interface AdoptionSummary {
+  adoptions: number;
+  none: number;
+  unopened: number;
+  opened: number;
+  /** opened ÷ (unopened + opened); null when there was no explanation at all. */
+  open_rate: number | null;
+}
+/** #713: a record of the author's that could be opened at adoption, with the text of that time. */
+export interface AdoptionItem {
+  item_id: number;
+  group_label: string;
+  label: string;
+  /** The author's own words; false for a reply of Manna or a version of the worksheet. */
+  own: boolean;
+  parts: { block_id: string | null; heading: string | null; text: string }[];
+}
+/** #713: a later version of the copy that changed the 大題. */
+export interface AdoptionEdit {
+  version_no: number;
+  cause: string;
+  at: string;
+  /** Manna adapted it by itself after 挑大題. */
+  automatic: boolean;
+  before: Record<string, unknown> | null;
+  after: Record<string, unknown> | null;
+  /** null when the explanation was never opened. */
+  after_opening: boolean | null;
+}
+/** #713: what the adopting teacher wrote later; `reason` is the option picked on a decision. */
+export interface AdoptionWords {
+  source: "comment" | "block_request" | "decision" | "chat";
+  whole_worksheet: boolean;
+  at: string;
+  reason: string | null;
+  text: string;
+  after_opening: boolean | null;
+}
+export interface AdoptionDetail extends Adoption {
+  items: AdoptionItem[];
+  edits: AdoptionEdit[];
+  words: AdoptionWords[];
+  /** 「待判讀」 or 「不適用」: never decided by the system. */
+  reason_reuse: string;
+}
+
 /** The query the blind comparison endpoints share: the filters, and whether comments come along. */
 function blindQuery(filters: BlindFilters, comments = false): string {
   const query = new URLSearchParams();
@@ -250,6 +321,16 @@ export const research = {
     save(await response(
       `/research/teachers/${teacher}/core-export?format=${format}&offset=${offset}&limit=${limit}`, token,
     ), `core-${teacher}-${offset}.${format}`),
+  /** #713: a page of adoptions (newest first), of one state or all, with the numbers over every one. */
+  explanations: (token: string, state: AdoptionState | null, offset: number, limit: number, signal?: AbortSignal) =>
+    get<Page<Adoption> & { summary: AdoptionSummary }>(
+      `/explanations?${state ? `state=${state}&` : ""}offset=${offset}&limit=${limit}`, token, signal),
+  explanation: (token: string, id: number, signal?: AbortSignal) =>
+    get<AdoptionDetail>(`/explanations/${id}`, token, signal),
+  explanationsDownload: async (token: string, format: Format, offset: number, limit: number) =>
+    save(await response(
+      `/research/explanations/export?format=${format}&offset=${offset}&limit=${limit}`, token,
+    ), `explanations-${offset}.${format}`),
   /** #617: the blind rounds, newest first. */
   blindRounds: (token: string, signal?: AbortSignal) => get<BlindRoundSummary[]>("/blind/rounds", token, signal),
   /** #617: one round's models compared, with the filters applied. */

@@ -4,18 +4,16 @@
 //! has no XLSX format: only CSV and JSONL are offered.
 
 use axum::extract::State;
-use axum::http::header::{CONTENT_DISPOSITION, CONTENT_TYPE};
-use axum::response::{IntoResponse, Response};
+use axum::response::Response;
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
 use serde_json::json;
 
+use super::export::{attachment, csv_bytes, jsonl_bytes, MAX_EXPORT_BYTES};
 use super::{export_consent, Access, Consent, Page, MAX_EXPORT};
 use crate::auth::sha256_hex;
 use crate::error::{ApiPath, ApiQuery, AppError, AppResult};
 use crate::AppState;
-
-const MAX_EXPORT_BYTES: usize = 8 * 1024 * 1024;
 
 /// Only the two text formats are offered here; an `xlsx` request is rejected while the
 /// query string is deserialized.
@@ -145,24 +143,8 @@ pub(super) async fn download(
     .bind(&checksum)
     .execute(&state.db)
     .await?;
-    let disposition = format!("attachment; filename=\"core-{research_id}-{offset}.{ext}\"");
-    let mut response = (
-        [
-            (CONTENT_TYPE.as_str(), media),
-            (CONTENT_DISPOSITION.as_str(), disposition.as_str()),
-        ],
-        bytes,
-    )
-        .into_response();
-    response
-        .headers_mut()
-        .insert("x-content-sha256", checksum.parse().unwrap());
-    if let Some(next) = next_offset {
-        response
-            .headers_mut()
-            .insert("x-next-offset", next.to_string().parse().unwrap());
-    }
-    Ok(response)
+    let name = format!("core-{research_id}-{offset}.{ext}");
+    Ok(attachment(bytes, &checksum, media, &name, next_offset))
 }
 
 const COLUMN_COUNT: usize = 22;
@@ -233,8 +215,7 @@ fn make(format: Format, meta: ExportMeta, rows: Vec<ExportRow>) -> AppResult<Vec
 }
 
 fn csv(meta: &ExportMeta, rows: &[ExportRow]) -> AppResult<Vec<u8>> {
-    let bytes =
-        super::export::csv_bytes(&COLUMNS, rows.iter().map(|row| Vec::from(cells(meta, row))))?;
+    let bytes = csv_bytes(&COLUMNS, rows.iter().map(|row| Vec::from(cells(meta, row))))?;
     // This CSV carries full texts, so it is capped like the JSONL one.
     if bytes.len() > MAX_EXPORT_BYTES {
         return Err(AppError::bad_request("這批完整紀錄過大，請減少匯出筆數。"));
@@ -243,34 +224,28 @@ fn csv(meta: &ExportMeta, rows: &[ExportRow]) -> AppResult<Vec<u8>> {
 }
 
 fn jsonl(meta: &ExportMeta, rows: &[ExportRow]) -> AppResult<Vec<u8>> {
-    let mut bytes = json!({ "export": meta }).to_string().into_bytes();
-    bytes.push(b'\n');
-    for row in rows {
-        let line = json!({
-            "unit_id": row.unit_id,
-            "unit_title": row.unit_title,
-            "core_version_id": row.core_version_id,
-            "phase": row.phase,
-            "version_no": row.version_no,
-            "core_focus_id": row.core_focus_id,
-            "question_id": row.question_id,
-            "event": row.event,
-            "event_id": row.event_id,
-            "at": row.at,
-            "level": row.level,
-            "example_code": row.example_code,
-            "example_version": row.example_version,
-            "follow_up_id": row.follow_up_id,
-            "text": row.text,
-            "answer_revision_id": row.answer_revision_id,
-            "answer_version": row.answer_version,
-        })
-        .to_string();
-        if bytes.len() + line.len() + 1 > MAX_EXPORT_BYTES {
-            return Err(AppError::bad_request("這批完整紀錄過大，請減少匯出筆數。"));
-        }
-        bytes.extend_from_slice(line.as_bytes());
-        bytes.push(b'\n');
-    }
-    Ok(bytes)
+    jsonl_bytes(
+        meta,
+        rows.iter().map(|row| {
+            json!({
+                "unit_id": row.unit_id,
+                "unit_title": row.unit_title,
+                "core_version_id": row.core_version_id,
+                "phase": row.phase,
+                "version_no": row.version_no,
+                "core_focus_id": row.core_focus_id,
+                "question_id": row.question_id,
+                "event": row.event,
+                "event_id": row.event_id,
+                "at": row.at,
+                "level": row.level,
+                "example_code": row.example_code,
+                "example_version": row.example_version,
+                "follow_up_id": row.follow_up_id,
+                "text": row.text,
+                "answer_revision_id": row.answer_revision_id,
+                "answer_version": row.answer_version,
+            })
+        }),
+    )
 }

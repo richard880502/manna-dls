@@ -556,3 +556,13 @@ th[aria-sort="ascending"] .research-sort, th[aria-sort="descending"] .research-s
 .research-field { display: inline-flex; align-items: center; gap: .35rem; }
 .research-models th[scope="row"] { min-width: 11rem; }
 .research-models th[scope="row"] .research-muted { display: block; font-weight: 400; margin-top: .2rem; }
+
+/* 採用與說明 (#713): the long texts of a row wrap, and an edit shows the 大題 before and after. */
+.research-explanations tbody th[scope="row"] { min-width: 8rem; }
+.research-table td.is-wrapped, .research-table .research-opened td { white-space: normal; }
+.research-table td.is-wrapped { min-width: 9rem; overflow-wrap: anywhere; }
+.research-table tr.research-opened:hover { background: none; }
+.research-records { margin: 0 0 1rem; padding-inline-start: 1.2rem; }
+.research-records p { margin-bottom: .2rem; }
+.research-compare { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: .3rem .8rem; }
+.research-compare h5 { margin: 0; font-size: .82rem; color: var(--muted); }
