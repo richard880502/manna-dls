@@ -42,7 +42,7 @@ fn reason_reuse(state: &str) -> &'static str {
 /// Opened adoptions out of those with an explanation; `None` when there was none to open.
 fn open_rate(unopened: i64, opened: i64) -> Option<f64> {
     let available = unopened + opened;
-    (available > 0).then(|| opened as f64 / available as f64)
+    (available > 0).then_some(opened as f64 / available as f64)
 }
 
 /// One adoption with what could be opened, the later edits and the teacher's later words.
