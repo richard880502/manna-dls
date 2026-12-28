@@ -26,6 +26,7 @@ mod research_consent;
 mod response_shapes;
 mod setup_checklist;
 mod storage_s3;
+mod submissions;
 mod teach_record;
 mod teacher_tags;
 mod unit_delete;

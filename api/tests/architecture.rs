@@ -354,6 +354,7 @@ const ORDER: &[&str] = &[
     "checks",
     "lesson_text",
     "auth",
+    "submissions",
     "identity",
     "storage",
     "audit",
@@ -511,6 +512,7 @@ const AXUM_ALLOWED: &[&str] = &[
     "main.rs",
     "memory/graph/client.rs",
     "memory/graph/forwarder.rs",
+    "submissions.rs",
 ];
 
 #[test]

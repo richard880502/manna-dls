@@ -90,7 +90,7 @@ pub async fn platform(db: &PgPool, id: i64) -> AppResult<MaterialRow> {
     .ok_or_else(|| AppError::not_found("找不到這份平台教材。"))
 }
 
-pub async fn by_id(db: &PgPool, id: i64) -> sqlx::Result<Option<MaterialRow>> {
+pub async fn by_id(db: impl PgExecutor<'_>, id: i64) -> sqlx::Result<Option<MaterialRow>> {
     sqlx::query_as(&format!("SELECT {COLS} FROM materials WHERE id = $1"))
         .bind(id)
         .fetch_optional(db)

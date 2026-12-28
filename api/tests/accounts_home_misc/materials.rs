@@ -444,6 +444,20 @@ async fn uploads_enforce_type_content_size_and_quota() {
         image.get("reused").is_none(),
         "a new upload has no `reused`"
     );
+    // Twice at the same moment (two windows): one row and one object, whichever came first.
+    let (one, two) = (png(2100), png(2100));
+    let (first, second) = tokio::join!(
+        upload(&app, &t, "twin.png", &one),
+        upload(&app, &t, "twin.png", &two)
+    );
+    assert_eq!((first.0, second.0), (StatusCode::OK, StatusCode::OK));
+    assert_eq!(first.1["id"], second.1["id"]);
+    assert_eq!(dir.files().len(), 2);
+    let (s, _) = app
+        .delete(&format!("/api/materials/{}", first.1["id"]), Some(&t))
+        .await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(dir.files().len(), 1);
     // The same file for another purpose (as a worksheet sample) is stored as its own row.
     let (s, sample) = app
         .post_multipart(
