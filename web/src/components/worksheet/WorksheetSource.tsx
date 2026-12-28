@@ -1,9 +1,13 @@
 import { Fragment } from "react";
 import { Link } from "react-router";
-import type { WorksheetState } from "../../api/types";
+import type { CommunityRemixSource, WorksheetState } from "../../api/types";
 import { OwnerName } from "../community/OwnerName";
 
 const sheetName = (title: string) => title.trim() || "未命名的學習單";
+
+/** 「，採用時是第 3 版」, after the owner's name; a copy made before this was kept says nothing. */
+export const adoptedVersion = (from: CommunityRemixSource | undefined) =>
+  from?.version_no ? `，採用時是第 ${from.version_no} 版` : "";
 
 /**
  * Where a worksheet came from: 「改編自…」 (one teacher's worksheet, or several put together) and
@@ -21,7 +25,8 @@ export function WorksheetSource({
       {remixed && (
         <p className="quiet-note ws-remix-line">
           改編自「{sheetName(remixed.title)}」（
-          <OwnerName name={remixed.owner_name} ownerKey={remixed.owner_key} />）
+          <OwnerName name={remixed.owner_name} ownerKey={remixed.owner_key} />
+          {adoptedVersion(remixed)}）
         </p>
       )}
       {composed.length > 0 && (
@@ -30,7 +35,8 @@ export function WorksheetSource({
           {composed.map((from, i) => (
             <Fragment key={from.id}>
               {i > 0 && "、"}「{sheetName(from.title)}」（
-              <OwnerName name={from.owner_name} ownerKey={from.owner_key} />）
+              <OwnerName name={from.owner_name} ownerKey={from.owner_key} />
+              {adoptedVersion(from)}）
             </Fragment>
           ))}
         </p>

@@ -33,10 +33,10 @@ const GUIDE: &str = "以下是老師為這個單元寫下的想法。設計學�
 #[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
 pub(crate) struct CoreAnswer {
     version_id: i64,
-    focus_id: i64,
-    big_idea: String,
-    question_id: Option<String>,
-    answer: Option<String>,
+    pub(crate) focus_id: i64,
+    pub(crate) big_idea: String,
+    pub(crate) question_id: Option<String>,
+    pub(crate) answer: Option<String>,
 }
 
 /// The answers to `questions` of the teacher's unit, in focus and question order. Empty without

@@ -446,6 +446,12 @@ const BASELINE: &[(&str, &str, Option<&str>, &str)] = &[
         "Uses worksheet Objective, Origin, Settings, and Material types",
     ),
     ("avatars", "community", None, "Shares teacher-card creation"),
+    (
+        "community",
+        "prep",
+        Some("community/process/candidates.rs"),
+        "Tells a chip's label from a request the author typed",
+    ),
 ];
 
 #[test]

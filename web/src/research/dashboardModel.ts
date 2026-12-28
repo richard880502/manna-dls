@@ -2,7 +2,7 @@
 // worksheet table's sorting and search, and the 製作歷程 grouped by day. No DOM, so tested alone.
 import type { Consent, Entry, Teacher, Worksheet } from "./client";
 
-export type View = "list" | "graph" | "models";
+export type View = "list" | "graph" | "models" | "explanations";
 export type Section = "worksheets" | "core";
 
 /** Where the PI is: the overview, a teacher, or one of their worksheets, as a list or a graph. */
@@ -13,6 +13,9 @@ export interface Place {
   /** A teacher's worksheets or their CoRe records (a teacher's list only). */
   section: Section;
 }
+
+/** The views the address names; the list is the default and is left out. */
+const NAMED_VIEWS: readonly View[] = ["graph", "models", "explanations"];
 
 const id = (value: string | null): number | null => {
   if (value === null || !/^[1-9]\d{0,15}$/.test(value)) return null;
@@ -29,7 +32,7 @@ export function readPlace(search: string): Place {
   return {
     teacher,
     worksheet,
-    view: query.get("view") === "graph" ? "graph" : query.get("view") === "models" ? "models" : "list",
+    view: NAMED_VIEWS.find((view) => view === query.get("view")) ?? "list",
     section: teacher !== null && worksheet === null && query.get("section") === "core" ? "core" : "worksheets",
   };
 }
@@ -39,7 +42,7 @@ export function placeSearch(place: Place): string {
   const query = new URLSearchParams();
   if (place.teacher !== null) query.set("teacher", String(place.teacher));
   if (place.worksheet !== null) query.set("worksheet", String(place.worksheet));
-  if (place.view === "graph" || place.view === "models") query.set("view", place.view);
+  if (place.view !== "list") query.set("view", place.view);
   if (place.teacher !== null && place.worksheet === null && place.section === "core") query.set("section", "core");
   const text = query.toString();
   return text ? `?${text}` : "";
@@ -178,4 +181,36 @@ export function timelineSpan(entries: Entry[]): number {
   if (entries.length < 2) return 0;
   const times = entries.map((entry) => Date.parse(entry.created_at));
   return Math.max(...times) - Math.min(...times);
+}
+
+const textOf = (value: unknown): string => typeof value === "string" ? value.trim() : "";
+const recordsOf = (value: unknown): Record<string, unknown>[] =>
+  Array.isArray(value) ? value.filter((item): item is Record<string, unknown> => typeof item === "object" && item !== null) : [];
+
+/** #713: a stored 大題 as lines to read and compare: title, instructions, words, supports, questions
+ *  with their choices and answers, and 教師備註. The whole record is in the JSONL download. */
+export function blockText(block: Record<string, unknown> | null): string {
+  if (!block) return "";
+  const words = recordsOf(block.vocabulary).map((word) => textOf(word.word)).filter(Boolean);
+  const supports = recordsOf(block.scaffolds).map((support) => {
+    const steps = Array.isArray(support.steps) ? support.steps.map(textOf).filter(Boolean) : [];
+    return `${textOf(support.heading) || textOf(support.kind)}：${[textOf(support.content), ...steps].filter(Boolean).join("／")}`;
+  });
+  const questions = recordsOf(block.items).flatMap((item, index) => {
+    const options = Array.isArray(item.options) ? item.options.map(textOf).filter(Boolean) : [];
+    return [
+      `${index + 1}. ${textOf(item.prompt)}`,
+      ...options.map((option) => `   - ${option}`),
+      ...(textOf(item.hint) ? [`   提示：${textOf(item.hint)}`] : []),
+      ...(textOf(item.frame) ? [`   句型框架：${textOf(item.frame)}`] : []),
+      ...(textOf(item.answer) ? [`   答案：${textOf(item.answer)}`] : []),
+    ];
+  });
+  return [
+    block.enabled === false ? "（這一大題已關閉，不會印出來）" : "",
+    textOf(block.title), textOf(block.instructions),
+    words.length ? `字詞：${words.join("、")}` : "",
+    ...supports, ...questions,
+    textOf(block.teacher_notes) ? `教師備註：${textOf(block.teacher_notes)}` : "",
+  ].filter(Boolean).join("\n");
 }

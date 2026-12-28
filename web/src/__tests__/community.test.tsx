@@ -577,6 +577,7 @@ describe("社群: 改編自", () => {
       ...baseRoutes({ community_enabled: true }),
       "GET /api/worksheets/90": wsState({ id: 11, title: "雨傘架的故事", owner_name: "一位老師" }),
       "GET /api/worksheets/91": wsState(null),
+      "GET /api/worksheets/92": wsState({ id: 11, title: "雨傘架的故事", owner_name: "一位老師", version_no: 3 }),
     });
     const user = userEvent.setup();
     const first = renderApp("/worksheets/90");
@@ -586,10 +587,16 @@ describe("社群: 改編自", () => {
     // 「一位老師」 has no card, so it is not a link.
     expect(screen.queryByRole("link", { name: "一位老師" })).toBeNull();
     first.unmount();
-    renderApp("/worksheets/91");
+    const second = renderApp("/worksheets/91");
     await screen.findByRole("button", { name: "關於這份學習單" });
     await openBarPopover(user, "關於這份學習單");
     expect(screen.queryByText(/改編自/)).toBeNull();
+    // A newer copy also knows which version of the original it was made from (#713).
+    second.unmount();
+    renderApp("/worksheets/92");
+    await screen.findByRole("button", { name: "關於這份學習單" });
+    await openBarPopover(user, "關於這份學習單");
+    expect(await screen.findByText(line("改編自「雨傘架的故事」（一位老師，採用時是第 3 版）"))).toBeInTheDocument();
   });
 
   it("names every source of a composed worksheet that is still shared", async () => {
@@ -598,13 +605,13 @@ describe("社群: 改編自", () => {
       ...baseRoutes({ community_enabled: true }),
       "GET /api/worksheets/90": wsState(null, [
         { id: 11, title: "雨傘架的故事", owner_name: "一位老師" },
-        { id: 12, title: "第二份", owner_name: "T-2026-007", owner_key: "card-7" },
+        { id: 12, title: "第二份", owner_name: "T-2026-007", owner_key: "card-7", version_no: 4 },
       ]),
     });
     renderApp("/worksheets/90");
     await screen.findByRole("button", { name: "關於這份學習單" });
     await openBarPopover(userEvent.setup(), "關於這份學習單");
-    expect(await screen.findByText(line("改編自「雨傘架的故事」（一位老師）、「第二份」（T-2026-007）"))).toBeInTheDocument();
+    expect(await screen.findByText(line("改編自「雨傘架的故事」（一位老師）、「第二份」（T-2026-007，採用時是第 4 版）"))).toBeInTheDocument();
     // A named source opens its card (#313).
     expect(screen.getByRole("link", { name: "T-2026-007" })).toHaveAttribute("href", "/community/teachers/card-7");
   });

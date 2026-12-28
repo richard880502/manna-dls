@@ -2,7 +2,7 @@ use super::*;
 
 /// The printed name of a block: "A. Warm-up"; the exit ticket has no letter. A title that
 /// already carries the letter (「Part A · Find the Facts」) is printed as it is.
-pub(super) fn heading(b: &SheetBlock) -> String {
+pub(crate) fn heading(b: &SheetBlock) -> String {
     let lettered = super::bloom::split_part_title(&b.title).is_some_and(|(l, _)| l == b.label);
     if b.label.is_empty() || lettered {
         b.title.clone()

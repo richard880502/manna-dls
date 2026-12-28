@@ -20,6 +20,7 @@ import type {
   MyCard,
   MyCardInput,
   PostImage,
+  ProcessCandidate,
   ResourceDetail,
   ResourceMinePage,
   ResourcePage,
@@ -28,9 +29,11 @@ import type {
   TeacherCard,
   WorksheetResource,
   WorksheetResourcePage,
+  WsExplanation,
   WsTemplateDetail,
 } from "./types";
 import { del, downloadBlob, formOf, get, post, put, request } from "./http";
+import { blockPath } from "./worksheet";
 
 export const communityApi = {
   communitySettings: () => get<CommunitySettings>("/admin/community-settings"),
@@ -90,6 +93,17 @@ export const communityApi = {
     shareState: (worksheetId: number) => get<CommunityMine>(`/worksheets/${worksheetId}/share`),
     share: (worksheetId: number, body: CommunityShareRequest) =>
       put<CommunityShareState>(`/worksheets/${worksheetId}/share`, body),
+    /** 分享時可以一起分享的教師歷程（自己的學習單） */
+    process: (worksheetId: number) => get<{ items: ProcessCandidate[] }>(`/worksheets/${worksheetId}/share/process`),
+    /** 原作者對副本裡一個大題的說明；讀取不算打開過 */
+    explanation: (worksheetId: number, blockId: string) =>
+      get<WsExplanation>(blockPath(worksheetId, blockId, "explanation")),
+    /** 說明已經顯示在畫面上；伺服器只記第一次 */
+    explanationOpened: (worksheetId: number, blockId: string) =>
+      request<{ first_opened_at: string }>("POST", blockPath(worksheetId, blockId, "explanation/opened"), {
+        json: {},
+        keepalive: true,
+      }),
     /** 預覽裡的一張圖（JPEG；帶老師的權杖） */
     picture: (id: number, imageId: number) =>
       downloadBlob(`/community/worksheets/${id}/images/${imageId}`, "picture.jpg"),

@@ -75,6 +75,9 @@ async fn research_access_is_pi_only_and_fails_closed_without_an_independent_read
         "/api/research/worksheets/2/events/model/1",
         "/api/research/worksheets/2/export?format=jsonl",
         "/api/research/graph?scope=all",
+        "/api/research/explanations",
+        "/api/research/explanations/1",
+        "/api/research/explanations/export?format=csv",
     ] {
         assert_eq!(
             app.get(path, None).await.0,
@@ -158,6 +161,8 @@ async fn the_reader_serves_real_history_and_writes_audit_and_checksum_rows() {
         "SELECT * FROM public.identity_map",
         "SELECT * FROM public.login_tickets",
         "SELECT * FROM public.research_access_logs",
+        "SELECT * FROM public.community_adoptions",
+        "SELECT * FROM public.community_process_items",
         "INSERT INTO research.teachers (id) VALUES (1)",
     ] {
         assert!(

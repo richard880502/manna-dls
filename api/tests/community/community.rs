@@ -1507,7 +1507,8 @@ async fn research_events_carry_ids_and_labels_only() {
     assert_eq!(
         share,
         &json!({"worksheet_id": ws, "post_id": share["post_id"], "name": "name",
-                "allow_remix": true, "update": false, "note": false, "links": 0, "images": 0})
+                "allow_remix": true, "update": false, "note": false, "links": 0, "images": 0,
+                "process": 0})
     );
     assert_eq!(rows[5].1, json!({"worksheet_id": ws, "copy_id": copy}));
     // Saves name the post too: what tells this release's events from the previous one's.

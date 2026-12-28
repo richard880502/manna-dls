@@ -1,13 +1,15 @@
 //! 社群 (docs/COMMUNITY.md): a teacher opts in to share a worksheet; the other teachers can
 //! browse it, save it and remix it into a private copy. What is on the wall lives in
 //! `community_posts` (one row per shared worksheet, one per 資源): this file is the worksheet
-//! side, [`resources`] the 資源 side, [`attachments`] the note, links and pictures both share and
-//! [`moderation`] the PI's power to take a post down. The retired columns `worksheets.shared_at`,
-//! `share_name`, `share_allow_remix` and the table `worksheet_saves` are never read or written.
+//! side, [`resources`] the 資源 side, [`attachments`] the note, links and pictures both share,
+//! [`process`] what an author chose to share of how she designed a worksheet and [`moderation`] the
+//! PI's power to take a post down. The retired columns `worksheets.shared_at`, `share_name`,
+//! `share_allow_remix` and the table `worksheet_saves` are never read or written.
 //!
 //! What this module never hands out, whatever the caller asks: the owner's `teacher_id`, the
 //! research id of an owner who shares anonymously, the owner's other worksheets, lessons, classes,
-//! material library, requests, 備課對話, memory or AI logs. A shared worksheet is only ever read
+//! material library, memory or AI logs, and her requests, 備課對話, 單元想法 and lesson records
+//! except the ones she ticked for this worksheet ([`process`]). A shared worksheet is only ever read
 //! as its student sheet (what is printed), and a remix copies the document without any of those
 //! links ([`remix`]).
 
@@ -41,6 +43,7 @@ pub mod attachments;
 pub mod cards;
 pub mod compose;
 pub mod moderation;
+pub mod process;
 pub mod reports;
 pub mod resources;
 pub mod stickers;
@@ -109,7 +112,7 @@ pub use saves::{save, unsave, use_as_template};
 
 mod remix;
 pub(crate) use remix::drop_author_notes;
-use remix::notify_borrowed;
+use remix::{notify_borrowed, source_columns, SourceRow};
 pub use remix::{remix, remix_source, RemixSource};
 
 #[cfg(test)]

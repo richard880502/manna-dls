@@ -862,7 +862,10 @@ interface PrepTurn {
 |---|---|
 | `GET`／`PUT /api/admin/community-settings` | PI。`GET` → `{enabled, resources_enabled}`（開關本身的值）。`PUT {enabled?, resources_enabled?}`（至少一個，否則 400）→ 同樣兩欄。`enabled` 預設 false、`resources_enabled` 預設 true；每個改動寫 `usage_logs`（`setting_changed`）。其他人 403 |
 | `GET /api/worksheets/{id}/share` | 只有擁有者；別人的、已刪除的或還沒有內容的學習單 404。→ 這份學習單在「我的分享」的那一列（形狀同 `GET /api/community/mine` 的 `items[]`，不含 `match`）。「我的備課」的「分享」用它打開分享視窗 |
-| `PUT /api/worksheets/{id}/share` | 只有擁有者（別人 404）。`{shared: true, name: "name"｜"anonymous", allow_remix?: bool}` 分享或改選項（第一次分享 `name` 必填，沒有預設；沒有內容的學習單 409；`allow_remix` 沒給：新分享為 true、改選項時維持原值）。`{shared: false}` 取消分享（立即生效，重複取消無害；貼文、說明、連結、圖片和收藏都留著）。另可帶 `note?`（≤ 2000 字）、`links?: [{url, label?, kind?}]`、`images?: [image_id…]`（沒帶＝不變；非空時需要第二個開關）。→ `{id, post_id, shared, shared_at, name, allow_remix, hidden, note, links, images}`（`id` 是學習單；`post_id` 在還沒有貼文時是 `null`；`hidden`＝主持人已隱藏，仍是 `shared` 但沒有人看得到） |
+| `PUT /api/worksheets/{id}/share` | 只有擁有者（別人 404）。`{shared: true, name: "name"｜"anonymous", allow_remix?: bool}` 分享或改選項（第一次分享 `name` 必填，沒有預設；沒有內容的學習單 409；`allow_remix` 沒給：新分享為 true、改選項時維持原值）。`{shared: false}` 取消分享（立即生效，重複取消無害；貼文、說明、連結、圖片和收藏都留著）。另可帶 `note?`（≤ 2000 字）、`links?: [{url, label?, kind?}]`、`images?: [image_id…]`（沒帶＝不變；非空時需要第二個開關），以及 `process?: [ref…]`（一起分享的教師歷程，整份取代；沒帶：分享中＝不變，現在沒有在分享（第一次或撤回之後）＝不分享歷程；`shared: false` 時忽略；有不認得的 `ref` 400「有幾筆歷程已經不在了，請重新打開分享視窗再選一次。」，整個請求都不存）。→ `{id, post_id, shared, shared_at, name, allow_remix, hidden, note, links, images}`（`id` 是學習單；`post_id` 在還沒有貼文時是 `null`；`hidden`＝主持人已隱藏，仍是 `shared` 但沒有人看得到） |
+| `GET /api/worksheets/{id}/share/process` | 可以一起分享的教師歷程（#713），只有擁有者（別人 404）。→ `{items: [{ref, kind, group, label, own, shared, parts: [{block_id, heading, text}]}]}`，依視窗的順序。`kind` = `core`／`chat`／`version`／`bookmark`／`followup`／`reflection`；`own`＝她自己寫的字；`shared`＝目前已分享（紀錄已刪除的仍列出，文字是分享時存下的）；`block_id` 為 `null`＝講整份學習單 |
+| `GET /api/worksheets/{id}/blocks/{block_id}/explanation` | 副本裡一個大題的原作者紀錄；只有副本的擁有者（別人 404）。→ `{own, items: [{kind, group, label, own, parts}]}`：採用當時有、作者現在仍分享的項目，只含講這一區或整份的段落（`block_id` 是副本的區塊）；外層 `own`＝至少一筆是作者自己寫的。沒有東西可看（從來沒有、已撤回、被隱藏、刪除、取消勾選，或社群關閉）404「原作者已經不再分享這段說明。」。讀取不算打開 |
+| `POST /api/worksheets/{id}/blocks/{block_id}/explanation/opened` | 說明已經顯示在畫面上 → `{first_opened_at}`。條件同上，而且 `own` 要是 true（否則 404）。只記第一次，之後都回第一次的時間 |
 | ★ `POST /api/worksheets/{id}/share/images` | multipart 欄位 `file`；只有擁有者（別人 404）。替這份學習單的貼文上傳一張**未發佈**的圖（分享請求的 `images` 列了才上牆），還沒有貼文時先建立一筆沒有分享的貼文。→ 201 `image`；這則貼文已有 8 張未發佈的 409；格式不對／太大／壞檔 400 |
 | `GET /api/community/worksheets` | 探索：所有分享中、未刪除的學習單（含自己的，`is_mine`）。查詢：`q`（搜尋字，≤ 100 字，規則見 `docs/SEARCH.md`；比對標題 5、學生任務 `labels` 3、內容／語言目標 `objectives` 2，不搜學習單內文；`%`、`_` 當一般字元）、`sort` = `relevance`（有 `q` 時的預設，相關程度高到低再依分享時間新到舊）／`newest`（沒有 `q` 時的預設）／`remixed`／`saved`（明確指定的排序優先；`relevance` 沒有搜尋字時等同 `newest`）、`output` = `worksheet`／`comprehension`／`tiered`／`vocabulary`／`pattern`、`level` = `basic`／`standard`／`advanced`（有這個版本）、`since_days`（1–366，只留最近 N 天內**分享**〔`shared_at`〕的，超出範圍 400）、`limit`（預設 24，最多 60）、`offset`。→ `{items: [Card], total, limit, offset}`。有搜尋字時每張 Card 多 `match: {fields: ("title"\|"labels"\|"objectives")[], snippet: null}`，沒有搜尋字時沒有 `match` |
 | `GET /api/community/saves` | 我的收藏，最新收藏在前；同樣的查詢；有搜尋字時先依相關程度（其他 `sort` 值照舊被忽略）。→ 同上（含 `match`），每項多 `saved_at`，另有 `unavailable`（已取消分享或刪除、現在看不到的收藏數） |
@@ -891,6 +894,8 @@ interface PrepTurn {
 `block_sources: [{block_id, id, title, owner_name?, is_mine}]`：合成的學習單各區塊的來源（只列最新版本裡還有的區塊；別人的來源只在仍在牆上、開關開著時列，
 `owner_name` 是公開名稱或「一位老師」；自己的來源 `is_mine: true`、沒有 `owner_name`，已刪除不列；其他學習單是 `[]`）。
 兩者的 `owner_name` 和 `Meta` 同一條規則，依來源貼文**現在**的 `share_name`。
+`remixed_from` 與 `composed_from` 每一項另有 `version_no: number | null`：採用時複製的是原件的第幾版（`0141` 之前的副本與自己的來源是 `null`）。
+`explanations: [{block_id, own}]`：副本裡**現在**打得開原作者紀錄的區塊（只列最新版本裡還有的；`own`＝裡面有作者自己寫的說明）；其他學習單是 `[]`。
 合成的學習單 `remixed_from` 是 `null`。來源的 `remixes`（改編數）也算合成的學習單，每份合成一次，但只算別的老師合成的
 （擁有者從自己的學習單合成不算）。
 
@@ -971,7 +976,7 @@ interface PrepTurn {
 | `PUT /api/admin/community/cards/{key}/hidden` | （PI）`{hidden: bool}` → `{key, hidden}`：隱藏或恢復名片的個人資訊與大頭貼（作品照常顯示）。隱藏時同一交易把未處理的回報標成 `hidden`。狀態改變時記 `community_card_hidden` |
 | `PUT /api/admin/community/cards/{key}/reports` | （PI）`{action: "dismiss"}` → `{key, dismissed: n}` |
 
-`usage_logs` 新事件：`community_share`（多 `post_id`、`note`、`links`、`images`＝上牆的張數）、`community_unshare`（多 `post_id`）、
+`usage_logs` 新事件：`community_share`（多 `post_id`、`note`、`links`、`images`＝上牆的張數、`process`＝分享幾筆教師歷程）、`community_explanation_opened`、`community_unshare`（多 `post_id`）、
 `community_view`、`community_save`、`community_unsave`（兩者多 `post_id`）、`community_remix`、`community_compose`、`community_sticker_given`、`community_sticker_removed`、
 `community_resource_shared`、`community_resource_unshared`、`community_resource_deleted`、`community_resource_view`、
 `community_resource_save`、`community_resource_unsave`、`community_post_hidden`、

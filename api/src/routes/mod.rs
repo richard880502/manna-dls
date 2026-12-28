@@ -164,6 +164,18 @@ pub fn api_router() -> Router<AppState> {
             get(community::share_state).put(community::share),
         )
         .route(
+            "/worksheets/{id}/share/process",
+            get(community::share_process),
+        )
+        .route(
+            "/worksheets/{id}/blocks/{block_id}/explanation",
+            get(community::explanation),
+        )
+        .route(
+            "/worksheets/{id}/blocks/{block_id}/explanation/opened",
+            post(community::explanation_opened),
+        )
+        .route(
             "/worksheets/{id}/share/images",
             post(community::share_image_upload).layer(DefaultBodyLimit::max(
                 (crate::materials::photo::MAX_BYTES + 1024 * 1024) as usize,

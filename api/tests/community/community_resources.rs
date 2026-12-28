@@ -1344,7 +1344,7 @@ async fn research_events_carry_ids_counts_and_labels_never_free_text() {
     assert_eq!(
         shared[0],
         json!({"worksheet_id": ws, "post_id": post, "name": "name", "allow_remix": true,
-               "update": false, "note": true, "links": 1, "images": 1})
+               "update": false, "note": true, "links": 1, "images": 1, "process": 0})
     );
     assert_eq!(
         usage(&app, "community_unshare").await[0],

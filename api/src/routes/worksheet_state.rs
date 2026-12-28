@@ -63,6 +63,8 @@ pub struct WorksheetState {
     pub composed_from: Vec<crate::community::RemixSource>,
     /// 「來源」 of each block of a composed worksheet (docs/COMMUNITY.md); empty otherwise.
     pub block_sources: Vec<crate::community::compose::BlockSource>,
+    /// The blocks whose original author shares something about them now (「打開原作者的說明」).
+    pub explanations: Vec<crate::community::process::Explained>,
     /// 「回到初稿檢核」: the draft review this worksheet was converted from, while it still exists;
     /// otherwise `null`.
     pub draft_review: Option<crate::prep::draft_review::origin::DraftReviewRef>,
@@ -140,6 +142,7 @@ pub(crate) async fn state_from(state: &AppState, ws: Worksheet) -> AppResult<Wor
             &latest_blocks,
         )
         .await?,
+        explanations: crate::community::process::explanations(db, id, &latest_blocks).await?,
         draft_review: crate::prep::draft_review::origin::of_worksheet(db, id, ws.teacher_id)
             .await?,
     })

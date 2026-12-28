@@ -64,6 +64,8 @@
 - 貼文的圖片只有**已儲存**（`published`）的，而且只在貼文在牆上時；擁有者正在編輯、還沒按分享／儲存的圖片別人讀不到（404）。
   不回教材庫的資料、`material`、段落、教師的要求、備課對話、記憶、AI 呼叫紀錄，也不回任何擁有者的內部編號
   （`teacher_id`、`lesson_id`、`class_id`、`prep_session_id`、`interaction_id`、`material_id`…）。
+- 唯一的例外是作者自己逐筆勾選的「教師歷程」（見下面），而且只有拿來改或挑大題的老師，在自己的副本旁邊看得到；
+  探索、收藏、預覽都不列，也不提有沒有。
 - 研究代號**從不**給其他老師看（只有主持人看得到）。名字在查詢裡就只選出公開名稱（`owner_code!()`），匿名貼文什麼名字都不選，不只是回應時遮掉。
 - 圖片：預覽裡的圖用 `GET /api/community/worksheets/{id}/images/{image_id}` 讀，只有分享中、該位置**目前**的圖才讀得到。
 - 封面是學生版開頭的 2 個區塊、每區 3 題（不含圖與答案），網頁用真正的學習單元件縮小畫出來，不產生圖片。
@@ -105,6 +107,30 @@
 原件只累計「被改編幾次」（含副本之後被刪除的），沒有名單。
 
 > 取捨：允許改編就代表改編的老師會拿到教材文字與參考答案（但沒有教師備註）；分享說明視窗有明講。不想給就把「允許改編」關掉。
+
+## 分享教師歷程（#713）
+
+分享學習單時，作者可以另外勾選自己怎麼設計它的紀錄；拿來改或挑大題的老師，在副本的每個大題旁邊打得開。
+程式在 `api/src/community/process.rs`（儲存、採用、讀取）與 `process/candidates.rs`（有哪些可以勾）。
+
+- **可以勾的紀錄**只有這份學習單自己的，每一筆有固定的 `ref`：
+  單元想法（`core`，教學前最新一版的每個回答）、備課對話（`chat`，做完的輪次與「改這一區」，老師的要求和 Manna 的回應各一筆；只按按鈕、沒有打字的要求不列）、
+  學習單版本（`version`，每一版改了哪些區塊）、課堂書籤（`bookmark`）、課後補寫（`followup`）、課後反思（`reflection`）。
+  班級、學校、學生名單和其他學習單的紀錄都不會列出來。
+- **說明**（`own: true`）是作者自己寫的字；Manna 的回應和學習單版本可以分享，但不算說明。
+- 學習單版本只讀**學生版**（第一個級別），沒有參考答案、依據和教師備註。連續的手動編輯、字詞、圖片修改合成一筆；
+  前面多一區或少一區造成的字母、題號變動不算改了內容。
+- **存的是當時的文字**：每次儲存分享時，勾選或文字和上一次不同才寫一個新的 `community_process_versions`。
+  之後作者改了單元想法，已分享的文字不變，要再儲存一次才會換。紀錄被刪掉後仍列在視窗裡（存下來的文字），讓她能取消勾選。
+- **採用時記一列**：`remix` 與 `compose` 在同一個交易裡，替副本每個來自別的老師的區塊寫一列 `community_adoptions`：來源、
+  真正複製的版本號（`source_version_no`）、當時打得開的項目（`item_ids`）、裡面有沒有說明（`explained`）。來源那一列已鎖住，
+  所以讀到的是完整的一次勾選。副本的副本只記直接的來源，也不帶原作者的說明。
+- **打不打得開每次讀取時決定**：來源在牆上（`visible`）、開關開著，而且作者最新的勾選還有那個 `ref`。所以撤回分享、主持人隱藏、
+  刪除學習單、取消勾選其中一筆，都立即打不開（直接呼叫端點也一樣，404）。資料列都留著。
+- **撤回之後再分享，歷程不會自己回來**：現在沒有在分享（第一次，或撤回之後）而請求沒帶 `process`，就是只分享學習單；上一次有勾選時，
+  同一個交易寫一個空的新版本。作者在視窗裡看到並勾選、送出 `process`，之前的副本才又打得開那幾筆。分享中改選項而沒帶 `process` 則維持不變。
+- **第一次打開**：說明真的顯示在畫面上時，網頁呼叫 `…/explanation/opened`，`first_opened_at` 只寫第一次；讀取本身不算。
+  作者不會知道誰打開過。
 
 ## 挑大題合成
 
@@ -227,10 +253,14 @@
 
 只記編號、布林值與固定標籤，不記任何自由文字。事件的 `teacher_id` 是做這個動作的老師。
 
+採用別人的大題之後，有沒有原作者的說明可開、第一次什麼時候開啟、之後怎麼改，研究團隊在研究儀表板的「採用與說明」查（issue #713，
+見 [api/worksheets.md](api/worksheets.md)「採用與說明」）：開啟率不計入沒有說明可開的採用；開啟只表示顯示過，理由有沒有沿用由研究者判讀。
+匯出只含同意研究使用的接手教師，來源作者沒有同意時不含作者的代號、來源和說明文字。原作者看不到這些紀錄。
+
 | 事件 | 時機 | payload |
 |---|---|---|
 | `setting_changed` | 主持人改開關 | `key` = `community_enabled` 或 `community_resources_enabled`、`from`、`to` |
-| `community_share` | 分享，或分享中改選項 | `worksheet_id`、`post_id`、`name`（`name`／`anonymous`；`0098` 之前是 `code`／`anonymous`／`surname`）、`allow_remix`、`update`（是改選項）、`note`（有沒有說明）、`links`（個數）、`images`（儲存後上牆的張數，不含沒留下的上傳） |
+| `community_share` | 分享，或分享中改選項 | `worksheet_id`、`post_id`、`name`（`name`／`anonymous`；`0098` 之前是 `code`／`anonymous`／`surname`）、`allow_remix`、`update`（是改選項）、`note`（有沒有說明）、`links`（個數）、`images`（儲存後上牆的張數，不含沒留下的上傳）、`process`（儲存後分享幾筆教師歷程；`0141` 之前沒有） |
 | `community_unshare` | 取消分享（沒有分享時不記） | `worksheet_id`、`post_id` |
 | `community_resource_shared` | 資源上牆，或分享中改內容 | `post_id`、`name`、`update`、`body`（有沒有內容）、`links`、`images`（儲存後上牆的張數）、`link`（`none`／`lesson`／`worksheet`）、`linked_lesson_id`、`linked_worksheet_id` |
 | `community_resource_unshared` | 資源取消分享 | `post_id` |
@@ -259,6 +289,7 @@
 | `community_card_report_resolved` | 主持人隱藏名片或按「不處理」，且當時有未處理的回報 | `card_id`、`action`（`hidden`／`dismissed`）、`reports` |
 | `worksheet_block_revise_accepted`（`origin: "compose_adapt"`） | Manna 配合新課文調整，伺服器自己採用一區 | 同「改這一區」，`auto: true`，沒有文字 |
 | `community_compose_adapt_finished` | 配合新課文調整結束（做完或停止） | `worksheet_id`、`total`、`proposed`、`applied`、`failed`、`skipped`、`cancelled` |
+| `community_explanation_opened` | 採用的老師第一次看到某個大題的原作者說明（之後再打開不記） | `worksheet_id`（副本）、`block_id`、`adoption_id`；不記文字 |
 
 瀏覽探索清單與搜尋目前**不**記錄。副本另外不寫 `worksheet_created`。
 
@@ -382,6 +413,9 @@ PI 可以列出牆上和被隱藏的貼文（學習單與資源，看得到擁�
 - `worksheet_compose_sources`（`0073_worksheet_compose.sql`）：`worksheet_id`、`source_id`、`blocks`、`position`
   （來源 `ON DELETE CASCADE`）；`worksheets.entry` 多 `community_compose`。0073 只碰這兩樣，不讀已退役的欄位，
   在 0072 的搬移之後執行。
+- `community_process_versions(worksheet_id, version_no)`、`community_process_items(process_id, position, ref, kind, group_label, label, own, parts)`、
+  `community_adoptions(teacher_id, copy_id, block_id, source_id, source_version_no, source_block_id, process_id, item_ids, explained, created_at, first_opened_at)`
+  （`0141_shared_process.sql`）：分享的教師歷程與採用紀錄。只能新增（保留歷史的 trigger），`first_opened_at` 例外；`0141` 之前的副本沒有採用紀錄。
 - **已退役、不再讀寫**：`worksheets.shared_at`、`share_name`、`share_allow_remix`（與它們的限制和索引）和資料表 `worksheet_saves`。
   `0072` 把現有資料搬進貼文（每份分享中的學習單一筆；沒分享但有人收藏的學習單一筆已取消分享的貼文；收藏搬到 `community_saves`），
   但**沒有**刪除舊欄位和舊表：部署時舊版本的容器還會服務一小段時間。之後的 migration 才會刪掉它們。
