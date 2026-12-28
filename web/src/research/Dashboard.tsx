@@ -12,6 +12,7 @@ import {
   nextSort, placeSearch, readPlace, teacherMatches, timeOf, timelineDays, timelineSpan, worksheetRows,
   type Place, type Section, type Sort, type SortKey, type View,
 } from "./dashboardModel";
+import { Explanations } from "./Explanations";
 import { GraphView, type GraphPicture, type TeacherRef, type WorksheetRef } from "./GraphView";
 import { ModelComparison } from "./ModelComparison";
 
@@ -105,7 +106,7 @@ function Login() {
   );
 }
 
-function Pager({ offset, next, back, forward }: {
+export function Pager({ offset, next, back, forward }: {
   offset: number; next: number | null; back: () => void; forward: (offset: number) => void;
 }) {
   if (!offset && next === null) return null;
@@ -418,10 +419,22 @@ function Core({ token, teacher, reauthenticate }: { token: string; teacher: numb
   );
 }
 
-type DownloadTarget = { kind: "worksheet"; worksheet: number } | { kind: "core"; teacher: number };
+type DownloadTarget = { kind: "worksheet"; worksheet: number } | { kind: "core"; teacher: number }
+  | { kind: "explanations" };
+const DOWNLOADS: Record<DownloadTarget["kind"], { title: string; note: string }> = {
+  worksheet: { title: "下載歷程", note: "CSV 和 XLSX 提供時間軸摘要。JSONL 包含每筆留存的內容。" },
+  core: {
+    title: "下載 CoRe 紀錄",
+    note: "每一題的答案版本與時間、開過的協助層級、看過的範例，以及「Manna 有個問題想問你」是否點開、回答了什麼。CSV 和 JSONL 內容相同。",
+  },
+  explanations: {
+    title: "下載採用與說明",
+    note: "只含同意研究使用的接手教師，每一大題一列。來源作者沒有同意時，留下這一列，但不含作者的代號、來源和說明文字。修改前後的完整內容只在 JSONL。",
+  },
+};
 
 /** `refusal` (#710) stands in for the controls when the teacher's records may not be exported. */
-function Download({ token, target, refusal, reauthenticate }: {
+export function Download({ token, target, refusal, reauthenticate }: {
   token: string; target: DownloadTarget; refusal: string | null; reauthenticate: Reauthenticate;
 }) {
   const core = target.kind === "core";
@@ -438,6 +451,7 @@ function Download({ token, target, refusal, reauthenticate }: {
     try {
       const file = target.kind === "core"
         ? await research.coreDownload(token, target.teacher, format as CoreFormat, start, limit)
+        : target.kind === "explanations" ? await research.explanationsDownload(token, format, start, limit)
         : await research.download(token, target.worksheet, format, start, limit);
       setOffset(start);
       setNext(file.next);
@@ -452,10 +466,8 @@ function Download({ token, target, refusal, reauthenticate }: {
   if (refusal) return <p className="research-download research-muted">{refusal}</p>;
   return (
     <details className="research-download">
-      <summary>{core ? "下載 CoRe 紀錄" : "下載歷程"}</summary>
-      <p className="research-muted">{core
-        ? "每一題的答案版本與時間、開過的協助層級、看過的範例，以及「Manna 有個問題想問你」是否點開、回答了什麼。CSV 和 JSONL 內容相同。"
-        : "CSV 和 XLSX 提供時間軸摘要。JSONL 包含每筆留存的內容。"}</p>
+      <summary>{DOWNLOADS[target.kind].title}</summary>
+      <p className="research-muted">{DOWNLOADS[target.kind].note}</p>
       <div className="research-controls">
         <label>格式 <select value={format} disabled={busy} onChange={(event) => {
           setFormat(event.target.value as Format);
@@ -620,6 +632,7 @@ function ViewSwitch({ view, set }: { view: View; set: (view: View) => void }) {
       <button type="button" aria-pressed={view === "list"} onClick={() => set("list")}>清單</button>
       <button type="button" aria-pressed={view === "graph"} onClick={() => set("graph")}>圖譜</button>
       <button type="button" aria-pressed={view === "models"} onClick={() => set("models")}>模型比較</button>
+      <button type="button" aria-pressed={view === "explanations"} onClick={() => set("explanations")}>採用與說明</button>
     </div>
   );
 }
@@ -725,6 +738,9 @@ function Report({ token, reauthenticate }: { token: string; reauthenticate: Reau
         </div>
         {place.view === "models" ? (
           <ModelComparison token={token} reauthenticate={reauthenticate}
+            openWorksheet={(id) => openWorksheet({ id, title: "", teacher: null }, "list")} />
+        ) : place.view === "explanations" ? (
+          <Explanations token={token} reauthenticate={reauthenticate}
             openWorksheet={(id) => openWorksheet({ id, title: "", teacher: null }, "list")} />
         ) : recordError ? (
           <section className="research-panel">

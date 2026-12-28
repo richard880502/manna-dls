@@ -2506,6 +2506,9 @@ Phase 1 的確認／修改／停止使用與不可覆寫歷程，以及 Phase 2 
 | `GET /api/research/teachers/{id}/core-export?format=csv\|jsonl` | 匯出一位老師單元想法每一格的紀錄（見「Manna 有個問題想問你」與 CoRe 研究紀錄）；老師沒有同意 → 409 |
 | `GET /api/research/graph?scope=all\|teacher\|worksheet&id=` | 圖譜：全覽、一位老師或一份學習單的脈絡（見下「研究圖譜」） |
 | `POST /api/research/graph/exports` | 下載圖譜的 SVG／PNG 前先記一筆 `research_export_logs`（見下「研究圖譜」） |
+| `GET /api/research/explanations?state=none\|unopened\|opened&offset=&limit=` | 老師採用別人的大題，有沒有說明可開、有沒有開啟（見下「採用與說明」） |
+| `GET /api/research/explanations/{id}` | 一筆採用：當時可以看到的內容、之後的修改和接手教師寫的話；不存在 → 404 |
+| `GET /api/research/explanations/export?format=jsonl\|csv\|xlsx&offset=&limit=` | 匯出採用紀錄，只含同意研究使用的接手教師 |
 | `GET /api/research/blind/rounds` | 模型盲測的每一輪（新的在前）與各輪比較的模型（見下「模型比較」） |
 | `GET /api/research/blind/rounds/{id}?result_kind=&school_track=&include_staff=` | 一輪各模型的比較數字，和同樣篩選下 CSV 會少掉的筆數（`not_exported`） |
 | `GET /api/research/blind/rounds/{id}/models/{model_id}/comments?…` | 一個模型的老師留言（只有研究代號） |
@@ -2517,10 +2520,23 @@ Phase 1 的確認／修改／停止使用與不可覆寫歷程，以及 Phase 2 
 
 - `research.teachers` 每位老師多 `consent`（`pending`／`agreed`／`declined`）、`consent_at`、`consent_version`（她回答的那一版）和 `exportable`。
 - 學習單匯出、CoRe 匯出、一位老師或一份學習單的圖譜下載：還沒回答 → 409「這位老師還沒有回答是否同意研究使用，所以不能匯出。」；不同意 → 409「這位老師沒有同意把資料用於研究，所以不能匯出。」。不寫匯出紀錄。老師改成不同意後，下一次（包含同一份資料的下一批）就不能匯出；已經下載的檔案不受影響。
-- 模型比較的 CSV 略過不能匯出的老師，畫面上的數字仍然算所有人。
+- 模型比較的 CSV 略過不能匯出的老師，畫面上的數字仍然算所有人。「採用與說明」的匯出也只含同意的接手教師，另看來源作者有沒有同意（見下）。
 - 檔案記下依據哪一次同意：CSV、XLSX 最後多 `consent_version`、`consent_at` 兩欄，JSONL 在第一行的 `export` 裡。還沒發布研究說明時是空的。
 
-**儀表板的操作**：所在位置記在網址（`/dashboard?teacher=7&worksheet=12&view=graph&section=core`，只放編號，不放標題），所以瀏覽器的上一頁回到上一層、重新整理留在原處、網址可以存起來或傳給其他主持人；重新登入後也回到同一個網址。進到一位老師或一份學習單會多一筆瀏覽紀錄，切換清單／圖譜或「學習單／單元 CoRe 協助」只改網址。直接打開網址時，頁首的研究代號和學習單標題由上面兩個單筆 API 讀取；網址看不懂的部分當作總覽。老師清單、老師的學習單和製作歷程一次讀完全部頁面（各最多 3000 筆，超過時說明只列出多少），以便搜尋、排序和分組：老師清單可以用研究代號搜尋，每張卡只寫學習單數和年資，完整的教學經歷（起始學年度、TALIS、VITAE、十年分組）放在老師頁頂端；學習單是可排序的表格（標題、建立時間、版本數、AI 呼叫數；AI 呼叫數連推估一起排），可以搜尋標題，時間只到分；製作歷程頂端是學習單摘要（入口、建立時間、版本、AI 呼叫、歷程筆數與歷時），依台灣時間分日，每一步只寫時間和距上一步多久（一小時以上標成停頓），可以只看某一種紀錄（間隔照篩選後的步驟算）。提示詞、對話訊息、模型回應和完整留存紀錄都有「複製」鈕；瀏覽器不讓網頁寫剪貼簿時改用選取文字複製，都不行才說無法複製。看圖譜時老師清單收起，讓圖譜用滿寬度，可以用「老師清單」再打開。
+**儀表板的操作**：所在位置記在網址（`/dashboard?teacher=7&worksheet=12&view=graph&section=core`，只放編號，不放標題；`view` 是 `graph`、`models` 或 `explanations`，清單不寫），所以瀏覽器的上一頁回到上一層、重新整理留在原處、網址可以存起來或傳給其他主持人；重新登入後也回到同一個網址。進到一位老師或一份學習單會多一筆瀏覽紀錄，切換清單／圖譜或「學習單／單元 CoRe 協助」只改網址。直接打開網址時，頁首的研究代號和學習單標題由上面兩個單筆 API 讀取；網址看不懂的部分當作總覽。老師清單、老師的學習單和製作歷程一次讀完全部頁面（各最多 3000 筆，超過時說明只列出多少），以便搜尋、排序和分組：老師清單可以用研究代號搜尋，每張卡只寫學習單數和年資，完整的教學經歷（起始學年度、TALIS、VITAE、十年分組）放在老師頁頂端；學習單是可排序的表格（標題、建立時間、版本數、AI 呼叫數；AI 呼叫數連推估一起排），可以搜尋標題，時間只到分；製作歷程頂端是學習單摘要（入口、建立時間、版本、AI 呼叫、歷程筆數與歷時），依台灣時間分日，每一步只寫時間和距上一步多久（一小時以上標成停頓），可以只看某一種紀錄（間隔照篩選後的步驟算）。提示詞、對話訊息、模型回應和完整留存紀錄都有「複製」鈕；瀏覽器不讓網頁寫剪貼簿時改用選取文字複製，都不行才說無法複製。看圖譜時老師清單收起，讓圖譜用滿寬度，可以用「老師清單」再打開。
+
+**採用與說明（#713，migration `0142`）**：研究儀表板的「採用與說明」（`?view=explanations`，`web/src/research/Explanations.tsx`）列出每一個「老師從別人的學習單採用的大題」（拿來改、挑大題）：採用當時有沒有原作者的說明可開、第一次什麼時候開啟，以及之後這一大題怎麼改。資料從 migration `0141` 之後的採用開始，更早的副本沒有紀錄。程式在 `api/src/research/explanations.rs`；權限、唯讀連線和 `no-store` 跟其他研究 API 相同，查閱寫 `research_access_logs`（`action = 'explanations'`，`scope = {"state":null,"offset":0,"limit":30}`；單筆是 `'explanation'`、`{"adoption_id":5}`）。
+
+- **狀態**（`state`）：`none` 無說明可開（作者只分享學習單，或分享的內容沒有作者自己寫的話）、`unopened` 有說明，尚未開啟、`opened` 已開啟（`first_opened_at` 是第一次，之後不變）。「說明」只算作者自己的話（`own`），Manna 的回應和學習單版本不算。
+- **列表** `{ summary, items, next_offset }`，新的在前，每頁預設 30 筆。`summary = { adoptions, none, unopened, opened, open_rate }` 算全部的採用，不受 `state` 和分頁影響；`open_rate = opened ÷ (unopened + opened)`，`none` 不在分母，分母是 0 時為 `null`。`state` 是別的值 → 400。
+- **一列**（view `research.process_adoptions`）：`id`、接手教師（`adopter_id`、`adopter_research_id`、`adopter_exportable`、`consent_version`、`consent_at`）、作者（`author_id`、`author_research_id`、`author_exportable`、`author_consent_version`、`author_consent_at`）、副本（`copy_id`、`block_id`、`block_title` 採用當時的標題）、來源（`source_id`、`source_title`、`source_version_no`、`source_block_id`、`process_version_no` 分享歷程的版本）、`items_available` 和其中作者自己的話 `own_items_available`、`state`、`adopted_at`、`first_opened_at`。
+- **單筆**另有四項：
+  - `items`（view `research.process_items`）：採用當時可以打開的內容，照當時的文字，只含關於這一大題或整份學習單的部分。
+  - `edits`（view `research.process_edits`）：副本之後每一版裡這一大題有改的版本：`version_no`、`cause`、`at`、`before`、`after`（整個區塊；刪掉時 `after` 是 `null`）、`automatic`（挑大題之後 Manna 自動配合新課文改的，不是老師要求的）。
+  - `words`（view `research.process_words`）：接手教師之後寫的話：`source` 是 `comment`（這一大題的註記）、`block_request`（改這一區的要求）、`decision`（對這一大題的 AI 建議選的理由 `reason` 和補充 `text`；伺服器自己寫的註記不算）、`chat`（這份副本的備課對話要求，`whole_worksheet: true`，說的是整份學習單，不一定是這一大題）。
+  - `reason_reuse`：理由是否沿用。已開啟是「待判讀」，其他是「不適用」。開啟只表示說明顯示過，系統不自動判斷，由研究者對照 `edits` 和 `words` 判讀。
+  - `edits`、`words` 每一筆都有 `after_opening`（在第一次開啟之後嗎；沒開啟過是 `null`）。註記看的是寫下的時間，之後改過文字也照原來的時間。
+- **匯出**：一列一筆採用，舊的在前，每批預設 200 筆、最多 500 筆，每種格式都受 8 MiB 限制。只含接手教師 `adopter_exportable` 的列；有採用紀錄但沒有一位接手教師能匯出 → 409，這一批沒有列 → 400。作者沒有同意時這一列留著，`author_withheld` 是 true，作者的研究代號、同意紀錄、`source_id`、`source_title`、`source_block_id` 和分享的內容都是空的（件數、版本號和狀態保留；副本本身和它的修改屬於接手教師，照樣匯出）。只有研究代號，沒有老師的內部編號。欄位同上，另有中文狀態 `state_label`、分開的 `own_items`（作者的說明）和 `other_items`。JSONL 是完整內容；CSV、XLSX 把清單寫成幾行文字，修改只寫版本、原因、時間和開啟前後，前後的題目只在 JSONL；XLSX 一格放不下（32,767 字）時截斷並註明。寫一筆 `research_export_logs`（`subject = 'explanations'`、格式、筆數、起點、`sha256`，不記學習單或老師）。
 
 **模型比較（#617，migration `0116`）**：研究儀表板的「模型比較」（`?view=models`，`web/src/research/ModelComparison.tsx`）把模型盲測（#615）一輪裡的模型並排比較。資料來自三個唯讀 view：`research.blind_rounds`、`research.blind_models`，以及每一筆有分配模型的結果一列的 `research.blind_results`（輪次、模型、老師的研究代號與學校類型、等待時間、token、`prep_turn_ratings` 的評分、有幫助／不合用、匯出、修改次數，以及這筆結果自己的 AI 呼叫實際用到的模型 `used_models`，不含評審與記憶的呼叫）。所有數字都在 `api/src/research/blind.rs` 算（純函式，有單元測試），API 在 `blind_api.rs`；權限、唯讀連線、`no-store` 和存取紀錄（`blind_rounds`、`blind_compare`、`blind_comments`、`blind_export`）跟其他研究端點相同。
 
