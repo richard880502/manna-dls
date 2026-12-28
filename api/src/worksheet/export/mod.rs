@@ -35,12 +35,15 @@ mod docx;
 mod pdf;
 #[cfg(test)]
 mod tests;
+mod text;
+pub(crate) use common::heading;
 pub use common::GLOSSARY;
 use common::*;
 pub use docx::{combined_docx, docx, docx_with_images, Line, Part};
 use docx::{para, run, ParaStyle, RunStyle, DOCX_WIDTH, MUTED_INK, TEACHER_INK};
 pub use pdf::{pdf, pdf_supports_cjk, pdf_with_images};
 use pdf::{Layout, Op, Style, Weight, CONTENT_W, GOLD, INK, MARGIN, PAGE_ROOM, RULE};
+pub(crate) use text::block_text;
 
 pub const DOCX_TYPE: &str =
     "application/vnd.openxmlformats-officedocument.wordprocessingml.document";

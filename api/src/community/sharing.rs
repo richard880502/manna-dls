@@ -74,6 +74,10 @@ pub struct ShareRequest {
     /// (an upload left out, or a published one the owner removed) is deleted. Absent: unchanged.
     /// Needs the resources switch unless empty.
     pub images: Option<Vec<i64>>,
+    /// 教師歷程 ([`process`]): the `ref`s of everything she shares besides the worksheet. Absent:
+    /// unchanged for a share that is updated, nothing for a new one or one after a withdrawal. Not
+    /// read when the share is withdrawn.
+    pub process: Option<Vec<String>>,
 }
 
 #[derive(Debug, Serialize)]
@@ -272,6 +276,11 @@ pub async fn set_share(
         .bind(note.as_deref())
         .fetch_one(&mut *tx)
         .await?;
+        // Shared again without a word about the process, nothing goes along: what she withdrew is
+        // not readable again before she has seen it ticked.
+        if let Some(refs) = req.process.or((!update).then(Vec::new)) {
+            process::save(&mut tx, teacher_id, id, &refs).await?;
+        }
         (Some(at), Some(chosen), allow)
     } else {
         if note.is_some() || links.is_some() || keep.is_some() {
@@ -301,13 +310,15 @@ pub async fn set_share(
     // `images` in the event is the published count, never anything of the pictures themselves.
     let (note_now, links_now, images_now) = text_of(&mut tx, resources_on, post_id).await?;
     if req.shared {
+        let process_now = process::shared_count(&mut tx, id).await?;
         log_usage(
             &mut *tx,
             teacher_id,
             "community_share",
             json!({"worksheet_id": id, "post_id": post_id, "name": name_now,
                    "allow_remix": allow_now, "update": update, "note": !note_now.is_empty(),
-                   "links": links_now.len(), "images": images_now.len()}),
+                   "links": links_now.len(), "images": images_now.len(),
+                   "process": process_now}),
         )
         .await?;
     } else if update {

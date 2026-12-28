@@ -72,6 +72,19 @@ pub fn valid_handling(s: &str) -> bool {
     HANDLINGS.contains(&s)
 }
 
+/// What the interface calls a handling (web `HANDLING_LABELS`).
+pub fn handling_label(handling: &str) -> Option<&'static str> {
+    Some(match handling {
+        "re_explain" => "重新解釋",
+        "add_example" => "補充例子",
+        "adjust_questions" => "調整提問",
+        "change_activity" => "改變活動",
+        "adjust_time" => "調整時間",
+        "defer" => "稍後處理",
+        _ => return None,
+    })
+}
+
 /// Deduplicates and puts behaviours in canonical order; `Err` names the first unknown value.
 pub fn normalize_behaviors(list: &[String]) -> Result<Vec<String>, String> {
     if let Some(bad) = list.iter().find(|b| !BEHAVIORS.contains(&b.as_str())) {
@@ -285,6 +298,11 @@ mod tests {
         assert!(!valid_client_id("中文"));
         assert!(!valid_client_id(&"x".repeat(65)));
         assert!(valid_client_id(&"x".repeat(64)));
+    }
+
+    #[test]
+    fn every_handling_has_a_label() {
+        assert!(HANDLINGS.iter().all(|h| handling_label(h).is_some()));
     }
 
     #[test]

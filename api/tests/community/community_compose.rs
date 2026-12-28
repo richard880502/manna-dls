@@ -68,12 +68,12 @@ async fn make_with(
     id
 }
 
-async fn make(app: &common::TestApp, t: &str, title: &str) -> i64 {
+pub async fn make(app: &common::TestApp, t: &str, title: &str) -> i64 {
     make_with(app, t, title, &passage(""), &["standard"], json!({})).await
 }
 
 /// Changes the content of the latest version and saves it.
-async fn edit(app: &common::TestApp, t: &str, id: i64, f: impl FnOnce(&mut Value)) {
+pub async fn edit(app: &common::TestApp, t: &str, id: i64, f: impl FnOnce(&mut Value)) {
     let mut content = app.worksheet(t, id).await["content"].clone();
     f(&mut content);
     app.save_worksheet(t, id, json!({"content": content})).await;
@@ -89,7 +89,7 @@ fn block_mut<'a>(c: &'a mut Value, id: &str) -> &'a mut Value {
 }
 
 /// The PI takes the worksheet's post off the wall (or puts it back).
-async fn hide(app: &common::TestApp, id: i64, hidden: bool) {
+pub async fn hide(app: &common::TestApp, id: i64, hidden: bool) {
     let post: i64 = sqlx::query_scalar("SELECT id FROM community_posts WHERE worksheet_id = $1")
         .bind(id)
         .fetch_one(&app.db)
@@ -117,7 +117,7 @@ async fn compose(app: &common::TestApp, t: &str, body: Value) -> (StatusCode, Va
     app.post("/api/community/compose", Some(t), body).await
 }
 
-async fn composed(app: &common::TestApp, t: &str, list: &[(i64, &[&str])]) -> i64 {
+pub async fn composed(app: &common::TestApp, t: &str, list: &[(i64, &[&str])]) -> i64 {
     let (s, v) = compose(app, t, json!({"parts": parts(list)})).await;
     assert_eq!(s, StatusCode::CREATED, "{v}");
     v["worksheet_id"].as_i64().unwrap()

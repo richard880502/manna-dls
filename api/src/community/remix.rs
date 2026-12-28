@@ -39,7 +39,11 @@ pub async fn remix(state: &AppState, teacher_id: i64, id: i64) -> AppResult<i64>
     let source = store::by_id(db, id)
         .await?
         .ok_or_else(|| AppError::not_found(MSG_NOT_FOUND))?;
-    let mut content = store::latest(db, id).await?.content;
+    let store::Version {
+        mut content,
+        version_no,
+        ..
+    } = store::latest(db, id).await?;
     for objective in &mut content.objectives {
         objective.sop_id = None;
     }
@@ -118,6 +122,13 @@ pub async fn remix(state: &AppState, teacher_id: i64, id: i64) -> AppResult<i64>
     .execute(&mut *tx)
     .await?;
     store::insert_version(&mut tx, copy, &content, &store::VersionSource::Created).await?;
+    let blocks: Vec<(&str, &str)> = content
+        .blocks
+        .iter()
+        .filter(|b| b.enabled)
+        .map(|b| (b.id.as_str(), b.id.as_str()))
+        .collect();
+    process::adopt(&mut tx, teacher_id, copy, id, version_no, &blocks).await?;
     saves::save_in_tx(&mut tx, teacher_id, id).await?;
     notify_borrowed(
         &mut tx,
@@ -147,6 +158,41 @@ pub struct RemixSource {
     pub owner_name: String,
     /// The card the name links to; none for 「一位老師」.
     pub owner_key: Option<String>,
+    /// The version of the original the copy was made from; none for a copy made before that was
+    /// kept, and for the caller's own worksheet.
+    pub version_no: Option<i32>,
+}
+
+/// [`RemixSource`] as [`source_columns`] reads it.
+#[derive(sqlx::FromRow)]
+pub(super) struct SourceRow {
+    id: i64,
+    title: String,
+    code: Option<String>,
+    key: Option<String>,
+    version_no: Option<i32>,
+}
+
+impl From<SourceRow> for RemixSource {
+    fn from(row: SourceRow) -> Self {
+        Self {
+            id: row.id,
+            title: row.title,
+            owner_key: owner_key(row.code.as_deref(), row.key),
+            owner_name: owner_name(row.code),
+            version_no: row.version_no,
+        }
+    }
+}
+
+/// The columns of a [`SourceRow`]: the source is `w`, its post `cp`, its owner `t`; `copy` is the
+/// copy's id as SQL.
+pub(super) fn source_columns(copy: &str) -> String {
+    format!(
+        "w.id, w.title, {OWNER_CODE} AS code, {OWNER_KEY} AS key,
+         (SELECT a.source_version_no FROM community_adoptions a
+           WHERE a.copy_id = {copy} AND a.source_id = w.id LIMIT 1) AS version_no"
+    )
 }
 
 /// 通知 for the author: someone borrowed the worksheet. The payload names the worksheet only;
@@ -173,22 +219,18 @@ pub async fn remix_source(db: &PgPool, worksheet_id: i64) -> AppResult<Option<Re
     if !crate::settings::community_enabled(db).await? {
         return Ok(None);
     }
-    let row: Option<(i64, String, Option<String>, Option<String>)> = sqlx::query_as(&format!(
-        "SELECT w.id, w.title, {OWNER_CODE}, {OWNER_KEY}
+    let row: Option<SourceRow> = sqlx::query_as(&format!(
+        "SELECT {}
            FROM worksheets c
            JOIN worksheets w ON w.id = c.remixed_from
            JOIN community_posts cp ON cp.worksheet_id = w.id
            JOIN teachers t ON t.id = w.teacher_id
           WHERE c.id = $1 AND {}",
+        source_columns("c.id"),
         visible("w")
     ))
     .bind(worksheet_id)
     .fetch_optional(db)
     .await?;
-    Ok(row.map(|(id, title, code, key)| RemixSource {
-        id,
-        title,
-        owner_key: owner_key(code.as_deref(), key),
-        owner_name: owner_name(code),
-    }))
+    Ok(row.map(RemixSource::from))
 }

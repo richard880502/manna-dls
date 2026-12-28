@@ -21,8 +21,8 @@ use sqlx::types::Json;
 use sqlx::{PgPool, Postgres, Transaction};
 
 use super::{
-    notify_borrowed, owner_key, owner_name, post_on_wall, require_enabled, visible, RemixSource,
-    OWNER_CODE, OWNER_KEY,
+    notify_borrowed, owner_key, owner_name, post_on_wall, process, require_enabled, source_columns,
+    visible, RemixSource, SourceRow, OWNER_CODE, OWNER_KEY,
 };
 use crate::application::worksheets::{chosen_material, library_material};
 use crate::audit::log_usage;
@@ -323,28 +323,21 @@ pub async fn sources_of(db: &PgPool, worksheet_id: i64) -> AppResult<Vec<RemixSo
     if !crate::settings::community_enabled(db).await? {
         return Ok(Vec::new());
     }
-    let rows: Vec<(i64, String, Option<String>, Option<String>)> = sqlx::query_as(&format!(
-        "SELECT w.id, w.title, {OWNER_CODE}, {OWNER_KEY}
+    let rows: Vec<SourceRow> = sqlx::query_as(&format!(
+        "SELECT {}
            FROM worksheet_compose_sources s
            JOIN worksheets w ON w.id = s.source_id
            JOIN community_posts cp ON cp.worksheet_id = w.id
            JOIN teachers t ON t.id = w.teacher_id
           WHERE s.worksheet_id = $1 AND {}
           ORDER BY s.position, w.id",
+        source_columns("s.worksheet_id"),
         visible("w")
     ))
     .bind(worksheet_id)
     .fetch_all(db)
     .await?;
-    Ok(rows
-        .into_iter()
-        .map(|(id, title, code, key)| RemixSource {
-            id,
-            title,
-            owner_key: owner_key(code.as_deref(), key),
-            owner_name: owner_name(code),
-        })
-        .collect())
+    Ok(rows.into_iter().map(RemixSource::from).collect())
 }
 
 /// 「來源」 of one block of a composed worksheet.
@@ -419,6 +412,7 @@ pub(super) struct SourceDoc {
     pub material: Material,
     pub settings: Settings,
     pub content: Content,
+    pub version_no: i32,
 }
 
 /// A picture slot that moves to another block / slot id; its rows are copied under the new ids.
@@ -878,7 +872,7 @@ pub async fn compose(
                 .bind(source.id)
                 .fetch_one(&mut *tx)
                 .await?;
-        let content = store::latest(&mut *tx, source.id).await?.content;
+        let latest = store::latest(&mut *tx, source.id).await?;
         docs.push(SourceDoc {
             id: source.id,
             title: source.title,
@@ -886,7 +880,8 @@ pub async fn compose(
             origin: source.origin,
             material,
             settings,
-            content,
+            content: latest.content,
+            version_no: latest.version_no,
         });
     }
     let built = build(&docs, &picks, chosen.as_ref().map(|(m, _)| m.clone()))?;
@@ -1010,6 +1005,18 @@ pub async fn compose(
         .bind(adapting.then_some("pending"))
         .execute(&mut *tx)
         .await?;
+    }
+    for (index, source) in docs.iter().enumerate().filter(|(_, d)| !d.own) {
+        let taken: Vec<(String, &str)> = picks
+            .blocks
+            .iter()
+            .enumerate()
+            .filter(|(_, (i, _))| *i == index)
+            .map(|(k, (_, source_block))| (format!("b{}", k + 1), source_block.as_str()))
+            .collect();
+        let blocks: Vec<(&str, &str)> = taken.iter().map(|(b, s)| (b.as_str(), *s)).collect();
+        let version_no = source.version_no;
+        process::adopt(&mut tx, teacher_id, copy, source.id, version_no, &blocks).await?;
     }
     if adapting {
         adapt::begin(&mut tx, copy, teacher_id, track, picks.blocks.len() as i32).await?;

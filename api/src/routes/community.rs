@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 
 use crate::auth::{AuthTeacher, Capability};
 use crate::community::resources::{self, CreateRequest, UpdateRequest};
-use crate::community::{self, attachments, cards, moderation};
+use crate::community::{self, attachments, cards, moderation, process};
 use crate::community::{Page, Preview, Query, ShareRequest, ShareState};
 use crate::error::{ApiJson, ApiPath, ApiQuery, AppError, AppResult};
 use crate::materials::photo;
@@ -187,6 +187,39 @@ pub async fn share(
     Ok(Json(
         community::set_share(&state, teacher.id(), id, req).await?,
     ))
+}
+
+/// `GET /api/worksheets/{id}/share/process`: what the owner can share of how she designed it.
+pub async fn share_process(
+    State(state): State<AppState>,
+    teacher: AuthTeacher,
+    ApiPath(id): ApiPath<i64>,
+) -> AppResult<Json<Value>> {
+    let items = process::list(&state, teacher.id(), id).await?;
+    Ok(Json(json!({"items": items})))
+}
+
+/// `GET /api/worksheets/{id}/blocks/{block_id}/explanation`: what the original author shares
+/// about a block of the caller's copy.
+pub async fn explanation(
+    State(state): State<AppState>,
+    teacher: AuthTeacher,
+    ApiPath((id, block_id)): ApiPath<(i64, String)>,
+) -> AppResult<Json<process::Explanation>> {
+    Ok(Json(
+        process::explanation(&state, teacher.id(), id, &block_id).await?,
+    ))
+}
+
+/// `POST /api/worksheets/{id}/blocks/{block_id}/explanation/opened`: the caller sees it now. Sent
+/// again, it answers the first time.
+pub async fn explanation_opened(
+    State(state): State<AppState>,
+    teacher: AuthTeacher,
+    ApiPath((id, block_id)): ApiPath<(i64, String)>,
+) -> AppResult<Json<Value>> {
+    let at = process::opened(&state, teacher.id(), id, &block_id).await?;
+    Ok(Json(json!({"first_opened_at": at})))
 }
 
 /// `GET /api/admin/community-settings` (PI): both switches as set.
