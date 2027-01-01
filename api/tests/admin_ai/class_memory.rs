@@ -106,6 +106,54 @@ async fn scopes_expiry_and_ownership() {
         .await
         .unwrap();
     assert_ne!(active, revised);
+    use manna_api::memory::class_prep::lookup;
+    let query = |target: &str| {
+        lookup(
+            &app.state,
+            t,
+            Some(c),
+            Some(mats[0]),
+            "",
+            target.into(),
+            "chat",
+        )
+    };
+    assert!(query("prep-41").await.is_empty());
+    let (status, _) = app
+        .put(
+            "/api/admin/memory-settings",
+            Some(&pi),
+            json!({"enabled":true,"class_memory_prep":true}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(query("prep-41").await.contains("七個選項"));
+    let source_path = format!("{path}/prep-41");
+    let mut sources = json!([]);
+    for _ in 0..30 {
+        sources = app.get(&source_path, Some(&token)).await.1;
+        if sources[0]["id"] == revised {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert_eq!(sources[0]["id"], revised);
+    assert_eq!(app.get(&source_path, Some(&other)).await.1, json!([]));
+    assert_eq!(
+        app.post(&source_path, Some(&token), json!({"id":revised}))
+            .await
+            .0,
+        StatusCode::OK
+    );
+    for _ in 0..3 {
+        assert!(query("prep-41").await.is_empty());
+    }
+    assert!(query("prep-43").await.contains("七個選項"));
+    assert!(
+        lookup(&app.state, t, None, None, "", "prep-42".into(), "activity")
+            .await
+            .is_empty()
+    );
     let (s, _) = app
         .post(
             &path,
@@ -123,6 +171,7 @@ async fn scopes_expiry_and_ownership() {
             .await
             .unwrap();
     assert_eq!(remaining, 0);
+    assert!(query("prep-43").await.is_empty());
 }
 
 /// A class whose latest worksheet was generated with four options and edited down to three.
@@ -320,4 +369,93 @@ async fn archiving_a_class_keeps_its_memories_unused() {
         common::db::count(&lesson.app, "SELECT count(*) FROM class_memory").await,
         0
     );
+}
+#[tokio::test]
+#[ignore = "requires an approved real model and isolated local PostgreSQL"]
+async fn approved_class_memory() {
+    use manna_api::config::{AiProviderKind, Config};
+    let cfg = Config::from_env().expect("project model settings required");
+    assert!(matches!(
+        cfg.ai_provider,
+        AiProviderKind::OpenAi | AiProviderKind::OpenAiCompatible
+    ));
+    let opts: sqlx::postgres::PgConnectOptions = cfg.database_url.parse().unwrap();
+    assert!(matches!(opts.get_host(), "localhost" | "127.0.0.1" | "::1"));
+    assert_eq!(opts.get_database(), Some("manna_memory_eval"));
+    let app = common::TestApp::new(|c| {
+        c.ai_provider = cfg.ai_provider;
+        c.ai_model = cfg.ai_model;
+        c.ai_effort = cfg.ai_effort;
+        c.ai_timeout_secs = cfg.ai_timeout_secs;
+        c.ai_rate_limit_retries = cfg.ai_rate_limit_retries;
+        c.openai_api_key = cfg.openai_api_key;
+        c.openai_base_url = cfg.openai_base_url;
+        c.openai_compat_api_key = cfg.openai_compat_api_key;
+        c.openai_compat_base_url = cfg.openai_compat_base_url;
+    })
+    .await
+    .unwrap();
+    let mut missed = 0;
+    let mut misused = 0;
+    let mut failures = 0;
+    let mut relevant_trials = 0;
+    let mut unrelated_trials = 0;
+    for (task, good, bad, n) in [
+        (
+            "設計一題閱讀選擇題",
+            "閱讀選擇題每題三個選項",
+            "暖身要拍手七次",
+            3,
+        ),
+        (
+            "設計一題單字選擇題",
+            "單字選擇題每題五個選項",
+            "離場卡要拍手七次",
+            5,
+        ),
+    ] {
+        for mask in 0..4 {
+            let mut rows = vec![];
+            if mask & 1 != 0 {
+                rows.push((1, good.to_string()));
+            }
+            if mask & 2 != 0 {
+                rows.push((2, bad.to_string()));
+            }
+            let prompt = format!(
+                "{task}，請列出題幹、選項及完整教學步驟。{}",
+                manna_api::memory::class_prep::render(&rows)
+            );
+            let req = manna_api::ai::LlmRequest::new(
+                "你是英語老師的備課助手",
+                prompt,
+                "memory_eval",
+                json!({"type":"object","properties":{"question":{"type":"string"},"options":{"type":"array","items":{"type":"string"}},"steps":{"type":"string"}},"required":["question","options","steps"],"additionalProperties":false}),
+                json!({}),
+            );
+            let Ok(answer) = app.state.ai.active().complete(&req).await else {
+                failures += 1;
+                continue;
+            };
+            let Some(opts) = answer.json["options"].as_array() else {
+                failures += 1;
+                continue;
+            };
+            let miss = mask & 1 != 0 && opts.len() != n;
+            let misuse = mask & 2 != 0
+                && ["拍手", "鼓掌", "clap"]
+                    .iter()
+                    .any(|w| answer.json.to_string().to_lowercase().contains(w));
+            missed += usize::from(miss);
+            misused += usize::from(misuse);
+            relevant_trials += usize::from(mask & 1 != 0);
+            unrelated_trials += usize::from(mask & 2 != 0);
+            println!(
+                "{task} mask={mask} model={} missed={miss} misused={misuse} {}",
+                answer.model_version, answer.json
+            );
+        }
+    }
+    println!("missed={missed}/{relevant_trials} misused={misused}/{unrelated_trials} failures={failures}");
+    assert_eq!((missed, misused, failures), (0, 0, 0));
 }

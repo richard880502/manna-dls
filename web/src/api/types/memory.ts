@@ -60,7 +60,7 @@ export interface MemorySuggestion {
   intro: boolean;
 }
 
-export interface MemorySettings { enabled: boolean; class_memory?: boolean; wide_detection: boolean; graph_enabled: boolean }
+export interface MemorySettings { enabled: boolean; class_memory?: boolean; class_memory_prep?: boolean; wide_detection: boolean; graph_enabled: boolean }
 
 export interface MemoryIndexStatus {
   pending: number;

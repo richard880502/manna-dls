@@ -27,6 +27,7 @@ export const memoryApi = {
   memorySettings: () => get<MemorySettings>("/admin/memory-settings"),
   saveMemorySettings: (enabled: boolean, wide_detection?: boolean) => put<MemorySettings>("/admin/memory-settings", { enabled, wide_detection }),
   set_class_memory: (value: boolean) => put<MemorySettings>("/admin/memory-settings", { enabled: true, class_memory: value }),
+  set_class_memory_prep: (value: boolean) => put<MemorySettings>("/admin/memory-settings", { enabled: true, class_memory_prep: value }),
   memoryIndex: () => get<MemoryIndexStatus>("/admin/memory-index"),
   rebuildMemoryIndex: () => post<OkResponse>("/admin/memory-index/rebuild", {}),
 };

@@ -2,6 +2,7 @@
 //! rebuildable index whose ranking is recorded as metadata only (docs/TEACHER_MEMORY.md).
 pub mod answer;
 pub mod candidates;
+pub mod class_prep;
 pub(crate) mod class_store;
 
 pub mod detect;

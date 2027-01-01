@@ -77,6 +77,7 @@ impl RunInput {
 }
 
 pub(super) struct Run {
+    class_memory: String,
     pub(super) state: AppState,
     pub(super) input: RunInput,
     pub(super) run_no: i32,
@@ -192,6 +193,16 @@ impl Run {
         }
         progress.done(progress::READ).await;
         Ok(Self {
+            class_memory: crate::memory::class_prep::lookup(
+                state,
+                input.worksheet.teacher_id,
+                input.worksheet.class_id,
+                input.worksheet.material.source.material_id,
+                &input.worksheet.request,
+                format!("sheet-{}", input.worksheet.id),
+                "worksheet",
+            )
+            .await,
             class_design: input
                 .content
                 .class_design
@@ -226,6 +237,7 @@ impl Run {
                 d.steps_zh, d.grouping_zh, d.share_zh
             ));
         }
+        text.push_str(&self.class_memory);
         text
     }
 

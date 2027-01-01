@@ -1,4 +1,5 @@
 import { ClassMemory } from "../ClassMemory";
+import { MemorySources } from "../MemorySources";
 import { InlineConfirm } from "../InlineConfirm";
 import { useState } from "react";
 import { Icon } from "../Icon";
@@ -243,6 +244,13 @@ export function PrepSessionHead({
       </div>
       {references}
       {session.class && !session.running && <ClassMemory pendingOnly key={session.class.id} classId={session.class.id} />}
+      {session.class && !session.running && <>
+        <MemorySources key={session.id + "-" + session.class.id + "-" + session.turn_count}
+          classId={session.class.id} target={`prep-${session.id}`} />
+        {(session.preview_worksheet?.id || session.source_worksheet_id) && <MemorySources
+          key={`sheet-${session.class.id}-${session.preview_worksheet?.id ?? session.source_worksheet_id}`}
+          classId={session.class.id} target={`sheet-${session.preview_worksheet?.id ?? session.source_worksheet_id}`} />}
+      </>}
       <ErrorText message={headError} />
     </div>
   );

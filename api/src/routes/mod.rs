@@ -295,6 +295,10 @@ pub fn api_router() -> Router<AppState> {
             "/classes/{id}/memory",
             get(class_memory::list).post(class_memory::change),
         )
+        .route(
+            "/classes/{id}/memory/{target}",
+            get(class_memory::sources).post(class_memory::skip),
+        )
         .route("/classes/order", put(classes::reorder))
         .route("/classes/{id}", get(classes::get_one).put(classes::update))
         .route("/classes/{id}/archive", post(classes::archive))
