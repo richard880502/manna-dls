@@ -343,6 +343,61 @@ async fn switched_off_memories_can_only_be_seen_and_removed() {
 }
 
 #[tokio::test]
+async fn editing_a_memory_keeps_its_exclusions() {
+    use manna_api::memory::class_prep::lookup;
+    let lesson = Lesson::new(test_app!()).await;
+    let pi = lesson.app.pi_token().await;
+    let prep = json!({"enabled":true,"class_memory_prep":true});
+    let (s, b) = lesson
+        .app
+        .put("/api/admin/memory-settings", Some(&pi), prep)
+        .await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+    assert_eq!(
+        lesson.change(json!({"action":"suggest"})).await,
+        StatusCode::OK
+    );
+    let id = lesson.find(OPTIONS).await.unwrap();
+    assert_eq!(
+        lesson.change(json!({"action":"confirm","ids":[id]})).await,
+        StatusCode::OK
+    );
+    let query = |target: &str| {
+        lookup(
+            &lesson.app.state,
+            lesson.teacher,
+            Some(lesson.class),
+            Some(lesson.material),
+            "",
+            target.into(),
+            "chat",
+        )
+    };
+    assert!(query("prep-41").await.contains(OPTIONS));
+    // The retrieval is recorded in the background, and only a recorded source can be excluded.
+    let source_path = format!("{}/prep-41", lesson.path);
+    let mut status = StatusCode::NOT_FOUND;
+    for _ in 0..30 {
+        status = lesson
+            .app
+            .post(&source_path, Some(&lesson.token), json!({"id":id}))
+            .await
+            .0;
+        if status == StatusCode::OK {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert_eq!(status, StatusCode::OK);
+    assert!(query("prep-41").await.is_empty());
+
+    let edit = json!({"action":"edit","ids":[id],"statement":"活動選擇題採用七個選項"});
+    assert_eq!(lesson.change(edit).await, StatusCode::OK);
+    assert!(query("prep-41").await.is_empty());
+    assert!(query("prep-43").await.contains("七個選項"));
+}
+
+#[tokio::test]
 async fn archiving_a_class_keeps_its_memories_unused() {
     let lesson = Lesson::new(test_app!()).await;
     assert_eq!(
