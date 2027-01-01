@@ -1,13 +1,18 @@
 """python3 -m unittest discover -s .github/scripts"""
 
+import contextlib
 import copy
+import io
+import json
 import re
 import unittest
+from unittest import mock
 
 import reuse_pr_checks as r
 
 REPO, SHA, TREE = "o/r", "c" * 40, "t" * 40
 DIGEST = "sha256:" + "a" * 64
+MAIN, PULL = "refs/heads/main", "refs/pull/5/merge"
 ALL = {"web": "true", "api": "true", "app": "true", "ci": "false", "memory": "false", "sidecar": "false"}
 
 
@@ -20,7 +25,7 @@ class Api:
 
     def __init__(self):
         self.pull = {
-            "merged_at": "x", "merge_commit_sha": SHA, "base": {"ref": "main"},
+            "number": 5, "merged_at": "x", "merge_commit_sha": SHA, "base": {"ref": "main"},
             "head": {"sha": "h", "repo": {"full_name": REPO}},
         }
         self.run = {
@@ -32,6 +37,7 @@ class Api:
         self.job_list += [job(f"API tests ({n}/5)") for n in range(1, 6)]
         self.job_list += [job("Web tests (1/2)"), job("Web tests (2/2)"), job(r.MEMORY, "skipped")]
         self.tested = {"tree": TREE, "digest": DIGEST}
+        self.cache_list = [(MAIN, prefix + "1") for prefix in (*r.RUST_CACHES.values(), r.DOCKER_CACHE)]
 
     def pulls(self, sha):
         return [self.pull]
@@ -41,6 +47,9 @@ class Api:
 
     def jobs(self, run_id):
         return self.job_list
+
+    def caches(self, ref, prefix):
+        return [key for at, key in self.cache_list if at == ref and key.startswith(prefix)]
 
     def tested_image(self, run_id):
         return self.tested
@@ -137,16 +146,51 @@ class Decide(unittest.TestCase):
         for path in r.CACHE_INPUTS:
             self.full_run("caches", changed=[path])
 
+    def test_workflow_that_names_the_caches_changed(self):
+        self.api.set_job(r.MEMORY, "success")
+        changed = [".github/workflows/ci.yml", "README.md"]
+        self.full_run("caches: .github/workflows/ci.yml", needs={**ALL, "ci": "true"}, changed=changed)
+
+    def test_main_has_no_cache(self):
+        every = self.api.cache_list
+        for gone in every:
+            # A cache of the pull request does not count: no other pull request can read it.
+            self.api.cache_list = [c for c in every if c != gone] + [(PULL, gone[1])]
+            self.full_run(f"main has no {gone[1][:-1]}")
+
+    def test_main_has_only_an_older_cache(self):
+        prefix = r.RUST_CACHES["API tests"]
+        self.api.cache_list.append((PULL, prefix + "2"))
+        self.full_run("only an older")
+        self.api.cache_list.append((MAIN, prefix + "2"))
+        self.assertEqual(self.decide(), DIGEST)
+
+    def test_only_the_caches_of_needed_checks_count(self):
+        self.api.cache_list = [(MAIN, r.DOCKER_CACHE + "1")]
+        self.assertEqual(self.decide(needs={**ALL, "api": "false"}), DIGEST)
+
     def test_docs_only(self):
         self.full_run("nothing slow", needs=dict.fromkeys(ALL, "false"))
 
     def test_api_error_is_not_a_reuse(self):
-        def broken(_):
+        def broken(*_):
             raise OSError("rate limit")
 
-        self.api.runs = broken
-        with self.assertRaises(OSError):  # main() turns any exception into reuse=false
-            self.decide()
+        for query in ("pulls", "runs", "jobs", "caches", "tested_image"):
+            api = Api()
+            setattr(api, query, broken)
+            output = io.StringIO()
+            with (
+                mock.patch.object(r, "GitHub", lambda repo: api),
+                mock.patch.object(r, "git", lambda *args: {"HEAD": SHA, "HEAD^{tree}": TREE}.get(args[-1], "")),
+                mock.patch.dict("os.environ", GITHUB_REPOSITORY=REPO),
+                mock.patch("sys.argv", ["x", "--needs", json.dumps(ALL)]),
+                contextlib.redirect_stdout(output),
+                contextlib.redirect_stderr(io.StringIO()) as reason,
+            ):
+                r.main()
+            self.assertEqual(output.getvalue(), "reuse=false\n", query)
+            self.assertIn("rate limit", reason.getvalue(), query)
 
 
 class Workflow(unittest.TestCase):
@@ -162,6 +206,16 @@ class Workflow(unittest.TestCase):
         # A renamed job would only ever cause full runs; notice it here instead.
         for name in (r.WEB, r.LINT, r.MEMORY, r.DOCKER, "API tests (${{ matrix.part }}/5)", "Web tests (${{ matrix.part }}/2)"):
             self.assertTrue(f"    name: {name}\n" in self.text, name)
+
+    def test_cache_names_match_the_script(self):
+        # rust-cache names them v0-rust-[<key>-]<job id>-<os>-<arch>-<hashes>.
+        names = {}
+        for job_id, body in re.findall(r"^  ([\w-]+):\n((?:    .*\n|\n)+)", self.text, re.M):
+            if "Swatinem/rust-cache@" in body:
+                key = re.search(r"^          key: (\S+)", body, re.M)
+                names[job_id] = f"v0-rust-{key[1] + '-' if key else ''}{job_id}-Linux-x64-"
+        self.assertEqual(set(names.values()), set(r.RUST_CACHES.values()))
+        self.assertIn("cache-to: ${{ github.event_name == 'push' && 'type=gha,scope=manna-image,", self.text)
 
 
 if __name__ == "__main__":

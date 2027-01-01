@@ -12,7 +12,8 @@ a mistake here costs time and never skips a check:
   The tree includes .github/, so the workflow was the same one too;
 - every check main needs ran there and succeeded. Main compares with the `deploy` branch, so it can
   need a check the pull request skipped;
-- the push changes nothing the build caches are keyed by. Only main saves those caches.
+- the push changes nothing that decides the build caches' keys or contents, and main has the caches
+  those checks start from. Only a full run on main saves them where every pull request can read them.
 
 Standard library and the preinstalled `gh` only, so the workflow needs no setup step.
 """
@@ -29,8 +30,9 @@ from pathlib import Path
 WORKFLOW = ".github/workflows/ci.yml"
 # The docker job of a pull request uploads this: {"tree": …, "digest": "sha256:…"}.
 ARTIFACT = "tested-image"
-# Changing one of these changes a cache key: main has to build, to save the cache PRs read.
+# Changing one of these can change a cache: main has to build, to save the one PRs read.
 CACHE_INPUTS = [
+    WORKFLOW,
     "Dockerfile",
     "rust-toolchain.toml",
     "api/Cargo.toml",
@@ -43,6 +45,11 @@ WEB = "Web (lint, typecheck, build)"
 LINT = "API (fmt, clippy)"
 MEMORY = "Graphiti adapter (contract and real database)"
 DOCKER = "Docker image builds"
+# What the keys of the slow checks' caches on main start with. GitHub evicts caches (unused for a
+# week, or over the repository's limit), and a main that only reuses would never save them again.
+# The small pnpm and pip caches are left out: without them a run is only seconds slower.
+RUST_CACHES = {LINT: "v0-rust-api-lint-Linux-x64-", "API tests": "v0-rust-optimized-api-Linux-x64-"}
+DOCKER_CACHE = "index-manna-image-"
 # Checks that run in parts: "API tests (2/5)".
 PARTS = re.compile(r"(API tests|Web tests) \((\d+)/(\d+)\)")
 
@@ -112,6 +119,21 @@ def find_run(runs, repo):
     return run
 
 
+def check_caches(api, required, pull):
+    """Main has the caches the required checks start from."""
+    if not api.caches("refs/heads/main", DOCKER_CACHE):
+        raise FullRun(f"main has no {DOCKER_CACHE}* cache")
+    for check in sorted(required & set(RUST_CACHES)):
+        prefix = RUST_CACHES[check]
+        main = api.caches("refs/heads/main", prefix)
+        if not main:
+            raise FullRun(f"main has no {prefix}* cache")
+        # The pull request saves its own only when main's did not match exactly: main may still have
+        # just an older one, when the run that should have saved the new one failed.
+        if set(api.caches(f"refs/pull/{pull['number']}/merge", prefix)) - set(main):
+            raise FullRun(f"main has only an older {prefix}* cache")
+
+
 def decide(api, repo, sha, tree, needs, changed):
     """The digest of the image to reuse; raises FullRun otherwise. `api` reads GitHub."""
     required = required_jobs(needs)
@@ -123,6 +145,7 @@ def decide(api, repo, sha, tree, needs, changed):
     pull = find_pull(api.pulls(sha), repo, sha)
     run = find_run(api.runs(pull["head"]["sha"]), repo)
     check_jobs(required, api.jobs(run["id"]))
+    check_caches(api, required, pull)
     tested = api.tested_image(run["id"])
     if tested.get("tree") != tree:
         raise FullRun("the pull request was tested with different files (main moved since)")
@@ -154,6 +177,10 @@ class GitHub:
         if page["total_count"] != len(page["jobs"]):
             raise FullRun("too many jobs to check")
         return page["jobs"]
+
+    def caches(self, ref, prefix):
+        page = self._get(f"actions/caches?ref={ref}&key={prefix}&per_page=100")
+        return [c["key"] for c in page["actions_caches"] if c["ref"] == ref and c["key"].startswith(prefix)]
 
     def tested_image(self, run_id):
         with tempfile.TemporaryDirectory() as folder:

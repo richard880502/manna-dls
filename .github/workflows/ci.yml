@@ -26,7 +26,7 @@ jobs:
     permissions:
       contents: read
       pull-requests: read   # paths-filter lists PR files through the API
-      actions: read         # reuse_pr_checks.py reads the PR's CI run
+      actions: read         # reuse_pr_checks.py reads the PR's CI run and main's caches
     outputs:
       reuse: ${{ steps.reuse.outputs.reuse }}
       image: ${{ steps.reuse.outputs.image }}
