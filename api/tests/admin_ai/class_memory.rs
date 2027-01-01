@@ -107,18 +107,18 @@ async fn scopes_expiry_and_ownership() {
         .unwrap();
     assert_ne!(active, revised);
     use manna_api::memory::class_prep::lookup;
-    let query = || {
+    let query = |target: &str| {
         lookup(
             &app.state,
             t,
             Some(c),
             Some(mats[0]),
             "",
-            "prep-41".into(),
+            target.into(),
             "chat",
         )
     };
-    assert!(query().await.is_empty());
+    assert!(query("prep-41").await.is_empty());
     let (status, _) = app
         .put(
             "/api/admin/memory-settings",
@@ -127,7 +127,7 @@ async fn scopes_expiry_and_ownership() {
         )
         .await;
     assert_eq!(status, StatusCode::OK);
-    assert!(query().await.contains("七個選項"));
+    assert!(query("prep-41").await.contains("七個選項"));
     let source_path = format!("{path}/prep-41");
     let mut sources = json!([]);
     for _ in 0..30 {
@@ -145,8 +145,10 @@ async fn scopes_expiry_and_ownership() {
             .0,
         StatusCode::OK
     );
-    assert!(query().await.is_empty());
-    assert!(query().await.contains("七個選項"));
+    for _ in 0..3 {
+        assert!(query("prep-41").await.is_empty());
+    }
+    assert!(query("prep-43").await.contains("七個選項"));
     assert!(
         lookup(&app.state, t, None, None, "", "prep-42".into(), "activity")
             .await
@@ -169,7 +171,7 @@ async fn scopes_expiry_and_ownership() {
             .await
             .unwrap();
     assert_eq!(remaining, 0);
-    assert!(query().await.is_empty());
+    assert!(query("prep-43").await.is_empty());
 }
 
 /// A class whose latest worksheet was generated with four options and edited down to three.

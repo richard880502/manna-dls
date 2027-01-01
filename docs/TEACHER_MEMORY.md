@@ -565,7 +565,7 @@ CI 的 `memory` job 在 `memory-sidecar/**`、`api/src/memory/**` 或根目錄 `
 
 ### 班級記憶接入備課（草稿，尚未通過模型審查）
 
-總開關、class_memory、class_memory_prep 都開啟才查詢。對話、教學活動及學習單寫作步驟分別帶入，初稿檢核不帶入。以老師、班級、教材和設定項目限制有效範圍。pgvector 依本次要求排序，沒有向量時採最新確認順序。500 毫秒查詢失敗即放棄。研究事件 used 表示放進提示詞的 ID，不能證明模型有採用。每次排除作用於同對話或同學習單下一次產生，既有結果不改寫。
+總開關、class_memory、class_memory_prep 都開啟才查詢。對話、教學活動及學習單寫作步驟分別帶入，初稿檢核不帶入。以老師、班級、教材和設定項目限制有效範圍。pgvector 依本次要求排序，沒有向量時採最新確認順序。向量最多等 250 毫秒，太慢或失敗就改依確認時間排序（候選範圍不變），整次查詢仍以 500 毫秒為限，超過即放棄。研究事件 ranking 記錄排序方式：vector、recent（沒有向量服務或沒有要求文字）、recent_fallback（向量失敗）。研究事件 used 表示放進提示詞的 ID，不能證明模型有採用。「這次不要用」在整段備課期間有效，涵蓋同一對話的聊天、教學活動和屬於這段對話的學習單；在學習單上按，也作用於它所屬的對話。別段備課不受影響，既有結果不改寫。
 
 僅在隔離的本機 manna_memory_eval 設定核准模型後，從 api 執行
 `cargo test --locked -j1 --test admin_ai approved_class_memory -- --ignored --nocapture --test-threads=1`。

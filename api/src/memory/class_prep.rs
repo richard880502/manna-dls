@@ -17,6 +17,34 @@ pub fn render(rows: &[(i64, String)]) -> String {
     }
     s
 }
+/// The ranking vector's share of the 500 ms: a slow or failing embedder still leaves time to
+/// rank by confirmation date.
+const VECTOR_BUDGET: Duration = Duration::from_millis(250);
+
+/// The targets whose exclusions apply to `target`. A worksheet also belongs to the conversation
+/// it was made or opened in, so 「這次不要用」 holds for that whole piece of preparation.
+pub(super) async fn skip_scopes(
+    db: &sqlx::PgPool,
+    t: i64,
+    target: &str,
+) -> sqlx::Result<Vec<String>> {
+    let mut scopes = vec![target.to_string()];
+    if let Some(sheet) = target
+        .strip_prefix("sheet-")
+        .and_then(|id| id.parse::<i64>().ok())
+    {
+        let prep: Option<Option<i64>> = sqlx::query_scalar(
+            "SELECT prep_session_id FROM worksheets WHERE id=$1 AND teacher_id=$2",
+        )
+        .bind(sheet)
+        .bind(t)
+        .fetch_optional(db)
+        .await?;
+        scopes.extend(prep.flatten().map(|id| format!("prep-{id}")));
+    }
+    Ok(scopes)
+}
+
 pub async fn enabled(state: &AppState) -> sqlx::Result<bool> {
     Ok(settings::teacher_memory_enabled(&state.db).await?
         && settings::flag(&state.db, "class_memory", false).await?
@@ -28,15 +56,21 @@ async fn rank(
     c: i64,
     m: Option<i64>,
     request: &str,
+    ranking: &mut &'static str,
 ) -> sqlx::Result<Vec<(i64, String)>> {
+    // The vector only orders the candidates, so without one the same candidates go by date.
     let vector = if state.embedder.enabled() && !request.trim().is_empty() {
         let query = crate::text::clip_chars(request, 400);
-        let embedding = state
-            .embedder
-            .embed_query(&query)
-            .await
-            .map_err(|_| sqlx::Error::Protocol("class memory query".into()))?;
-        Some(crate::embedding::vector_literal(&embedding))
+        match timeout(VECTOR_BUDGET, state.embedder.embed_query(&query)).await {
+            Ok(Ok(embedding)) => {
+                *ranking = "vector";
+                Some(crate::embedding::vector_literal(&embedding))
+            }
+            _ => {
+                *ranking = "recent_fallback";
+                None
+            }
+        }
     } else {
         None
     };
@@ -68,6 +102,7 @@ pub async fn lookup(
     let mut used = vec![];
     let mut found = vec![];
     let mut removed = vec![];
+    let mut ranking = "recent";
     let work = async {
         active = enabled(state).await?;
         if !active {
@@ -76,11 +111,17 @@ pub async fn lookup(
         let Some(c) = c else {
             return Ok("no_class");
         };
-        let rows = rank(state, t, c, m, request).await?;
-        let mut tx = state.db.begin().await?;
-        removed=sqlx::query_scalar::<_,i64>("DELETE FROM class_memory_skip x USING class_memory a WHERE x.memory_id=a.id AND a.teacher_id=$1 AND a.class_id=$2 AND x.target=$3 RETURNING x.memory_id").bind(t).bind(c).bind(&target).fetch_all(&mut *tx).await?;
-        tx.commit().await?;
+        let rows = rank(state, t, c, m, request, &mut ranking).await?;
         found = rows.iter().map(|x| x.0).collect();
+        // Read, never consumed: an exclusion lasts for the whole preparation.
+        let scopes = skip_scopes(&state.db, t, &target).await?;
+        removed = sqlx::query_scalar::<_, i64>(
+            "SELECT DISTINCT memory_id FROM class_memory_skip WHERE memory_id=ANY($1) AND target=ANY($2)",
+        )
+        .bind(&found)
+        .bind(&scopes)
+        .fetch_all(&state.db)
+        .await?;
         let mut size = 0;
         for (id, text) in rows {
             if removed.contains(&id) {
@@ -113,7 +154,7 @@ pub async fn lookup(
             "failed"
         }
     };
-    let details = json!({"target":target,"step":step,"enabled":active,"material":m,"request_chars":request.chars().count(),"found":found,"used":used.iter().map(|x|x.0).collect::<Vec<_>>(),"removed":removed,"status":status,"ms":start.elapsed().as_millis()});
+    let details = json!({"target":target,"step":step,"enabled":active,"material":m,"request_chars":request.chars().count(),"found":found,"used":used.iter().map(|x|x.0).collect::<Vec<_>>(),"removed":removed,"status":status,"ranking":ranking,"ms":start.elapsed().as_millis()});
     let db = state.db.clone();
     tokio::spawn(async move {
         let _=sqlx::query("INSERT INTO class_memory_events(teacher_id,class_id,action,details) SELECT $1,$2,'retrieve',$3 WHERE $2::bigint IS NULL OR EXISTS(SELECT FROM classes WHERE id=$2 AND teacher_id=$1 AND archived_at IS NULL)").bind(t).bind(c).bind(details).execute(&db).await;
