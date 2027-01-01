@@ -1,0 +1,22 @@
+[
+  {"id": "c01", "setting": "blocks", "statement": "學習單採用 4 個區塊。", "request": "下週要上 Lesson 5，幫我出一張學習單，版面架構跟上次那張一樣就好，主題是 environmental protection。"},
+  {"id": "c02", "setting": "blocks", "statement": "原本學習單採用 5 個區塊，現在學習單採用 3 個區塊。", "request": "我要幫八年級做一張過去式的 worksheet，一節課 45 分鐘，先幫我規劃整張要分成哪幾個部分、每部分做什麼"},
+  {"id": "c03", "setting": "blocks", "statement": "學習單採用 3 個區塊。", "request": "高一第三課課文講 food waste，想做一張 A4 單面的學習單，可以先給我大綱嗎？細節我之後再慢慢調"},
+  {"id": "c04", "setting": "warmup", "statement": "暖身區塊共 3 題。", "request": "幫我想 Unit 4 的 warm-up，主題是旅遊跟交通工具，簡單一點讓學生進入狀況就好"},
+  {"id": "c05", "setting": "warmup", "statement": "學習單不設暖身區塊。", "request": "明天要教現在完成式，幫我做一份完整的學習單，從上課開始到下課都用得到，程度大概國二。"},
+  {"id": "c06", "setting": "warmup", "statement": "原本暖身區塊共 5 題，現在暖身區塊共 2 題。", "request": "這班剛上課都要花一點時間才靜得下來，想用幾個問題先帶他們複習上禮拜的單字（weather 那課），幫我出一下"},
+  {"id": "c07", "setting": "activity", "statement": "活動區塊共 6 題。", "request": "關係代名詞 who / which / that 的練習題，幫我出學習單中間主要活動的部分，題目情境希望跟校園生活有關"},
+  {"id": "c08", "setting": "activity", "statement": "原本活動區塊共 8 題，現在活動區塊共 5 題。", "request": "閱讀課文是講 social media 的，讀完之後要讓學生寫 main activity，幫我設計題目，想要有細節題也有推論題"},
+  {"id": "c09", "setting": "activity", "statement": "活動區塊共 4 題。", "request": "幫我估一下時間，我下一節用一樣格式的學習單，學生做 activity 大概要抓幾分鐘？他們寫一題差不多要 3 分鐘"},
+  {"id": "c10", "setting": "exit_ticket", "statement": "離場卡區塊共 2 題。", "request": "幫我出這節課的 exit ticket，今天教的是比較級和最高級"},
+  {"id": "c11", "setting": "exit_ticket", "statement": "原本離場卡區塊共 4 題，現在離場卡區塊共 2 題。", "request": "下課前想快速看一下學生到底有沒有搞懂 if 條件句，幫我出個小檢核，寫完交給我才能走的那種"},
+  {"id": "c12", "setting": "exit_ticket", "statement": "學習單不設離場卡區塊。", "request": "被動語態這課的學習單幫我排一下，暖身、練習、收尾各要放什麼？沿用我們班平常的格式"},
+  {"id": "c13", "setting": "exit_ticket", "statement": "離場卡區塊共 3 題。", "request": "離場卡要印成小張的發下去，一張 A4 想切成四份，幫我把題目跟排版一起弄好，內容考 Unit 2 的頻率副詞 always, usually, sometimes, never"},
+  {"id": "c14", "setting": "warmup_options", "statement": "暖身選擇題每題採用 3 個選項。", "request": "暖身想用選擇題複習 Lesson 3 單字：borrow, lend, return, expensive, cheap，麻煩幫我出題，附答案"},
+  {"id": "c15", "setting": "warmup_options", "statement": "暖身選擇題每題採用 4 個選項。", "request": "一上課先來幾題 multiple choice 暖身好了，考不規則動詞過去式，幫我出，誘答選項放學生常寫錯的形式例如 goed、buyed"},
+  {"id": "c16", "setting": "activity_options", "statement": "活動選擇題每題採用 4 個選項。", "request": "活動區要放克漏字選擇，短文我想用 night market 當主題，大約 120 字，高一程度，幫我寫文章加題目"},
+  {"id": "c17", "setting": "activity_options", "statement": "原本活動選擇題每題採用 4 個選項，現在活動選擇題每題採用 3 個選項。", "request": "幫我把這題改成選擇題放進活動區：She ______ (live) in Tainan since 2015. 答案是 has lived"},
+  {"id": "c18", "setting": "activity_options", "statement": "活動選擇題每題採用 3 個選項。", "request": "主要練習的部分這次想考介系詞 in / on / at，全部用選擇題，國一學生，句子不要太長"},
+  {"id": "c19", "setting": "exit_ticket_options", "statement": "離場卡選擇題每題採用 3 個選項。", "request": "exit ticket 改用選擇題好了，這樣我改得比較快。今天上 too...to 和 so...that，幫我出"},
+  {"id": "c20", "setting": "exit_ticket_options", "statement": "離場卡選擇題每題採用 2 個選項。", "request": "最後五分鐘要讓學生用選的回答課文大意，當離場卡收回來。課文在講一隻導盲犬退休後被領養的故事，題目幫我寫一下"}
+]
