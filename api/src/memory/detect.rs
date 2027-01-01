@@ -38,13 +38,6 @@ type Job = Pin<Box<dyn Future<Output = AppResult<()>> + Send>>;
 /// it hangs off. Does nothing unless the research switch is on, AI is on, and the text passes
 /// the prefilter.
 pub async fn spawn(state: &AppState, teacher_id: i64, source: Source, text: &str) {
-    if !looks_persistent(text) {
-        return;
-    }
-    match crate::settings::teacher_memory_enabled(&state.db).await {
-        Ok(true) => {}
-        _ => return,
-    }
     let text: String = text.trim().chars().take(MAX_INPUT_CHARS).collect();
     // The model the work (turn, revision) started with, even if the PI switches meanwhile.
     let work = {
@@ -75,7 +68,16 @@ pub async fn detect(
     text: &str,
 ) -> AppResult<()> {
     let db = &state.db;
-    if !state.ai.active().enabled() {
+    if !state.ai.active().enabled() || !crate::settings::teacher_memory_enabled(db).await? {
+        return Ok(());
+    }
+    let wide = crate::settings::wide_memory_detection(db).await?;
+    let hit = if wide {
+        looks_persistent(text)
+    } else {
+        super::persistent::legacy(text)
+    };
+    if !hit {
         return Ok(());
     }
     candidates::sweep_expired(db, teacher_id).await?;
@@ -86,7 +88,7 @@ pub async fn detect(
     let repeated: bool = sqlx::query_scalar(&format!(
         "SELECT EXISTS (SELECT 1 FROM memory_candidates c WHERE c.teacher_id=$1 AND
           ((c.source_digest=$2 AND c.created_at > clock_timestamp() - interval '{REPEAT_WINDOW}')
-            OR (c.prep_session_id IS NOT DISTINCT FROM $3
+            OR ($5 AND c.prep_session_id IS NOT DISTINCT FROM $3
               AND c.worksheet_id IS NOT DISTINCT FROM $4
               AND ((c.source_digest=$2 AND c.created_at > clock_timestamp() - interval '24 hours')
                 OR (c.cancelled_at IS NOT NULL AND EXISTS (
@@ -97,18 +99,20 @@ pub async fn detect(
     .bind(&digest)
     .bind(session)
     .bind(worksheet)
+    .bind(wide)
     .fetch_one(db)
     .await?;
     let pending: i64 = sqlx::query_scalar(&format!(
         "SELECT count(*) FROM memory_candidates WHERE teacher_id=$1 AND source <> 'manual'
           AND confirmed_at IS NULL AND cancelled_at IS NULL
           AND created_at > clock_timestamp() - interval '{}'
-          AND prep_session_id IS NOT DISTINCT FROM $2 AND worksheet_id IS NOT DISTINCT FROM $3",
+          AND (NOT $4 OR (prep_session_id IS NOT DISTINCT FROM $2 AND worksheet_id IS NOT DISTINCT FROM $3))",
         candidates::LIFETIME
     ))
     .bind(teacher_id)
     .bind(session)
     .bind(worksheet)
+    .bind(wide)
     .fetch_one(db)
     .await?;
     if repeated || pending >= MAX_PENDING {
@@ -143,6 +147,9 @@ pub async fn detect(
                 };
             }
             continue;
+        }
+        if pending + offered >= MAX_PENDING {
+            break;
         }
         candidates::create(
             db,

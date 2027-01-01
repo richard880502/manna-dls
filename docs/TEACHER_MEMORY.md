@@ -161,7 +161,8 @@
   （改學習單、問 Manna、再試一次的要求文字）、學習單逐區修改的修改指示、建立學習單時的「教師的要求」。
   **不看**教材、附件、圖片與註記。學習單「教師的要求」只在建立時看（不看之後的自動儲存）。
 - **何時**：研究開關開啟、AI 開啟。先過確定性的前置篩選（`memory::persistent::looks_persistent`），沒有命中的文字不呼叫模型。
-  看的是怎麼說，不是說什麼，分三種強度：
+  主持人可在教師長期記憶設定另開「放寬備課習慣偵測」（teacher_memory_wide_detection，預設關閉）。
+  只開總開關時沿用原有固定詞、每位老師最多 5 則待答、15 分鐘防重問。以下為兩個開關都開啟時的規則：
   - 明說長期：以後／之後／每次／每份／一律／不要再／幫我記住…，from now on／every time…。旁邊提到這一份也算
     （「之後選擇題都用三個選項，這一區改成選擇題」）；「讀完之後」「之後再做配對」是步驟，不算。
   - 說自己或學生平常怎樣：我通常／我習慣／我不太出…／我都會…／我的學生比較…／每一課…，I usually／my students need…。
@@ -502,7 +503,7 @@ Coolify Postgres 備份涵蓋所有正本、歷程、研究與 outbox 表。`mem
 | `GET /api/me/memories/candidates` | 對話中偵測到的待回答建議；`?prep_session_id=` 或 `?worksheet_id=` 篩選 |
 | `POST /api/me/memories/candidates/{id}/shown` | 頁面已顯示建議（只記一次） |
 | `DELETE /api/me/memories/{id}` | 停止使用本人有效的習慣 |
-| `GET/PUT /api/admin/memory-settings` | PI；`{enabled}` 與 `graph_enabled` |
+| `GET/PUT /api/admin/memory-settings` | PI；`{enabled, wide_detection?}`（未指定保留原值）與 `graph_enabled` |
 | `GET /api/admin/memory-index` | PI；`{pending,failed,graph_enabled,providers_ready,compatible,sidecar}`（未設定索引時皆為 0／false） |
 | `POST /api/admin/memory-index/rebuild` | PI；從全部正本完整重建（一般變更是增量索引） |
 

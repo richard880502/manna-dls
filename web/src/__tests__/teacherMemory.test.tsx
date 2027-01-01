@@ -706,9 +706,15 @@ describe("MemorySettings", () => {
     render(<MemorySettings />);
     const toggle = await screen.findByRole("checkbox", { name: /讓已確認的學習單設計習慣/ });
     expect(toggle).not.toBeChecked();
+    const wide = screen.getByRole("checkbox", { name: /放寬備課習慣偵測/ });
+    expect(wide).toBeDisabled();
+    expect(wide).not.toBeChecked();
     await user.click(toggle);
     expect(await screen.findByText("已開放讓學習單設計習慣影響產生結果。")).toBeInTheDocument();
     expect(api.lastBody("PUT", "/api/admin/memory-settings")).toEqual({ enabled: true });
+    await user.click(wide);
+    await screen.findByText("已放寬備課習慣偵測。");
+    expect(api.lastBody("PUT", "/api/admin/memory-settings")).toEqual({ enabled: true, wide_detection: true });
     await user.click(screen.getByRole("button", { name: "從正本重建記憶索引" }));
     await waitFor(() => expect(api.callsTo("POST", "/api/admin/memory-index/rebuild")).toHaveLength(1));
   });

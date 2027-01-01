@@ -25,7 +25,7 @@ export const memoryApi = {
   memorySuggestionShown: (id: number) => post<OkResponse>(`/me/memories/candidates/${id}/shown`, {}),
   removeMemory: (id: number) => del<OkResponse>(`/me/memories/${id}`),
   memorySettings: () => get<MemorySettings>("/admin/memory-settings"),
-  saveMemorySettings: (enabled: boolean) => put<MemorySettings>("/admin/memory-settings", { enabled }),
+  saveMemorySettings: (enabled: boolean, wide_detection?: boolean) => put<MemorySettings>("/admin/memory-settings", { enabled, wide_detection }),
   memoryIndex: () => get<MemoryIndexStatus>("/admin/memory-index"),
   rebuildMemoryIndex: () => post<OkResponse>("/admin/memory-index/rebuild", {}),
 };

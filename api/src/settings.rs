@@ -8,6 +8,7 @@ use sqlx::PgPool;
 pub const DEFAULT_DAILY_AI_CALLS: i64 = 200;
 
 pub const ROUTE_CHOICE_ENABLED: &str = "route_choice_enabled";
+pub const WIDE_MEMORY_DETECTION: &str = "teacher_memory_wide_detection";
 pub const TEACHER_MEMORY_ENABLED: &str = "teacher_memory_enabled";
 /// 社群 (docs/COMMUNITY.md): teachers may share worksheets with each other. Default off.
 pub const COMMUNITY_ENABLED: &str = "community_enabled";
@@ -30,6 +31,10 @@ async fn flag(db: &PgPool, key: &str, default: bool) -> sqlx::Result<bool> {
         .await?
         .and_then(|v| v.as_bool())
         .unwrap_or(default))
+}
+
+pub async fn wide_memory_detection(db: &PgPool) -> sqlx::Result<bool> {
+    flag(db, WIDE_MEMORY_DETECTION, false).await
 }
 
 pub async fn teacher_memory_enabled(db: &PgPool) -> sqlx::Result<bool> {

@@ -14,6 +14,66 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
+/// Phrases that signal a lasting preference (lowercase; the text is lowercased first).
+const MARKERS: &[&str] = &[
+    // 中文
+    "之後",
+    "以後",
+    "往後",
+    "日後",
+    "從現在起",
+    "從現在開始",
+    "從今以後",
+    "每次",
+    "每份",
+    "每一份",
+    "每個學習單",
+    "都要",
+    "一律",
+    "固定",
+    "總是",
+    "永遠",
+    "一直",
+    "我習慣",
+    "我喜歡",
+    "我偏好",
+    "我通常",
+    "我的學生都",
+    "我的學生總是",
+    "不要再",
+    "別再",
+    "再也不要",
+    "不要總是",
+    // English
+    "from now on",
+    "going forward",
+    "in the future",
+    "every time",
+    "each time",
+    "whenever",
+    "always",
+    "never",
+    "i prefer",
+    "i like",
+    "i usually",
+    "i always",
+    "don't ever",
+    "do not ever",
+    "stop using",
+    "no longer",
+];
+
+/// Whether the text may state a lasting preference and is worth asking the model about. A miss
+/// costs nothing; a hit still has to pass the model (a one-time request is `persistent=false`).
+pub fn legacy(text: &str) -> bool {
+    let text = text.trim();
+    if text.chars().count() < 4 {
+        return false;
+    }
+    let lower = text.to_lowercase();
+    MARKERS.iter().any(|m| lower.contains(m))
+}
+
 fn re(pattern: &str) -> Regex {
     Regex::new(pattern).expect("valid pattern")
 }

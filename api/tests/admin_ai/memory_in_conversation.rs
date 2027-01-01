@@ -605,7 +605,7 @@ async fn a_lasting_preference_in_a_prep_message_becomes_a_suggestion_the_teacher
 async fn dismissing_and_editing_a_suggestion_are_recorded_and_an_expired_one_cannot_be_confirmed() {
     let app = test_app!();
     let t = app.teacher("T-DISMISS", "general").await;
-    switch(&app, true).await;
+    enable_wide(&app, true).await;
     let session = start_chat(&app, &t, "之後 自訂：題目前面先放一小段情境短文。").await;
     let sid = session["id"].as_i64().unwrap();
     let c = suggested_candidate(&app, &t, &format!("prep_session_id={sid}")).await;
@@ -738,6 +738,38 @@ async fn dismissing_and_editing_a_suggestion_are_recorded_and_an_expired_one_can
     );
 }
 
+async fn enable_wide(app: &common::TestApp, enabled: bool) {
+    let pi = app.pi_token().await;
+    let (status, body) = app
+        .put(
+            "/api/admin/memory-settings",
+            Some(&pi),
+            json!({"enabled":enabled, "wide_detection":true}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["wide_detection"], true);
+}
+
+#[tokio::test]
+async fn expanded_detection_needs_both_switches() {
+    let app = test_app!();
+    let t = app.teacher("T-WIDE", "general").await;
+    let words = "我上課前通常會先帶單字 自訂：課文前面先放單字表。";
+    switch(&app, true).await;
+    start_chat(&app, &t, words).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(extractions(&app).await, 0);
+    enable_wide(&app, false).await;
+    start_chat(&app, &t, words).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(extractions(&app).await, 0);
+    switch(&app, true).await;
+    start_chat(&app, &t, words).await;
+    wait_for_detection(&app, 1).await;
+    assert_eq!(extractions(&app).await, 1);
+}
+
 /// As if the suggestion had been made that long ago.
 async fn age(app: &common::TestApp, id: &Value, by: &str) {
     sqlx::query(
@@ -754,7 +786,7 @@ async fn age(app: &common::TestApp, id: &Value, by: &str) {
 async fn repeat_window_outlasts_confirmation_and_switch_hides_pending() {
     let app = test_app!();
     let t = app.teacher("T-LATER", "general").await;
-    switch(&app, true).await;
+    enable_wide(&app, true).await;
     // Said without 以後 or 每次.
     let words = "我上課前通常會先帶單字 自訂：課文前面先放單字表。";
     let first = start_chat(&app, &t, words).await["id"].as_i64().unwrap();
@@ -794,7 +826,7 @@ async fn repeat_window_outlasts_confirmation_and_switch_hides_pending() {
 async fn suggestions_left_open_in_one_conversation_do_not_stop_another_from_asking() {
     let app = test_app!();
     let t = app.teacher("T-OPEN", "general").await;
-    switch(&app, true).await;
+    enable_wide(&app, true).await;
     let full = "以後 自訂：先放單字表。｜自訂：附字彙圖片。｜自訂：說明用中文。｜自訂：加一題反思。｜自訂：答案另放一頁。";
     let first = start_chat(&app, &t, full).await["id"].as_i64().unwrap();
     wait_for_detection(&app, 1).await;
