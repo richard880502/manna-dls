@@ -171,7 +171,8 @@ AI 供應商 ◄──────────────┘（只經後端；�
   - web：`pnpm install` → `lint` → `typecheck` → `vitest` → `build`
   - api-lint：`cargo fmt --check` → `cargo clippy -D warnings`
   - api：`cargo nextest run`，分三份同時跑（`--partition count:N/3`），每份各有自己的 Postgres service，跑 migrations
-  - docker：建置正式映像（PR 只檢查建得起來；`main` 上建好的推到 GHCR）
+  - docker：建置正式映像（PR 只檢查建得起來、只讀快取；`main` 上建好的推到 GHCR，並寫入快取）
+  - api-lint 與 api 用 `rust-toolchain.toml` 的 Rust 版本，和 `Dockerfile` 相同；Dependabot 每月一起更新（見 README「開發流程」）
 - `main` 全部通過後，`deploy` job 移動映像的 `deploy` tag、把 `deploy` 分支快轉過去，Coolify 從該分支部署，job 等部署結果（變數 `COOLIFY_URL`、secret `COOLIFY_API_TOKEN`；見 README「部署」）。CI 失敗就不部署。
 
 ## 10. 部署（manna）

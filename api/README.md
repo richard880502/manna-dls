@@ -28,6 +28,9 @@ its first sign-in; everyone else registers with Google (docs/API.md「Google 登
 
 ## Test
 
+The Rust version is pinned in `../rust-toolchain.toml`, which rustup picks up by itself. A cargo
+installed another way (Homebrew, for example) ignores that file.
+
 ```bash
 cargo fmt --check
 cargo clippy --all-targets -- -D warnings

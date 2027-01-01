@@ -1,0 +1,59 @@
+# Monthly update PRs for what the builds run on; nothing merges by itself (README「開發流程」).
+# Application packages get security updates only: open-pull-requests-limit: 0 turns off their
+# routine updates, and security updates have their own limit. Those also need "Dependabot security
+# updates" switched on in the repo settings.
+version: 2
+
+multi-ecosystem-groups:
+  # The image and the toolchain file must name the same Rust version, so they move in one PR.
+  rust:
+    schedule:
+      interval: monthly
+
+updates:
+  - package-ecosystem: docker
+    directory: /
+    patterns: ["rust"]
+    multi-ecosystem-group: rust
+    ignore:
+      # The Node major version is also set in ci.yml: change both by hand.
+      - dependency-name: node
+        update-types: ["version-update:semver-major"]
+  - package-ecosystem: rust-toolchain
+    directory: /
+    patterns: ["*"]
+    multi-ecosystem-group: rust
+
+  - package-ecosystem: docker
+    directory: /memory-sidecar
+    schedule:
+      interval: monthly
+    ignore:
+      # requirements.txt is locked for this Python version, which ci.yml also sets: new digests only.
+      - dependency-name: python
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]
+
+  # Security updates only.
+  - package-ecosystem: cargo
+    directory: /api
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 0
+  - package-ecosystem: npm
+    directory: /web
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 0
+  - package-ecosystem: pip
+    directory: /memory-sidecar
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 0

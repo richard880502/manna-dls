@@ -1,0 +1,8 @@
+# The Rust version for local work and for CI's fmt, clippy and tests (rustup reads this file from
+# api/ too). Keep it equal to the `FROM rust:` tag in Dockerfile, which builds the production binary.
+# It stays at the repo root, outside what Dockerfile copies: inside api/ it would reach the image
+# only after the dependencies were compiled.
+[toolchain]
+channel = "1.101.0"
+profile = "minimal"
+components = ["rustfmt", "clippy"]
