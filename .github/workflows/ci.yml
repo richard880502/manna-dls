@@ -87,11 +87,40 @@ jobs:
       - run: pnpm test
       - run: pnpm build
 
-  api:
-    name: API (fmt, clippy, test)
+  # Tests take most of the API's time, so they run in three parts at once, beside fmt and clippy.
+  api-lint:
+    name: API (fmt, clippy)
     needs: [changes]
     if: needs.changes.outputs.api == 'true' || needs.changes.outputs.ci == 'true'
     runs-on: ubuntu-latest
+    env:
+      CARGO_TERM_COLOR: always
+      CARGO_INCREMENTAL: "0"
+    defaults:
+      run:
+        working-directory: api
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: api
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets --locked -- -D warnings
+
+  # Keeps the id `api`: the saved build cache on main is keyed by the job id.
+  api:
+    name: API tests (${{ matrix.part }}/3)
+    needs: [changes]
+    if: needs.changes.outputs.api == 'true' || needs.changes.outputs.ci == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      # One failing part must not hide failures in the others.
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
     services:
       postgres:
         image: pgvector/pgvector:pg17
@@ -122,11 +151,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: api
+          # The three parts build the same thing, so one saves it.
+          save-if: ${{ matrix.part == 1 }}
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-nextest
@@ -135,9 +164,7 @@ jobs:
       # (teacher notes, word-list hints) export in tests as they do in production.
       - name: Install poppler-utils and the Chinese font
         run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends poppler-utils fonts-wqy-microhei
-      - run: cargo fmt --check
-      - run: cargo clippy --all-targets --locked -- -D warnings
-      - run: cargo nextest run --locked
+      - run: cargo nextest run --locked --partition count:${{ matrix.part }}/3
       - name: Disk left after the tests
         if: always()
         working-directory: .
@@ -250,7 +277,7 @@ jobs:
   #   variable COOLIFY_URL, COOLIFY_APP_UUIDS, DEPLOY_APP_ID, DEPLOY_ENV_NAME, DEPLOY_ENV_URL
   deploy:
     name: Deploy (Coolify)
-    needs: [changes, web, api, memory, docker]
+    needs: [changes, web, api-lint, api, memory, docker]
     # When the app or the memory sidecar changed (docs/CI-only merges do not
     # redeploy), and only if the tests that ran passed and, when the app changed,
     # this commit's image was pushed.
