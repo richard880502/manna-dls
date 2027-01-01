@@ -1,0 +1,244 @@
+# Invented sentences for the filter in persistent.rs; no real teacher or student data.
+# set<TAB>label<TAB>sentence. lasting: worth asking about; one_off: only this worksheet, or no habit.
+# own: written with the rules. blind1, blind2: written by someone who had not seen them; the rules
+# were adjusted after blind1 and not after blind2. Do not drop a sentence because a rule misses it.
+own	lasting	我出選擇題通常只放三個選項
+own	lasting	我上課前都會先帶單字再進課文
+own	lasting	我的學生比較怕長文章，文章短一點
+own	lasting	我不太出文法改錯題，學生沒興趣
+own	lasting	平常我的學習單都控制在一頁以內
+own	lasting	我向來把答案另外放一頁
+own	lasting	幫我記住，作答說明用中文寫
+own	lasting	我們班學生程度落差大，題目要由淺入深
+own	lasting	只要是閱讀測驗，就附一個字彙表
+own	lasting	凡是口說活動都給句型框架
+own	lasting	我比較喜歡配對題，不愛是非題
+own	lasting	我一般會留五分鐘給學生互相討論
+own	lasting	原則上我的考題不考冷僻字
+own	lasting	不管哪一課，最後都放一題反思
+own	lasting	我從來不用 Which of the following 開頭
+own	lasting	我教單字時會先給圖片再給英文
+own	lasting	我所有的學習單都要有姓名欄
+own	lasting	我常常把暖身活動做成小組競賽
+own	lasting	我的習慣是先聽力再閱讀
+own	lasting	每一課我都會出一題寫作
+own	lasting	這份先出三題，我平常是出五題
+own	lasting	之後選擇題都用三個選項，這一區改成選擇題
+own	lasting	以後別出填充題了
+own	lasting	我很少用英文寫作答說明，學生看不懂
+own	lasting	今後閱讀文章控制在兩百字左右
+own	lasting	我堅持題目要有情境
+own	lasting	我的學生大多不喜歡抄寫
+own	lasting	請記得我習慣把字彙表放在最前面
+own	lasting	學習單我都用 A4 直式
+own	lasting	我不喜歡題目裡有太多圖案
+own	lasting	My students usually need sentence starters
+own	lasting	I tend to start with a short listening task
+own	lasting	I don't like true/false questions
+own	lasting	As a rule, I keep instructions in Chinese
+own	lasting	All my worksheets have a word bank at the top
+own	one_off	這次都要三題就好
+own	one_off	這份學習單的選擇題都要四個選項
+own	one_off	第 2、3 題都要換掉
+own	one_off	三題都要改成配對題
+own	one_off	讀完文章之後出三題理解題
+own	one_off	先讓學生看影片，之後再做配對
+own	one_off	聽完以後請學生寫一句心得
+own	one_off	幫我出 always 和 never 的填空題
+own	one_off	請用「我習慣」造三個英文句子
+own	one_off	找出課文裡的固定搭配
+own	one_off	我喜歡這個版本，直接用
+own	one_off	我不喜歡第 3 題，換一題
+own	one_off	這篇太長了，我的學生讀不完
+own	one_off	幫我的學生出一份飲食習慣的閱讀
+own	one_off	讓學生比較兩篇文章的觀點
+own	one_off	今天這堂課固定分成四組
+own	one_off	要學生記住這十個單字
+own	one_off	暖身活動之後接一個口說練習
+own	one_off	把作答說明改成中文
+own	one_off	答案可以放到最後一頁嗎
+own	one_off	再給我兩個版本
+own	one_off	這一區每題都要附圖
+own	one_off	段考之後的複習課要做什麼活動比較好
+own	one_off	出五題現在完成式的選擇題
+own	one_off	這張的字一直太小，放大
+own	one_off	這課的單字都要放進去
+own	one_off	請設計一份關於日常作息頻率副詞的學習單
+own	one_off	我都看不懂第四題在問什麼
+own	one_off	文章短一點，題目也簡單一點
+own	one_off	明天要用，先給我一頁就好
+own	one_off	I like the second version better
+own	one_off	For this worksheet I prefer four options
+own	one_off	Use always, usually and never in the sentences
+own	one_off	Make question 3 shorter
+own	one_off	Write a dialogue about what my students ate today
+blind1	lasting	以後選擇題都給我四個選項，三個的我們段考不會出
+blind1	lasting	之後出的單字表麻煩都附上詞性和中文，不用再問我
+blind1	lasting	每次上完課文我都會讓學生做一個口說活動，兩人一組
+blind1	lasting	我教書十幾年了，文法向來是先給例句再讓學生自己歸納規則
+blind1	lasting	我不太用配對題，學生都用刪的，測不出什麼
+blind1	lasting	我的學生程度偏弱，作答說明一定要有中文他們才看得懂
+blind1	lasting	我出考卷有個習慣，最後一題會留給學生寫心得
+blind1	lasting	解答我喜歡獨立一頁，這樣印學生版的時候直接抽掉就好
+blind1	lasting	我們學校影印只有黑白，所以我的學習單從來不放彩色圖
+blind1	lasting	我帶的班大部分都怕開口，口說活動要先給句型他們才敢講
+blind1	lasting	我上課不講太多文法術語，用例句帶過去就好，這是我的風格
+blind1	lasting	本人超討厭填空題只考拼字，請記住這點
+blind1	lasting	閱讀測驗對我來說沒有推論題就不算完整，我出的每份都有
+blind1	lasting	我一向把題目控制在一張A4正反面，超過學生就不想寫了
+blind1	lasting	我習慣先讓學生看圖猜單字，再發單字表
+blind1	lasting	我都用美式拼字，英式的像colour那種不要出現在我的教材裡
+blind1	lasting	我那幾班閱讀速度很慢，文章超過200字他們就放棄了，平常都要短一點
+blind1	lasting	我固定禮拜五小考，範圍就是當週的單字
+blind1	lasting	我個人偏好情境式的題目，單純考文法規則的我幾乎不出
+blind1	lasting	字體太小我學生會抱怨，我的講義一般都用14級字
+blind1	lasting	學習單對我來說就是要留白多一點，學生才有地方做筆記
+blind1	lasting	我不給學生看中文翻譯的，這是我上課的原則
+blind1	lasting	解答要寫為什麼錯的選項不對，我檢討考卷都是這樣講的
+blind1	lasting	我教的是國中生，題目用字不要超過國中2000單，這點通用
+blind1	lasting	我們班上課節奏是暖身、課文、練習、exit ticket，一直都這樣跑
+blind1	lasting	我通常會把同一份學習單做成兩個版本，一份給程度好的一份給需要支援的
+blind1	lasting	幫我記一下，我的學習單右上角要有班級座號姓名欄
+blind1	lasting	別再給我All of the above這種選項了，我出題是不用這種的
+blind1	lasting	我的班有好幾個閱讀障礙的孩子，教材行距都得拉開才行
+blind1	lasting	我改考卷很趕，所以開放式問題我頂多放一題，多了真的改不完
+blind1	lasting	單字我只教課本裡有的，補充字彙我不碰，學生負擔夠重了
+blind1	lasting	我比較傳統啦，文法教完就是要大量練習，十題起跳是基本的
+blind1	lasting	老師我這邊固定用康軒版，出題就照那個進度走
+blind1	lasting	從現在起例句請用台灣學生的生活情境，不要再寫什麼感恩節了
+blind1	lasting	我對分組活動的要求一直是每個人都有角色，不然總有人在旁邊發呆
+blind1	lasting	我平時很愛用新聞當閱讀素材，學生也比較有感
+blind1	lasting	只要是聽力或口說的活動，我都會先讓學生看過關鍵字
+blind1	lasting	我出題的順序一律由簡單到難，讓後段的孩子至少拿得到前幾題
+blind1	lasting	我不喜歡太花俏的版面，邊框圖案什麼的我看了就想刪掉
+blind1	lasting	I always put the answer key on a separate page so I can hand out the worksheet as is.
+blind1	lasting	My students are mostly beginners, so they generally need instructions in both Chinese and English.
+blind1	lasting	I never use true/false questions. Too easy to guess.
+blind1	lasting	From now on, please keep reading passages under 250 words for my classes.
+blind1	lasting	I like to start my lessons with a quick speaking warm-up. That's just how I teach.
+blind1	lasting	As a rule, I teach vocabulary in context, not as isolated word lists.
+blind1	one_off	這份的選擇題每題都改成四個選項
+blind1	one_off	第三題的答案是不是怪怪的？我覺得B也可以
+blind1	one_off	幫我出十題現在完成式的選擇題，國二程度
+blind1	one_off	這張學習單全部都用中文說明，因為是要給家長看的
+blind1	one_off	讀完文章之後加一個兩人討論的活動
+blind1	one_off	我想教頻率副詞，always、usually、never各給兩個例句
+blind1	one_off	這個版本我很喜歡，就用這個
+blind1	one_off	這篇太長了，縮到150字左右
+blind1	one_off	配對題先拿掉好了，這次時間不夠
+blind1	one_off	usually放在be動詞前面還是後面？
+blind1	one_off	單字表每個字都加上音標，總共應該是12個
+blind1	one_off	幫我寫一篇關於一個人每天早上習慣的短文，要用現在簡單式
+blind1	one_off	這次段考範圍是第四到第六課，幫我做一份複習卷
+blind1	one_off	解答可以放在最後一頁嗎？
+blind1	one_off	我不喜歡第二段的結尾，換一個開心一點的
+blind1	one_off	明天要教學觀摩，活動做得活潑一點
+blind1	one_off	作答之後請學生跟隔壁同學對答案，這句加到說明裡
+blind1	one_off	這篇閱讀的題目都太簡單了，改難一點
+blind1	one_off	used to跟be used to差在哪？學生剛剛問我
+blind1	one_off	把標題改成My Daily Routine
+blind1	one_off	這一份不要放圖片，我要拿去投影
+blind1	one_off	幫我設計一個問卷活動，讓學生互問How often do you exercise
+blind1	one_off	剛剛那版比較好，幫我還原
+blind1	one_off	口說活動需要多久？我這節只剩15分鐘
+blind1	one_off	第5題到第8題每題加一個提示
+blind1	one_off	幫我把這段課文的生難字挑出來做成單字表
+blind1	one_off	句型練習請都用第三人稱單數，這張就是要練加s
+blind1	one_off	字體好像有點小，這頁能不能放大
+blind1	one_off	今天有一半的人去比賽，改成可以一個人做的活動
+blind1	one_off	暖身活動結束後再發單字表，流程幫我調一下
+blind1	one_off	I prefer coffee那句的prefer後面可以接動名詞嗎
+blind1	one_off	這題我想考推論，不要直接問文章裡有的細節
+blind1	one_off	關係代名詞這個單元有什麼好玩的活動嗎
+blind1	one_off	這篇文章的主角改成一個總是遲到的學生
+blind1	one_off	你可以做出Word檔嗎？還是只有PDF
+blind1	one_off	學生上週考現在完成式考很爛，出一份補救練習給我
+blind1	one_off	這張排版好擠，題目跟題目中間空一行
+blind1	one_off	以後這個字在這句裡要翻成later還是in the future？
+blind1	one_off	我比較喜歡原本的第一題，第二題就照你改的
+blind1	one_off	Can you add two more inference questions to this passage?
+blind1	one_off	I like this version better. Let's keep the second paragraph as it is.
+blind1	one_off	Make every question on this worksheet about the past perfect.
+blind1	one_off	After reading, have students write three sentences about the main character.
+blind1	one_off	What's the difference between "every day" and "everyday"?
+blind1	one_off	No pictures on this one, please. I need it to fit on one page for tomorrow.
+blind2	lasting	我出選擇題一律四個選項，不出三選一
+blind2	lasting	我的學生程度偏弱，指示語通常都要附中文他們才看得懂
+blind2	lasting	以後單字表都幫我加上音標跟詞性
+blind2	lasting	我習慣把答案放在最後一頁，跟題目分開印
+blind2	lasting	我不喜歡花花綠綠的版面，黑白乾淨就好，學校都是黑白影印
+blind2	lasting	我上課向來先聽力再閱讀，最後才碰文法
+blind2	lasting	我們學校影印只有B4，所以我的學習單都是排B4
+blind2	lasting	閱讀文章我一般抓150字上下，再長學生就放棄了
+blind2	lasting	每次段考前我都會出一張複習卷，題型固定是選擇加翻譯
+blind2	lasting	我教書十幾年都不用 True/False，猜的成分太高
+blind2	lasting	我帶的都是國一生，超過1200單的字基本上不會用
+blind2	lasting	例句我偏好跟學生生活有關的，手搖飲、社團、捷運那種
+blind2	lasting	我從來不在學習單上放卡通插圖，高中生會覺得幼稚
+blind2	lasting	我的課都是45分鐘，口說活動最多只能排10分鐘
+blind2	lasting	文法說明我都用中文寫，例句才用英文
+blind2	lasting	答案卷我都要附詳解，不然學生會一直跑來問
+blind2	lasting	我這個人很討厭「以上皆是」這種選項，出題不會用
+blind2	lasting	學生普遍不敢開口，所以我的speaking一定先給 sentence starters
+blind2	lasting	我固定禮拜五考單字，一次20個
+blind2	lasting	之後幫我出題都用美式拼法，不要英式
+blind2	lasting	我比較重視閱讀理解，文法題向來只占一小部分
+blind2	lasting	配合題我都會多放兩個干擾選項，這是我的老規矩
+blind2	lasting	我班上有幾個閱讀障礙的孩子，字體一直都得用14級以上
+blind2	lasting	我一向用 PPP 的流程備課，你照這個邏輯就對了
+blind2	lasting	從現在起題目難度都請由淺到深排
+blind2	lasting	我平常分組都是四人一組，活動設計要配合這個人數
+blind2	lasting	我的學生常常漏看題目，所以關鍵字我都會加粗
+blind2	lasting	跟你說一下我的風格：題目少、留白多，讓學生有地方寫筆記
+blind2	lasting	克漏字我都出五格，跟會考題型一致
+blind2	lasting	我只教高三，出的東西基本上都要對準學測
+blind2	lasting	單字我都按主題分類，不照字母排
+blind2	lasting	我們班沒有平板，活動都只能用紙筆，別給我線上遊戲
+blind2	lasting	作文題我總是會給 word bank，不然他們一個字都擠不出來
+blind2	lasting	我不太給學生回家作業，所以練習都設計成課堂內能寫完的
+blind2	lasting	學習單最上面我都會留姓名、座號跟日期欄，這是我的固定格式
+blind2	lasting	I always put the answer key on a separate page.
+blind2	lasting	My students are mostly A2, so I keep reading texts under 200 words.
+blind2	lasting	I never use multiple choice for writing skills; I prefer open questions.
+blind2	lasting	As a rule, I start every lesson with a five-minute warm-up.
+blind2	lasting	From now on, please give instructions in both English and Chinese.
+blind2	one_off	這張學習單的選擇題改成三個選項就好
+blind2	one_off	幫我出十題現在完成式的填空
+blind2	one_off	第三題的答案是不是錯了？
+blind2	one_off	這次先不要附答案，我想讓學生互改
+blind2	one_off	每次都要寫完整句子嗎？第二大題的指示看不太懂
+blind2	one_off	先做配合題，之後再接閱讀測驗
+blind2	one_off	頻率副詞 always 跟 usually 要怎麼跟學生解釋比較清楚
+blind2	one_off	出一篇關於「好習慣」的短文，大概120字
+blind2	one_off	明天第一節要用，可以先給我一頁的版本嗎
+blind2	one_off	這版字太小了，放大一點
+blind2	one_off	我想做一個 daily routine 的口說活動，兩人一組
+blind2	one_off	used to 跟 be used to 差在哪？
+blind2	one_off	這份我比較喜歡第一版的排版，換回去吧
+blind2	one_off	學生寫完第一部分以後，再讓他們對答案
+blind2	one_off	這篇文章對我們班來說太難了，幫我簡化一下
+blind2	one_off	幫我列15個跟環保有關的單字，附中文
+blind2	one_off	用 every day、once a week 這些詞出五題造句
+blind2	one_off	這次段考範圍是關係代名詞，幫我出一份複習卷
+blind2	one_off	答案放最後一頁，這份要直接拿去印
+blind2	one_off	幫我寫一篇老師每天習慣喝咖啡的對話，練習現在簡單式
+blind2	one_off	標題改成「My Weekend」好了
+blind2	one_off	今天這班比較吵，活動換成安靜一點的
+blind2	one_off	第二題跟第五題考的東西重複了，換掉一題
+blind2	one_off	選項C太明顯了，可以改得更有誘答力嗎
+blind2	one_off	有沒有適合聖誕節的暖身活動？
+blind2	one_off	這張不用附中文翻譯，我想考考他們
+blind2	one_off	活動每輪三分鐘，每次換一個夥伴
+blind2	one_off	affect 和 effect 怎麼出題比較好？
+blind2	one_off	下禮拜要教學觀摩，幫我想一個開場的小遊戲
+blind2	one_off	請把閱讀測驗移到單字表後面，其他都不要動
+blind2	one_off	問卷題目：你通常幾點睡覺？幫我再想五個類似的
+blind2	one_off	這次的單字都加例句，音標就不用了
+blind2	one_off	我覺得這篇結尾有點突兀，再多寫兩句
+blind2	one_off	學生總是忘記加s，這句用英文怎麼說？
+blind2	one_off	剛剛那份可以轉成 Word 檔嗎
+blind2	one_off	Can you make question 4 a bit easier?
+blind2	one_off	Write a short dialogue about ordering food at a night market.
+blind2	one_off	For this worksheet, please use British spelling.
+blind2	one_off	How do I explain the difference between "always" and "often"?
+blind2	one_off	I need a matching activity for tomorrow, ten pairs is enough.

@@ -5,6 +5,7 @@ pub mod candidates;
 pub mod detect;
 pub mod extraction;
 pub mod graph;
+pub mod persistent;
 pub mod scope;
 pub mod selection;
 pub mod statement;

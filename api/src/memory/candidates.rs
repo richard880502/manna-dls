@@ -1,6 +1,6 @@
 //! A candidate is a habit Manna proposes and the teacher has not decided on yet: from a preview
 //! on 我的出題習慣, or from something the teacher typed in a conversation (docs/TEACHER_MEMORY.md
-//! 「對話中偵測」). Nothing becomes a memory without [`confirm`]. A candidate lives 15 minutes.
+//! 「對話中偵測」). Nothing becomes a memory without [`confirm`]. A candidate lives [`LIFETIME`].
 //! Every step is a research event; none carries the teacher's text.
 use chrono::{DateTime, Utc};
 use serde::Serialize;
@@ -14,8 +14,10 @@ use crate::audit::log_usage;
 use crate::error::{AppError, AppResult};
 use crate::AppState;
 
-/// How long a candidate can still be confirmed.
-pub const LIFETIME: &str = "15 minutes";
+/// How long a candidate can still be confirmed: a teacher who comes back to her lesson later the
+/// same day, or the next morning, can still answer. Age is not what keeps a confirmation correct:
+/// [`confirm`] checks the habits as they are then (what it replaces, the limit) under a lock.
+pub const LIFETIME: &str = "24 hours";
 
 /// Where the text came from. Only ids; the text itself is never kept with a candidate.
 #[derive(Debug, Clone)]
@@ -96,6 +98,12 @@ impl Source {
                 json!({"kind": "worksheet_request", "worksheet_id": worksheet_id})
             }
         }
+    }
+
+    /// The conversation or worksheet whose page shows the suggestion.
+    pub fn place(&self) -> (Option<i64>, Option<i64>) {
+        let (session, _, worksheet, _) = self.links();
+        (session, worksheet)
     }
 
     fn links(&self) -> (Option<i64>, Option<i64>, Option<i64>, Option<i64>) {
@@ -220,13 +228,17 @@ pub async fn sweep_expired(db: &PgPool, teacher_id: i64) -> sqlx::Result<()> {
     Ok(())
 }
 
-/// The teacher's pending suggestions from conversations, oldest first.
+/// The teacher's pending suggestions from conversations, oldest first. None while the research
+/// switch is off: what was noticed before it was turned off is not asked any more.
 pub async fn pending(
     db: &PgPool,
     teacher_id: i64,
     filter: &Filter,
 ) -> sqlx::Result<Vec<CandidateView>> {
     sweep_expired(db, teacher_id).await?;
+    if !crate::settings::teacher_memory_enabled(db).await? {
+        return Ok(vec![]);
+    }
     sqlx::query_as(&format!(
         "SELECT c.id, c.kind, c.scope, c.statement, c.replaces_id, r.statement AS replaces_statement,
                 c.source, c.prep_session_id, c.prep_turn_id, c.worksheet_id, c.proposal_id,

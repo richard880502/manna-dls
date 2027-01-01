@@ -699,7 +699,7 @@ async fn dismissing_and_editing_a_suggestion_are_recorded_and_an_expired_one_can
     .await;
     let sid = session["id"].as_i64().unwrap();
     let c = suggested_candidate(&app, &t, &format!("prep_session_id={sid}")).await;
-    sqlx::query("UPDATE memory_candidates SET created_at=now()-interval '16 minutes' WHERE id=$1")
+    sqlx::query("UPDATE memory_candidates SET created_at=now()-interval '25 hours' WHERE id=$1")
         .bind(c["id"].as_i64().unwrap())
         .execute(&app.db)
         .await
@@ -729,6 +729,90 @@ async fn dismissing_and_editing_a_suggestion_are_recorded_and_an_expired_one_can
     );
 }
 
+/// As if the suggestion had been made that long ago.
+async fn age(app: &common::TestApp, id: &Value, by: &str) {
+    sqlx::query(
+        "UPDATE memory_candidates SET created_at = created_at - $2::text::interval WHERE id = $1",
+    )
+    .bind(id.as_i64().unwrap())
+    .bind(by)
+    .execute(&app.db)
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn a_suggestion_can_be_answered_the_next_morning_unless_the_switch_went_off() {
+    let app = test_app!();
+    let t = app.teacher("T-LATER", "general").await;
+    switch(&app, true).await;
+    // Said without 以後 or 每次.
+    let words = "我上課前通常會先帶單字 自訂：課文前面先放單字表。";
+    let first = start_chat(&app, &t, words).await["id"].as_i64().unwrap();
+    let c = suggested_candidate(&app, &t, &format!("prep_session_id={first}")).await;
+    age(&app, &c["id"], "20 hours").await;
+    assert_eq!(
+        candidates(&app, &t, &format!("prep_session_id={first}"))
+            .await
+            .len(),
+        1
+    );
+    // The same words in the same conversation do not ask twice; in another one they are asked
+    // about there, where the teacher is now.
+    app.wait_session(&t, first).await;
+    let asked = extractions(&app).await;
+    let (s, v) = app
+        .post(
+            &format!("/api/prep-sessions/{first}/turns"),
+            Some(&t),
+            json!({"kind": "chat", "request": words}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(extractions(&app).await, asked);
+    let second = start_chat(&app, &t, words).await["id"].as_i64().unwrap();
+    suggested_candidate(&app, &t, &format!("prep_session_id={second}")).await;
+    // Switch off: nothing is asked any more, whatever was noticed before.
+    switch(&app, false).await;
+    assert!(candidates(&app, &t, "").await.is_empty());
+    switch(&app, true).await;
+    assert_eq!(candidates(&app, &t, "").await.len(), 2);
+    confirm(&app, &t, &c).await;
+}
+
+#[tokio::test]
+async fn suggestions_left_open_in_one_conversation_do_not_stop_another_from_asking() {
+    let app = test_app!();
+    let t = app.teacher("T-OPEN", "general").await;
+    switch(&app, true).await;
+    let full = "以後 自訂：先放單字表。｜自訂：附字彙圖片。｜自訂：說明用中文。｜自訂：加一題反思。｜自訂：答案另放一頁。";
+    let first = start_chat(&app, &t, full).await["id"].as_i64().unwrap();
+    wait_for_detection(&app, 1).await;
+    assert_eq!(
+        candidates(&app, &t, &format!("prep_session_id={first}"))
+            .await
+            .len(),
+        5
+    );
+    app.wait_session(&t, first).await;
+    let asked = extractions(&app).await;
+    let (s, v) = app
+        .post(
+            &format!("/api/prep-sessions/{first}/turns"),
+            Some(&t),
+            json!({"kind": "chat", "request": "以後 自訂：題目前面放短文。"}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(extractions(&app).await, asked);
+    let second = start_chat(&app, &t, "以後 自訂：題目前面放短文。").await["id"]
+        .as_i64()
+        .unwrap();
+    suggested_candidate(&app, &t, &format!("prep_session_id={second}")).await;
+}
+
 #[tokio::test]
 async fn nothing_is_detected_with_the_switch_off_or_for_a_miss_and_a_one_time_request_is_not_offered(
 ) {
@@ -749,7 +833,7 @@ async fn nothing_is_detected_with_the_switch_off_or_for_a_miss_and_a_one_time_re
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert_eq!(extractions(&app).await, 0);
     // A lasting phrase about this one worksheet: asked, and refused as one-time.
-    start_chat(&app, &t, "這次都要三題 自訂：這份學習單只有三題。").await;
+    start_chat(&app, &t, "這份之後都要三題 自訂：這份學習單只有三題。").await;
     wait_for_detection(&app, 1).await;
     assert_eq!(extractions(&app).await, 1);
     assert_eq!(

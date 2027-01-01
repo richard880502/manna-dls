@@ -294,7 +294,7 @@ async fn habit_sorting_keeps_wellformed_rejections_and_classifies_failures() {
         .await;
     assert_eq!(s, StatusCode::CONFLICT);
     let c = preview(&app, &a, "之後配對五組").await;
-    sqlx::query("UPDATE memory_candidates SET created_at=now()-interval '16 minutes' WHERE id=$1")
+    sqlx::query("UPDATE memory_candidates SET created_at=now()-interval '25 hours' WHERE id=$1")
         .bind(c["id"].as_i64().unwrap())
         .execute(&app.db)
         .await

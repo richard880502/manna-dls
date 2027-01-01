@@ -163,7 +163,7 @@ export function TeacherMemories({ habits, saving = false }: { habits: Habits; sa
                   );
                 })}
               </ul>
-              <p className="field-hint">按最下面的「儲存我的偏好」就會記住。請在整理後 15 分鐘內儲存，太久要重新整理一次。</p>
+              <p className="field-hint">按最下面的「儲存我的偏好」就會記住。請在整理後 24 小時內儲存，太久要重新整理一次。</p>
             </div>
           )}
 
