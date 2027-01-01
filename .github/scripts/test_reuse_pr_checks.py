@@ -1,6 +1,7 @@
 """python3 -m unittest discover -s .github/scripts"""
 
 import copy
+import re
 import unittest
 
 import reuse_pr_checks as r
@@ -28,7 +29,8 @@ class Api:
         }
         self.run_list = [self.run]
         self.job_list = [job("Detect changed paths"), job(r.WEB), job(r.LINT), job(r.DOCKER)]
-        self.job_list += [job(f"API tests ({n}/5)") for n in range(1, 6)] + [job(r.MEMORY, "skipped")]
+        self.job_list += [job(f"API tests ({n}/5)") for n in range(1, 6)]
+        self.job_list += [job("Web tests (1/2)"), job("Web tests (2/2)"), job(r.MEMORY, "skipped")]
         self.tested = {"tree": TREE, "digest": DIGEST}
 
     def pulls(self, sha):
@@ -122,8 +124,10 @@ class Decide(unittest.TestCase):
         self.assertEqual(self.decide(needs={**ALL, "ci": "true"}), DIGEST)
 
     def test_a_part_of_the_tests_is_missing(self):
-        self.api.job_list = [j for j in self.api.job_list if j["name"] != "API tests (2/5)"]
-        self.full_run("API tests")
+        every = self.api.job_list
+        for part, check in (("API tests (2/5)", "API tests"), ("Web tests (2/2)", "Web tests")):
+            self.api.job_list = [j for j in every if j["name"] != part]
+            self.full_run(f"did not run: {check}$")
 
     def test_renamed_check(self):
         self.api.job_list[1]["name"] = "Web"
@@ -145,13 +149,19 @@ class Decide(unittest.TestCase):
             self.decide()
 
 
-class Names(unittest.TestCase):
-    """A renamed job would only ever cause full runs; notice it here instead."""
+class Workflow(unittest.TestCase):
+    text = (r.Path(__file__).parents[1] / "workflows/ci.yml").read_text()
 
-    def test_names_match_the_workflow(self):
-        text = (r.Path(__file__).parents[1] / "workflows/ci.yml").read_text()
-        for name in (r.WEB, r.LINT, r.MEMORY, r.DOCKER, "API tests (${{ matrix.part }}/5)"):
-            self.assertTrue(f"    name: {name}\n" in text, name)
+    def test_deploy_waits_for_every_check(self):
+        jobs = set(re.findall(r"^  ([\w-]+):\n    name:", self.text, re.M))
+        waits = re.search(r"^  deploy:\n(?:.*\n)*?    needs: \[(.+)\]", self.text, re.M)[1]
+        # `stats` only reports the size of the change.
+        self.assertEqual(jobs - {"deploy", "stats"}, set(waits.split(", ")))
+
+    def test_names_match_the_script(self):
+        # A renamed job would only ever cause full runs; notice it here instead.
+        for name in (r.WEB, r.LINT, r.MEMORY, r.DOCKER, "API tests (${{ matrix.part }}/5)", "Web tests (${{ matrix.part }}/2)"):
+            self.assertTrue(f"    name: {name}\n" in self.text, name)
 
 
 if __name__ == "__main__":

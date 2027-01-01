@@ -83,7 +83,7 @@ jobs:
         run: python3 .github/scripts/reuse_pr_checks.py --needs "$NEEDS" | tee -a "$GITHUB_OUTPUT"
 
   web:
-    name: Web (lint, typecheck, test, build)
+    name: Web (lint, typecheck, build)
     needs: [changes]
     if: >-
       needs.changes.outputs.reuse != 'true' &&
@@ -105,8 +105,35 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
       - run: pnpm typecheck
-      - run: pnpm test
       - run: pnpm build
+
+  web-tests:
+    name: Web tests (${{ matrix.part }}/2)
+    needs: [changes]
+    if: >-
+      needs.changes.outputs.reuse != 'true' &&
+      (needs.changes.outputs.web == 'true' || needs.changes.outputs.ci == 'true')
+    runs-on: ubuntu-latest
+    strategy:
+      # One failing part must not hide failures in the other.
+      fail-fast: false
+      matrix:
+        part: [1, 2]
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.20.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test --shard=${{ matrix.part }}/2
 
   # Tests take most of the API's time, so they run in parts at once, beside fmt and clippy.
   api-lint:
@@ -187,6 +214,7 @@ jobs:
         with:
           workspaces: api
           # The cache holds only dependencies, the same for every part, so one saves it.
+          key: optimized   # the opt-level in the Test step, which the action does not see
           save-if: ${{ matrix.part == 1 }}
       - uses: taiki-e/install-action@v2
         with:
@@ -196,6 +224,8 @@ jobs:
       # (teacher notes, word-list hints) export in tests as they do in production.
       - name: Install poppler-utils and the Chinese font
         run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends poppler-utils fonts-wqy-microhei
+      # Only dependencies are optimized (slow once, then cached); our code is tested as before,
+      # overflow checks included. Tests often wait for Postgres, so more run than there are CPUs.
       - name: Test
         env:
           TARGETS: ${{ matrix.targets }}
@@ -210,7 +240,8 @@ jobs:
           fi
           echo "$TARGETS, $SLICE"
           # shellcheck disable=SC2086 # several arguments
-          cargo nextest run --locked $TARGETS --partition "count:$SLICE"
+          cargo nextest run --locked $TARGETS --partition "count:$SLICE" --test-threads 8 \
+            --config 'profile.dev.package."*".opt-level=2'
       - name: Disk left after the tests
         if: always()
         working-directory: .
@@ -355,7 +386,7 @@ jobs:
   #   variable COOLIFY_URL, COOLIFY_APP_UUIDS, DEPLOY_APP_ID, DEPLOY_ENV_NAME, DEPLOY_ENV_URL
   deploy:
     name: Deploy (Coolify)
-    needs: [changes, web, api-lint, api, memory, docker]
+    needs: [changes, web, web-tests, api-lint, api, memory, docker]
     # When the app or the memory sidecar changed (docs/CI-only merges do not
     # redeploy), and only if the tests that ran passed and, when the app changed,
     # this commit's image was pushed.

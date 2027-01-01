@@ -39,11 +39,12 @@ CACHE_INPUTS = [
     "web/pnpm-lock.yaml",
     "memory-sidecar/requirements.txt",
 ]
-WEB = "Web (lint, typecheck, test, build)"
+WEB = "Web (lint, typecheck, build)"
 LINT = "API (fmt, clippy)"
 MEMORY = "Graphiti adapter (contract and real database)"
 DOCKER = "Docker image builds"
-TESTS = re.compile(r"API tests \((\d+)/(\d+)\)")
+# Checks that run in parts: "API tests (2/5)".
+PARTS = re.compile(r"(API tests|Web tests) \((\d+)/(\d+)\)")
 
 
 class FullRun(Exception):
@@ -55,7 +56,7 @@ def required_jobs(needs):
     on = {name for name, value in needs.items() if value == "true"}
     jobs = set()
     if on & {"web", "ci"}:
-        jobs.add(WEB)
+        jobs |= {WEB, "Web tests"}
     if on & {"api", "ci"}:
         jobs |= {LINT, "API tests"}
     if on & {"memory", "ci"}:
@@ -66,15 +67,17 @@ def required_jobs(needs):
 
 
 def check_jobs(required, jobs):
-    """Every required check is there and succeeded; the parts of the API tests must be complete."""
+    """Every required check is there and succeeded; checks in parts must be complete."""
     passed = {j["name"] for j in jobs if j.get("conclusion") == "success"}
     for job in jobs:
         if job.get("conclusion") not in ("success", "skipped"):
             raise FullRun(f"{job['name']}: {job.get('conclusion')}")
-    parts = [m for m in map(TESTS.fullmatch, passed) if m]
-    totals = {int(m[2]) for m in parts}
-    if len(totals) == 1 and {int(m[1]) for m in parts} == set(range(1, totals.pop() + 1)):
-        passed.add("API tests")
+    parts = [m.groups() for m in map(PARTS.fullmatch, passed) if m]
+    for check in {check for check, _, _ in parts}:
+        totals = {int(total) for name, _, total in parts if name == check}
+        done = {int(part) for name, part, _ in parts if name == check}
+        if len(totals) == 1 and done == set(range(1, totals.pop() + 1)):
+            passed.add(check)
     missing = sorted(required - passed)
     if missing:
         raise FullRun(f"the pull request did not run: {', '.join(missing)}")

@@ -168,9 +168,9 @@ AI 供應商 ◄──────────────┘（只經後端；�
 ## 9. CI／CD
 
 - `.github/workflows/ci.yml`（push 與 PR 都跑）：
-  - web：`pnpm install` → `lint` → `typecheck` → `vitest` → `build`
+  - web：`pnpm install` → `lint` → `typecheck` → `build`；web-tests：`vitest`，分兩份同時跑
   - api-lint：`cargo fmt --check` → `cargo clippy -D warnings`
-  - api：`cargo nextest run`，分五份同時跑，每份只編譯並執行部分測試檔（清單在 `ci.yml` 的 `matrix`；新的測試檔自動進第 5 份），各有自己的 Postgres service，跑 migrations
+  - api：`cargo nextest run`，分五份同時跑，每份只編譯並執行部分測試檔（清單在 `ci.yml` 的 `matrix`；新的測試檔自動進第 5 份），相依套件開最佳化編譯（有快取）、同時跑 8 個測試，各有自己的 Postgres service，跑 migrations
   - docker：建置正式映像（PR 只讀快取，映像推成 `pr-<編號>`；`main` 上建好的用 commit 當標籤，並寫入快取）
   - 合併後檔案和 PR 測過的完全相同時，`main` 沿用 PR 的結果與映像，不再重跑（`.github/scripts/reuse_pr_checks.py` 判斷；有任何不確定就全部重跑，見 README「開發流程」）
   - api-lint 與 api 用 `rust-toolchain.toml` 的 Rust 版本，和 `Dockerfile` 相同；Dependabot 每月一起更新（見 README「開發流程」）
