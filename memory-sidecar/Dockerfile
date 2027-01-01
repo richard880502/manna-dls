@@ -1,6 +1,6 @@
 # Digest-pinned base (python:3.12-slim) and a hashed lock: a rebuild installs exactly the
 # reviewed packages or fails (docs/TEACHER_MEMORY.md「鎖定相依套件」).
-FROM python:3.12-slim@sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b
+FROM python:3.12-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 GRAPHITI_TELEMETRY_ENABLED=false \
     PIP_DISABLE_PIP_VERSION_CHECK=1
 WORKDIR /srv
