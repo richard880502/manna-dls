@@ -26,6 +26,14 @@ export function MemorySettings({ refreshVersion = 0 }: { refreshVersion?: number
     setMessage(next ? "已開放讓學習單設計習慣影響產生結果。" : "已停止在產生時帶入學習單設計習慣。");
   }
 
+  async function toggleWide(next: boolean) {
+    if (!settings?.enabled) return;
+    const result = await run(() => api.saveMemorySettings(true, next), { onStart: clearMessage });
+    if (!result.ok) return;
+    setSettings(result.value);
+    setMessage(next ? "已放寬備課習慣偵測。" : "已恢復固定詞偵測。");
+  }
+
   async function rebuild() {
     const result = await run(async () => {
       await api.rebuildMemoryIndex();
@@ -44,6 +52,9 @@ export function MemorySettings({ refreshVersion = 0 }: { refreshVersion?: number
     <p>預設關閉。主持人同意研究介入後再開啟；每次模型呼叫會記錄是否使用記憶與確切版本。</p>
     {settings && <label className="check-row">
       <input type="checkbox" checked={settings.enabled} disabled={busy} onChange={(e) => void toggle(e.target.checked)} />讓已確認的學習單設計習慣影響學習單與備課產生
+    </label>}
+    {settings && <label className="check-row">
+      <input type="checkbox" checked={settings.wide_detection ?? false} disabled={busy || !settings.enabled} onChange={(e) => void toggleWide(e.target.checked)} />放寬備課習慣偵測（預設關閉，須同時開啟教師長期記憶，會增加模型呼叫）
     </label>}
     {index && <p>索引待同步：{index.pending}，同步失敗待重試：{index.failed}</p>}
     {settings?.graph_enabled && index?.providers_ready === false && <Notice>記憶索引需要可用的 OpenAI 相容文字模型與 embeddings，目前只使用 Postgres 的有效習慣；模型設定可用後會自動接續同步。</Notice>}

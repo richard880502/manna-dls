@@ -12,74 +12,20 @@ use std::pin::Pin;
 
 use super::candidates::{self, Source};
 use super::extraction::{self, MAX_INPUT_CHARS};
+use super::persistent::looks_persistent;
 use super::{list, CUSTOM, MAX_ACTIVE};
 use crate::audit::log_usage;
 use crate::error::AppResult;
 use crate::text::collapse_ws;
 use crate::AppState;
 
-/// Suggestions waiting for an answer, per teacher: past this nothing new is proposed.
+/// Suggestions waiting for an answer in one conversation or worksheet: past this nothing new is
+/// proposed there. Not per teacher: suggestions left open in yesterday's conversation must not
+/// keep today's from being asked.
 const MAX_PENDING: i64 = 5;
 
-/// Phrases that signal a lasting preference (lowercase; the text is lowercased first).
-const MARKERS: &[&str] = &[
-    // 中文
-    "之後",
-    "以後",
-    "往後",
-    "日後",
-    "從現在起",
-    "從現在開始",
-    "從今以後",
-    "每次",
-    "每份",
-    "每一份",
-    "每個學習單",
-    "都要",
-    "一律",
-    "固定",
-    "總是",
-    "永遠",
-    "一直",
-    "我習慣",
-    "我喜歡",
-    "我偏好",
-    "我通常",
-    "我的學生都",
-    "我的學生總是",
-    "不要再",
-    "別再",
-    "再也不要",
-    "不要總是",
-    // English
-    "from now on",
-    "going forward",
-    "in the future",
-    "every time",
-    "each time",
-    "whenever",
-    "always",
-    "never",
-    "i prefer",
-    "i like",
-    "i usually",
-    "i always",
-    "don't ever",
-    "do not ever",
-    "stop using",
-    "no longer",
-];
-
-/// Whether the text may state a lasting preference and is worth asking the model about. A miss
-/// costs nothing; a hit still has to pass the model (a one-time request is `persistent=false`).
-pub fn looks_persistent(text: &str) -> bool {
-    let text = text.trim();
-    if text.chars().count() < 4 {
-        return false;
-    }
-    let lower = text.to_lowercase();
-    MARKERS.iter().any(|m| lower.contains(m))
-}
+/// How long the same words are not asked about again, wherever they are typed.
+const REPEAT_WINDOW: &str = "15 minutes";
 
 /// Digest of the text (whitespace-normalised): the same words are not asked about twice.
 fn digest(text: &str) -> String {
@@ -92,13 +38,6 @@ type Job = Pin<Box<dyn Future<Output = AppResult<()>> + Send>>;
 /// it hangs off. Does nothing unless the research switch is on, AI is on, and the text passes
 /// the prefilter.
 pub async fn spawn(state: &AppState, teacher_id: i64, source: Source, text: &str) {
-    if !looks_persistent(text) {
-        return;
-    }
-    match crate::settings::teacher_memory_enabled(&state.db).await {
-        Ok(true) => {}
-        _ => return,
-    }
     let text: String = text.trim().chars().take(MAX_INPUT_CHARS).collect();
     // The model the work (turn, revision) started with, even if the PI switches meanwhile.
     let work = {
@@ -129,28 +68,51 @@ pub async fn detect(
     text: &str,
 ) -> AppResult<()> {
     let db = &state.db;
-    if !state.ai.active().enabled() {
+    if !state.ai.active().enabled() || !crate::settings::teacher_memory_enabled(db).await? {
+        return Ok(());
+    }
+    let wide = crate::settings::wide_memory_detection(db).await?;
+    let hit = if wide {
+        looks_persistent(text)
+    } else {
+        super::persistent::legacy(text)
+    };
+    if !hit {
         return Ok(());
     }
     candidates::sweep_expired(db, teacher_id).await?;
     let digest = digest(text);
-    // The same words, asked about in the last quarter of an hour (再試一次, 再改一次).
+    let (session, worksheet) = source.place();
+    // A dismissal covers paraphrases too. An edit also sets cancelled_at,
+    // so distinguish them by the decision recorded in the same transaction.
     let repeated: bool = sqlx::query_scalar(&format!(
-        "SELECT EXISTS (SELECT 1 FROM memory_candidates WHERE teacher_id=$1 AND source_digest=$2
-          AND created_at > clock_timestamp() - interval '{}')",
-        candidates::LIFETIME
+        "SELECT EXISTS (SELECT 1 FROM memory_candidates c WHERE c.teacher_id=$1 AND
+          ((c.source_digest=$2 AND c.created_at > clock_timestamp() - interval '{REPEAT_WINDOW}')
+            OR ($5 AND c.prep_session_id IS NOT DISTINCT FROM $3
+              AND c.worksheet_id IS NOT DISTINCT FROM $4
+              AND ((c.source_digest=$2 AND c.created_at > clock_timestamp() - interval '24 hours')
+                OR (c.cancelled_at IS NOT NULL AND EXISTS (
+                  SELECT 1 FROM teacher_decisions d WHERE d.ai_interaction_id=c.interaction_id
+                    AND d.decision='reject' AND d.reason_note='dismissed'))))))"
     ))
     .bind(teacher_id)
     .bind(&digest)
+    .bind(session)
+    .bind(worksheet)
+    .bind(wide)
     .fetch_one(db)
     .await?;
     let pending: i64 = sqlx::query_scalar(&format!(
         "SELECT count(*) FROM memory_candidates WHERE teacher_id=$1 AND source <> 'manual'
           AND confirmed_at IS NULL AND cancelled_at IS NULL
-          AND created_at > clock_timestamp() - interval '{}'",
+          AND created_at > clock_timestamp() - interval '{}'
+          AND (NOT $4 OR (prep_session_id IS NOT DISTINCT FROM $2 AND worksheet_id IS NOT DISTINCT FROM $3))",
         candidates::LIFETIME
     ))
     .bind(teacher_id)
+    .bind(session)
+    .bind(worksheet)
+    .bind(wide)
     .fetch_one(db)
     .await?;
     if repeated || pending >= MAX_PENDING {
@@ -186,6 +148,9 @@ pub async fn detect(
             }
             continue;
         }
+        if pending + offered >= MAX_PENDING {
+            break;
+        }
         candidates::create(
             db,
             teacher_id,
@@ -212,34 +177,6 @@ pub async fn detect(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_prefilter_lets_through_lasting_preferences_only() {
-        for hit in [
-            "之後選擇題都用三個選項",
-            "以後每份學習單都附反思問題",
-            "我習慣題目先放短文",
-            "從現在起題幹不要用 Which of the following",
-            "不要再出填充題了",
-            "From now on use three options",
-            "I always want a vocabulary box",
-            "Every time, add a warm-up question",
-            "我的學生都不太會讀長句，題目要短",
-        ] {
-            assert!(looks_persistent(hit), "{hit}");
-        }
-        for miss in [
-            "這次改成三題",
-            "第 2 題太難，換簡單一點",
-            "把第一區的題目改成配對題",
-            "請幫我設計一份閱讀學習單",
-            "Make question 2 easier",
-            "好",
-            "",
-        ] {
-            assert!(!looks_persistent(miss), "{miss}");
-        }
-    }
 
     #[test]
     fn the_digest_ignores_spacing() {

@@ -7,7 +7,6 @@ use crate::auth::AuthTeacher;
 use crate::error::{ApiJson, ApiPath, ApiQuery, AppError, AppResult};
 use crate::memory::candidates::{self, Dismissal, Filter};
 use crate::memory::{dirty, extract, list, IndexChange, MAX_ACTIVE};
-use crate::settings::EnabledSwitch;
 use crate::AppState;
 
 pub async fn get(State(state): State<AppState>, teacher: AuthTeacher) -> AppResult<Json<Value>> {
@@ -201,14 +200,22 @@ pub async fn settings_get(
     teacher.require_pi()?;
     Ok(Json(
         json!({"enabled":crate::settings::teacher_memory_enabled(&state.db).await?,
+        "wide_detection":crate::settings::wide_memory_detection(&state.db).await?,
         "graph_enabled":state.config.memory.enabled()}),
     ))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MemorySwitches {
+    enabled: bool,
+    wide_detection: Option<bool>,
 }
 
 pub async fn settings_put(
     State(state): State<AppState>,
     teacher: AuthTeacher,
-    ApiJson(req): ApiJson<EnabledSwitch>,
+    ApiJson(req): ApiJson<MemorySwitches>,
 ) -> AppResult<Json<Value>> {
     teacher.require_pi()?;
     let mut tx = state.db.begin().await?;
@@ -221,10 +228,18 @@ pub async fn settings_put(
         json!({}),
     )
     .await?;
+    if let Some(wide) = req.wide_detection {
+        crate::settings::set_logged(
+            &mut tx,
+            crate::settings::WIDE_MEMORY_DETECTION,
+            &json!(wide),
+            teacher.id(),
+            json!({}),
+        )
+        .await?;
+    }
     tx.commit().await?;
-    Ok(Json(
-        json!({"enabled":req.enabled,"graph_enabled":state.config.memory.enabled()}),
-    ))
+    settings_get(State(state), teacher).await
 }
 
 /// PI-only transport adapter for the queue/status application query.

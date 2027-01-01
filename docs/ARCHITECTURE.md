@@ -37,7 +37,8 @@ HTTP 合約見 [API.md](API.md)（章節索引，內文在 `docs/api/`），部�
 | `memory::statement`、`memory::scope` | 自由習慣句子的個資／格式檢查；適用範圍對應到 `HABIT_STEPS` |
 | `memory::selection` | 帶入哪些習慣：scope 篩選、embedding 排序（pgvector）、最近確認備援，並產生 `selection` 紀錄 |
 | `memory::candidates` | 候選（出處、顯示、確認、不用、修改、過期）與其研究事件；確認的交易（上限、取代、歷程、索引工作） |
-| `memory::detect` | 前置篩選與背景偵測；只提議候選，從不儲存習慣 |
+| `memory::persistent` | 前置篩選：這段話像不像長期習慣（確定性規則與對照例句） |
+| `memory::detect` | 背景偵測；只提議候選，從不儲存習慣 |
 
 `memory::detect` 由備課對話、逐區修改與學習單建立的 route 在請求完成後呼叫；它不引用 `routes`，
 與其他背景工作一樣在排入時固定模型（備課對話沿用該輪的 pin）。

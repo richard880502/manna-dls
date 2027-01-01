@@ -14,6 +14,7 @@ mod ai_daily_limit;
 mod blind_test;
 mod chat_completions_api;
 mod generation_model_pin;
+mod memory_acceptance;
 mod memory_in_conversation;
 mod multi_model;
 mod queue;
