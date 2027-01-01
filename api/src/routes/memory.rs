@@ -200,6 +200,7 @@ pub async fn settings_get(
     teacher.require_pi()?;
     Ok(Json(
         json!({"enabled":crate::settings::teacher_memory_enabled(&state.db).await?,
+        "class_memory":crate::settings::flag(&state.db,"class_memory",false).await?,
         "wide_detection":crate::settings::wide_memory_detection(&state.db).await?,
         "graph_enabled":state.config.memory.enabled()}),
     ))
@@ -209,6 +210,7 @@ pub async fn settings_get(
 #[serde(deny_unknown_fields)]
 pub struct MemorySwitches {
     enabled: bool,
+    class_memory: Option<bool>,
     wide_detection: Option<bool>,
 }
 
@@ -228,6 +230,16 @@ pub async fn settings_put(
         json!({}),
     )
     .await?;
+    if let Some(value) = req.class_memory {
+        crate::settings::set_logged(
+            &mut tx,
+            "class_memory",
+            &json!(value),
+            teacher.id(),
+            json!({}),
+        )
+        .await?;
+    }
     if let Some(wide) = req.wide_detection {
         crate::settings::set_logged(
             &mut tx,

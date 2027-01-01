@@ -1,0 +1,56 @@
+import { useEffect, useState } from "react";
+import { get, post } from "../api/http";
+import { errorMessage } from "../api/client";
+
+interface Row { id: number; statement: string; title: string; pending: boolean }
+
+export function ClassMemory({ classId }: { classId: number }) {
+  const path = `/classes/${classId}/memory`;
+  const [rows, setRows] = useState<Row[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [skip, setSkip] = useState<number[]>([]);
+  useEffect(() => {
+    let alive = true;
+    void get<Row[] | null>(path).then(data => { if (alive) setRows(data); }).catch(() => {});
+    return () => { alive = false; };
+  }, [path]);
+  async function change(action: string, ids: number[], statement?: string) {
+    setBusy(true);
+    setError("");
+    try {
+      await post(path, { action, ids, statement });
+      setRows(await get<Row[]>(path));
+      setSkip([]);
+    } catch (e) { setError(errorMessage(e)); }
+    finally { setBusy(false); }
+  }
+  if (!rows) return null;
+  const selected = rows.filter(r => r.pending && !skip.includes(r.id)).map(r => r.id).reverse();
+  return <section className="panel-card">
+    <h2>班級與教材記憶</h2>
+    <fieldset disabled={busy}>
+      <button type="button" onClick={() => void change("suggest", [])}>查看最近學習單的做法</button>
+      {rows.length === 0 && <p>目前沒有可確認或已記住的做法。</p>}
+      {rows.map(row => <div key={row.id}>
+        <label>{row.pending && <input type="checkbox" checked={!skip.includes(row.id)} onChange={e =>
+          setSkip(e.target.checked ? skip.filter(id => id !== row.id) : [...skip, row.id])} />}
+          {row.title} · {row.statement}</label>
+        {!row.pending && <>
+          <button type="button" onClick={() => {
+            const text = window.prompt("確認後同步更新教材與班級預設，請勿輸入個資", row.statement);
+            if (text && text !== row.statement) void change("edit", [row.id], text);
+          }}>修改並記住</button>
+          <button type="button" onClick={() => void change("stop", [row.id])}>停止使用</button>
+        </>}
+        <button type="button" onClick={() => {
+          if (window.confirm("確定永久刪除這則紀錄？")) void change("delete", [row.id]);
+        }}>刪除</button>
+      </div>)}
+      {rows.some(r => r.pending) && <p>請在 15 分鐘內確認。未勾選的做法不會使用。
+        <button type="button" disabled={!selected.length} onClick={() => void change("confirm", selected)}>全部記住（已勾選 {selected.length} 則）</button>
+      </p>}
+    </fieldset>
+    {error && <p role="alert">{error}</p>}
+  </section>;
+}
