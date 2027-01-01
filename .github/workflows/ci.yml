@@ -11,10 +11,10 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # Jobs run only when their part of the repo changed (docs-only changes run nothing).
-# The Docker image builds on PRs and main, beside the tests. Main seeds the default-branch
-# cache, which every PR can read (PR-only GHA caches are isolated to that PR's merge ref), and
-# pushes the image to GHCR (ghcr.io/<repo>:<commit>). Once the tests pass, the deploy job tags
-# that image `deploy` and Coolify pulls it: nothing is compiled on the production host.
+# The Docker image builds on PRs and main, beside the tests, and is pushed to GHCR
+# (ghcr.io/<repo>:<commit> on main). Once the tests pass, the deploy job tags that image `deploy`
+# and Coolify pulls it: nothing is compiled on the production host. The build caches all PRs read
+# are saved by warm-caches.yml.
 #
 # Merging a PR whose last run tested exactly the files now on main does not test them again: main
 # reuses that run's results and its image (reuse_pr_checks.py decides; any doubt is a full run).
@@ -71,6 +71,7 @@ jobs:
             ci:
               - '.github/workflows/**'
               - '.github/scripts/**'
+              - '.github/actions/**'
       - name: Test the script that decides about reuse
         if: steps.filter.outputs.ci == 'true'
         run: python3 -m unittest discover -s .github/scripts
@@ -136,6 +137,7 @@ jobs:
       - run: pnpm test --shard=${{ matrix.part }}/2
 
   # Tests take most of the API's time, so they run in parts at once, beside fmt and clippy.
+  # The ids `api-lint` and `api` are part of the build caches' names: keep warm-caches.yml's equal.
   api-lint:
     name: API (fmt, clippy)
     needs: [changes]
@@ -143,23 +145,15 @@ jobs:
       needs.changes.outputs.reuse != 'true' &&
       (needs.changes.outputs.api == 'true' || needs.changes.outputs.ci == 'true')
     runs-on: ubuntu-latest
-    env:
-      CARGO_TERM_COLOR: always
-      CARGO_INCREMENTAL: "0"
     defaults:
       run:
         working-directory: api
     steps:
       - uses: actions/checkout@v4
-      # No version here: this installs the one in rust-toolchain.toml, with its components.
-      - run: rustup toolchain install --no-self-update
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: api
+      - uses: ./.github/actions/rust
       - run: cargo fmt --check
       - run: cargo clippy --all-targets --locked -- -D warnings
 
-  # Keeps the id `api`: the saved build cache on main is keyed by the job id.
   api:
     name: API tests (${{ matrix.part }}/5)
     needs: [changes]
@@ -197,25 +191,16 @@ jobs:
     env:
       DATABASE_URL: postgres://manna:manna@localhost:5432/manna
       AI_PROVIDER: fake
-      CARGO_TERM_COLOR: always
-      # Line tables are enough for test backtraces and keep target/ small (full debug info once
-      # filled the runner's disk).
-      CARGO_PROFILE_DEV_DEBUG: line-tables-only
-      CARGO_PROFILE_TEST_DEBUG: line-tables-only
-      CARGO_INCREMENTAL: "0"
       WORKSHEET_CJK_FONT: /usr/share/fonts/truetype/wqy/wqy-microhei.ttc
     defaults:
       run:
         working-directory: api
     steps:
       - uses: actions/checkout@v4
-      - run: rustup toolchain install --no-self-update   # the version in rust-toolchain.toml
-      - uses: Swatinem/rust-cache@v2
+      - uses: ./.github/actions/rust
         with:
-          workspaces: api
           # The cache holds only dependencies, the same for every part, so one saves it.
-          key: optimized   # the opt-level in the Test step, which the action does not see
-          save-if: ${{ matrix.part == 1 }}
+          save: ${{ matrix.part == 1 }}
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-nextest
@@ -241,7 +226,7 @@ jobs:
           echo "$TARGETS, $SLICE"
           # shellcheck disable=SC2086 # several arguments
           cargo nextest run --locked $TARGETS --partition "count:$SLICE" --test-threads 8 \
-            --config 'profile.dev.package."*".opt-level=2'
+            --config "$CARGO_TEST_CONFIG"
       - name: Disk left after the tests
         if: always()
         working-directory: .
@@ -356,11 +341,8 @@ jobs:
           # Baked in as BUILD_COMMIT and reported by /api/health.
           build-args: SOURCE_COMMIT=${{ github.sha }}
           labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
-          # PRs only read main's cache: one saved by a PR is readable by that PR alone and takes
-          # space from main's. mode=max includes cargo-chef's intermediate dependency layer, not
-          # just the final runtime image.
+          # Only read here; warm-caches.yml saves it.
           cache-from: type=gha,scope=manna-image
-          cache-to: ${{ github.event_name == 'push' && 'type=gha,scope=manna-image,mode=max' || '' }}
       # Which files this image was built from, for reuse_pr_checks.py on main.
       - name: Record what was built
         if: github.event_name == 'pull_request' && env.PUBLISH == 'true'

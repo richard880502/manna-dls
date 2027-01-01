@@ -171,8 +171,9 @@ AI 供應商 ◄──────────────┘（只經後端；�
   - web：`pnpm install` → `lint` → `typecheck` → `build`；web-tests：`vitest`，分兩份同時跑
   - api-lint：`cargo fmt --check` → `cargo clippy -D warnings`
   - api：`cargo nextest run`，分五份同時跑，每份只編譯並執行部分測試檔（清單在 `ci.yml` 的 `matrix`；新的測試檔自動進第 5 份），相依套件開最佳化編譯（有快取）、同時跑 8 個測試，各有自己的 Postgres service，跑 migrations
-  - docker：建置正式映像（PR 只讀快取，映像推成 `pr-<編號>`；`main` 上建好的用 commit 當標籤，並寫入快取）
+  - docker：建置正式映像（PR 的映像推成 `pr-<編號>`；`main` 上建好的用 commit 當標籤）
   - 合併後檔案和 PR 測過的完全相同時，`main` 沿用 PR 的結果與映像，不再重跑（`.github/scripts/reuse_pr_checks.py` 判斷；有任何不確定就全部重跑，見 README「開發流程」）
+  - PR 共用的建置快取（後端測試、clippy、Docker）由 `.github/workflows/warm-caches.yml` 在 push 到 `main` 後於背景更新，不擋部署；Rust 的編譯設定與快取集中在 `.github/actions/rust`，兩個 workflow 共用
   - api-lint 與 api 用 `rust-toolchain.toml` 的 Rust 版本，和 `Dockerfile` 相同；Dependabot 每月一起更新（見 README「開發流程」）
 - `main` 全部通過後，`deploy` job 移動映像的 `deploy` tag、把 `deploy` 分支快轉過去，Coolify 從該分支部署，job 等部署結果（變數 `COOLIFY_URL`、secret `COOLIFY_API_TOKEN`；見 README「部署」）。CI 失敗就不部署。
 

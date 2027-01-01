@@ -1,0 +1,39 @@
+name: Rust toolchain and cached dependencies
+description: >-
+  One setup for every Rust job in ci.yml and warm-caches.yml. The cache's name is made of the job
+  id, the Rust version, every CARGO* variable and Cargo.lock, so the two workflows share a cache
+  only while all of those are equal.
+inputs:
+  save:
+    description: Save the cache when none matches exactly
+    default: "true"
+outputs:
+  cache-hit:
+    description: "'true' when the cache matches exactly, so there is nothing to compile"
+    value: ${{ steps.cache.outputs.cache-hit }}
+runs:
+  using: composite
+  steps:
+    - name: Build settings
+      shell: bash
+      # Line tables are enough for test backtraces and keep target/ small (full debug info once
+      # filled the runner's disk).
+      # CARGO_TEST_CONFIG is ours, for `cargo --config`: the tests' dependencies are optimized (slow
+      # once, then cached), our code is not. Its name starts with CARGO so that it is part of the
+      # cache's name too.
+      run: |
+        cat >> "$GITHUB_ENV" <<'EOF'
+        CARGO_TERM_COLOR=always
+        CARGO_INCREMENTAL=0
+        CARGO_PROFILE_DEV_DEBUG=line-tables-only
+        CARGO_PROFILE_TEST_DEBUG=line-tables-only
+        CARGO_TEST_CONFIG=profile.dev.package."*".opt-level=2
+        EOF
+    # No version here: this installs the one in rust-toolchain.toml, with its components.
+    - run: rustup toolchain install --no-self-update
+      shell: bash
+    - uses: Swatinem/rust-cache@v2
+      id: cache
+      with:
+        workspaces: api
+        save-if: ${{ inputs.save }}

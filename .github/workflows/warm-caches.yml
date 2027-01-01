@@ -1,0 +1,81 @@
+name: Warm caches
+
+# Saves the build caches every pull request reads. Only a run on main can: a cache saved by a pull
+# request is readable by that one alone. It is not part of ci.yml because main often reuses a pull
+# request's results there and builds nothing, and because CI on main runs one commit at a time, so
+# a slow job there would hold up the next deployment. Nothing waits for this workflow; if it fails,
+# pull requests are slower until the next run.
+#
+# Each job looks at the caches main has, not at what the push changed, so a run also makes up for
+# one that failed or was cancelled, and for caches GitHub evicted.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'api/**'
+      - 'web/**'
+      - 'Dockerfile'
+      - '.dockerignore'
+      - 'rust-toolchain.toml'
+      - '.github/actions/**'
+      - '.github/workflows/ci.yml'
+      - '.github/workflows/warm-caches.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # The job ids are part of the caches' names: keep them equal to ci.yml's.
+  # These two do not cancel an older run: what it compiles is almost always what the next one needs.
+  api:
+    name: API test dependencies
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    concurrency:
+      group: warm-api
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/rust
+        id: rust
+      # Part 1 of the API tests, which needs every dependency.
+      - if: steps.rust.outputs.cache-hit != 'true'
+        working-directory: api
+        run: cargo test --no-run --locked --lib --bins --config "$CARGO_TEST_CONFIG"
+
+  api-lint:
+    name: Clippy dependencies
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    concurrency:
+      group: warm-api-lint
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/rust
+        id: rust
+      - if: steps.rust.outputs.cache-hit != 'true'
+        working-directory: api
+        run: cargo clippy --all-targets --locked
+
+  docker:
+    name: Docker layers
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # Only the newest source is worth compiling.
+    concurrency:
+      group: warm-docker
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      # Builds without publishing anything. mode=max includes cargo-chef's intermediate dependency
+      # layer, not just the final runtime image.
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          outputs: type=cacheonly
+          cache-from: type=gha,scope=manna-image
+          cache-to: type=gha,scope=manna-image,mode=max
