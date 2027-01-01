@@ -8,6 +8,7 @@ use sqlx::PgPool;
 
 use crate::ai::pipeline::{AiContextItem, ContextList};
 use crate::error::AppResult;
+use crate::memory::class_relevance::Step;
 use crate::objectives::LABEL_COMBINED;
 use crate::progress::{self, Tracker};
 use crate::teaching_context::{owned_lesson, resolved_profile, track_label};
@@ -17,7 +18,7 @@ use crate::vocabulary;
 use crate::worksheet::checks::{self, Candidate};
 use crate::worksheet::schemas::RawExitItem;
 use crate::worksheet::store::{self, Worksheet};
-use crate::worksheet::{student_tasks, ClassDesign, Content, Objective, ANSWER_FORMATS};
+use crate::worksheet::{student_tasks, BlockKind, ClassDesign, Content, Objective, ANSWER_FORMATS};
 use crate::AppState;
 
 use super::{key_word_candidates, mark_outcome, Close, MAX_CANDIDATES, REQUEST_HEADING};
@@ -40,6 +41,9 @@ pub struct RunInput {
     /// The 單元想法 (CoRe) the blocks are designed with; `None` without a unit
     /// ([`unit_core::unit_of_worksheet`]) or without an answer.
     pub core: Option<WorksheetCore>,
+    /// The kinds of block this run's worksheet has: its enabled blocks, or what a whole
+    /// generation is about to make (`Pipeline::block_kinds`; the stored sheet is still empty).
+    pub block_kinds: Vec<BlockKind>,
 }
 
 impl RunInput {
@@ -64,6 +68,12 @@ impl RunInput {
         let core_unit = unit_core::unit_of_worksheet(db, ws.id).await?;
         let core = unit_core::for_worksheet(db, teacher_id, core_unit).await?;
         Ok(RunInput {
+            block_kinds: content
+                .blocks
+                .iter()
+                .filter(|b| b.enabled)
+                .map(|b| b.kind)
+                .collect(),
             content,
             track: track.to_string(),
             class_profile: profile.text.clone(),
@@ -200,7 +210,7 @@ impl Run {
                 input.worksheet.material.source.material_id,
                 &input.worksheet.request,
                 format!("sheet-{}", input.worksheet.id),
-                "worksheet",
+                Step::Worksheet(&input.block_kinds),
             )
             .await,
             class_design: input

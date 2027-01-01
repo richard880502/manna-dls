@@ -32,7 +32,7 @@ async fn scopes_expiry_and_ownership() {
         (5, [5, 4, 5]),
         (6, [5, 4, 5]),
     ] {
-        let id:i64=sqlx::query_scalar("INSERT INTO class_memory(teacher_id,class_id,material_id,setting,statement,occurred_at) VALUES($1,$2,$3,'options',$4,now()) RETURNING id").bind(t).bind(c).bind(mats[usize::from(n==4)]).bind(n.to_string()).fetch_one(&app.db).await.unwrap();
+        let id:i64=sqlx::query_scalar("INSERT INTO class_memory(teacher_id,class_id,material_id,setting,statement,occurred_at) VALUES($1,$2,$3,'activity_options',$4,now()) RETURNING id").bind(t).bind(c).bind(mats[usize::from(n==4)]).bind(n.to_string()).fetch_one(&app.db).await.unwrap();
         if n == 6 {
             sqlx::query("UPDATE class_memory SET expires_at=now() WHERE id=$1")
                 .bind(id)
@@ -106,16 +106,16 @@ async fn scopes_expiry_and_ownership() {
         .await
         .unwrap();
     assert_ne!(active, revised);
-    use manna_api::memory::class_prep::lookup;
+    use manna_api::memory::{class_prep::lookup, class_relevance::Step};
     let query = |target: &str| {
         lookup(
             &app.state,
             t,
             Some(c),
             Some(mats[0]),
-            "",
+            "每題要幾個選項？",
             target.into(),
-            "chat",
+            Step::Chat,
         )
     };
     assert!(query("prep-41").await.is_empty());
@@ -149,11 +149,17 @@ async fn scopes_expiry_and_ownership() {
         assert!(query("prep-41").await.is_empty());
     }
     assert!(query("prep-43").await.contains("七個選項"));
-    assert!(
-        lookup(&app.state, t, None, None, "", "prep-42".into(), "activity")
-            .await
-            .is_empty()
-    );
+    assert!(lookup(
+        &app.state,
+        t,
+        None,
+        None,
+        "",
+        "prep-42".into(),
+        Step::Activity
+    )
+    .await
+    .is_empty());
     let (s, _) = app
         .post(
             &path,
@@ -344,7 +350,7 @@ async fn switched_off_memories_can_only_be_seen_and_removed() {
 
 #[tokio::test]
 async fn editing_a_memory_keeps_its_exclusions() {
-    use manna_api::memory::class_prep::lookup;
+    use manna_api::memory::{class_prep::lookup, class_relevance::Step};
     let lesson = Lesson::new(test_app!()).await;
     let pi = lesson.app.pi_token().await;
     let prep = json!({"enabled":true,"class_memory_prep":true});
@@ -368,9 +374,9 @@ async fn editing_a_memory_keeps_its_exclusions() {
             lesson.teacher,
             Some(lesson.class),
             Some(lesson.material),
-            "",
+            "每題要幾個選項？",
             target.into(),
-            "chat",
+            Step::Chat,
         )
     };
     assert!(query("prep-41").await.contains(OPTIONS));

@@ -3,6 +3,7 @@
 pub mod answer;
 pub mod candidates;
 pub mod class_prep;
+pub mod class_relevance;
 pub(crate) mod class_store;
 
 pub mod detect;
