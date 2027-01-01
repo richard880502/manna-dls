@@ -1,20 +1,16 @@
-import { useEffect, useState } from "react";
+import { useLoad } from "../lib/useLoad";
+import { useState } from "react";
 import { get, post } from "../api/http";
 import { errorMessage } from "../api/client";
 
 interface Row { id: number; statement: string; title: string; pending: boolean }
 
-export function ClassMemory({ classId }: { classId: number }) {
+export function ClassMemory({ classId, pendingOnly = false }: { classId: number; pendingOnly?: boolean }) {
   const path = `/classes/${classId}/memory`;
-  const [rows, setRows] = useState<Row[] | null>(null);
+  const { data: rows, setData: setRows } = useLoad(() => get<Row[] | null>(path), path, { optional: true });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [skip, setSkip] = useState<number[]>([]);
-  useEffect(() => {
-    let alive = true;
-    void get<Row[] | null>(path).then(data => { if (alive) setRows(data); }).catch(() => {});
-    return () => { alive = false; };
-  }, [path]);
   async function change(action: string, ids: number[], statement?: string) {
     setBusy(true);
     setError("");
@@ -25,14 +21,14 @@ export function ClassMemory({ classId }: { classId: number }) {
     } catch (e) { setError(errorMessage(e)); }
     finally { setBusy(false); }
   }
-  if (!rows) return null;
+  if (!rows || (pendingOnly && !rows.some(r => r.pending))) return null;
   const selected = rows.filter(r => r.pending && !skip.includes(r.id)).map(r => r.id).reverse();
   return <section className="panel-card">
     <h2>班級與教材記憶</h2>
     <fieldset disabled={busy}>
       <button type="button" onClick={() => void change("suggest", [])}>查看最近學習單的做法</button>
       {rows.length === 0 && <p>目前沒有可確認或已記住的做法。</p>}
-      {rows.map(row => <div key={row.id}>
+      {rows.filter(row => !pendingOnly || row.pending).map(row => <div key={row.id}>
         <label>{row.pending && <input type="checkbox" checked={!skip.includes(row.id)} onChange={e =>
           setSkip(e.target.checked ? skip.filter(id => id !== row.id) : [...skip, row.id])} />}
           {row.title} · {row.statement}</label>

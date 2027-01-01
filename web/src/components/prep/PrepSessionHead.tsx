@@ -1,3 +1,4 @@
+import { ClassMemory } from "../ClassMemory";
 import { InlineConfirm } from "../InlineConfirm";
 import { useState } from "react";
 import { Icon } from "../Icon";
@@ -241,6 +242,7 @@ export function PrepSessionHead({
         </span>
       </div>
       {references}
+      {session.class && !session.running && <ClassMemory pendingOnly key={session.class.id} classId={session.class.id} />}
       <ErrorText message={headError} />
     </div>
   );

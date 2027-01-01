@@ -83,6 +83,46 @@ async fn scopes_expiry_ownership_and_archive() {
         .await,
         1
     );
+    let active: i64 = sqlx::query_scalar("SELECT id FROM class_memory_candidates($1,$2,$3)")
+        .bind(t)
+        .bind(c)
+        .bind(mats[0])
+        .fetch_one(&app.db)
+        .await
+        .unwrap();
+    let (s, _) = app
+        .post(
+            &path,
+            Some(&token),
+            json!({"action":"edit","ids":[active],"statement":"活動選擇題採用七個選項"}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK);
+    let revised: i64 = sqlx::query_scalar("SELECT id FROM class_memory_candidates($1,$2,$3)")
+        .bind(t)
+        .bind(c)
+        .bind(mats[0])
+        .fetch_one(&app.db)
+        .await
+        .unwrap();
+    assert_ne!(active, revised);
+    let (s, _) = app
+        .post(
+            &path,
+            Some(&token),
+            json!({"action":"stop","ids":[revised]}),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK);
+    let remaining: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM class_memory_candidates($1,$2,$3)")
+            .bind(t)
+            .bind(c)
+            .bind(mats[0])
+            .fetch_one(&app.db)
+            .await
+            .unwrap();
+    assert_eq!(remaining, 0);
     sqlx::query("UPDATE classes SET archived_at=now() WHERE id=$1")
         .bind(c)
         .execute(&app.db)
