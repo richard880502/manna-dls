@@ -158,7 +158,7 @@ pub(crate) async fn preview(
     let (suggestion,_)=call_in(
         state,teacher_id,(lesson.map(|l|l.unit_id),ws.lesson_id),c,|_|vec![],
         |raw:&Suggestion|{
-            let output=choices::validated(&raw.options,&raw.answer,&fixed,unsafe_option)
+            let output=choices::validated(&raw.options,&raw.answer,&fixed,None,unsafe_option)
                 .map(|options|Suggestion{options,answer:raw.answer.clone()});
             let mut problems=Vec::new();
             if output.is_none(){

@@ -333,7 +333,8 @@ async fn without_a_query_vector_the_newest_memories_come_first() {
             target.clone(),
             Step::Chat,
         )
-        .await;
+        .await
+        .text;
         let (_, details) = event(&app, &target, "chat", 0).await;
         assert_eq!(details["ranking"], ranking, "{details}");
         assert_eq!(details["status"], "selected", "{details}");

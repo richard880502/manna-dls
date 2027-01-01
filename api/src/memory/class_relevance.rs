@@ -2,15 +2,23 @@
 //! before ranking. A model told to ignore unrelated memories often used them anyway.
 //!
 //! The product records seven settings (`class_store::structure`), but a teacher may reword a
-//! confirmed memory freely and its setting stays. So the sentence must also still name what its
-//! setting is about; one that does not is left out of every step.
-use crate::worksheet::BlockKind;
+//! confirmed memory freely and its setting stays. A sentence that is no longer one the product
+//! writes for that setting is left out of every step.
+
+/// The parts of a worksheet a setting is about (the worksheet module's block kinds; this layer
+/// does not know that module).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Part {
+    Warmup,
+    Activity,
+    ExitTicket,
+}
 
 /// The step asking for memories.
 #[derive(Debug, Clone, Copy)]
 pub enum Step<'a> {
-    /// Writing a worksheet with blocks of these kinds.
-    Worksheet(&'a [BlockKind]),
+    /// Writing a worksheet that has these parts.
+    Worksheet(&'a [Part]),
     Chat,
     Activity,
 }
@@ -28,12 +36,12 @@ impl Step<'_> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Setting {
     Blocks,
-    Items(BlockKind),
-    Options(BlockKind),
+    Items(Part),
+    Options(Part),
 }
 
 fn setting(key: &str) -> Option<Setting> {
-    use BlockKind::{Activity, ExitTicket, Warmup};
+    use Part::{Activity, ExitTicket, Warmup};
     Some(match key {
         "blocks" => Setting::Blocks,
         "warmup" => Setting::Items(Warmup),
@@ -94,11 +102,11 @@ fn names_activity(text: &str) -> bool {
     text.contains("活動") && any(&questions, &["題", "區塊"])
 }
 
-fn names_part(text: &str, kind: BlockKind) -> bool {
+fn names_part(text: &str, kind: Part) -> bool {
     match kind {
-        BlockKind::Warmup => any(text, WARMUP),
-        BlockKind::Activity => names_activity(text),
-        BlockKind::ExitTicket => any(text, EXIT),
+        Part::Warmup => any(text, WARMUP),
+        Part::Activity => names_activity(text),
+        Part::ExitTicket => any(text, EXIT),
     }
 }
 
@@ -117,48 +125,86 @@ fn asked(setting: Setting, request: &str) -> bool {
         Setting::Blocks => names_format(request),
         Setting::Items(kind) => names_part(request, kind),
         Setting::Options(kind) => {
-            let parts = [
-                BlockKind::Warmup,
-                BlockKind::Activity,
-                BlockKind::ExitTicket,
-            ];
+            let parts = [Part::Warmup, Part::Activity, Part::ExitTicket];
             any(request, OPTIONS)
                 && (names_part(request, kind) || !parts.iter().any(|p| names_part(request, *p)))
         }
     }
 }
 
-/// Does the sentence, perhaps reworded by the teacher, still say something about its setting?
-fn on_topic(setting: Setting, statement: &str) -> bool {
-    match setting {
-        Setting::Blocks => statement.contains("區塊") || any(statement, SHEET),
-        Setting::Items(kind) => names_part(statement, kind),
-        Setting::Options(_) => any(statement, OPTIONS),
+/// What a recorded sentence says the class has now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Now {
+    Count(usize),
+    /// The sheet goes without this part.
+    Without,
+}
+
+fn label(kind: Part) -> &'static str {
+    match kind {
+        Part::Warmup => "暖身",
+        Part::Activity => "活動",
+        Part::ExitTicket => "離場卡",
     }
 }
 
-/// 「…，現在學習單不設暖身區塊」: a part the class went without. It can only contradict a sheet
-/// that has the part.
-fn without_part(statement: &str) -> bool {
-    statement
-        .rsplit("現在")
-        .next()
-        .is_some_and(|now| now.contains("不設"))
+/// One clause as `class_store::structure` words it, without its spaces.
+fn clause(setting: Setting, text: &str) -> Option<Now> {
+    let (before, after) = match setting {
+        Setting::Blocks => ("學習單採用".to_string(), "個區塊"),
+        Setting::Items(kind) => {
+            if text == format!("學習單不設{}區塊", label(kind)) {
+                return Some(Now::Without);
+            }
+            (format!("{}區塊共", label(kind)), "題")
+        }
+        Setting::Options(kind) => (format!("{}選擇題每題採用", label(kind)), "個選項"),
+    };
+    let number = text.strip_prefix(before.as_str())?.strip_suffix(after)?;
+    number
+        .bytes()
+        .all(|b| b.is_ascii_digit())
+        .then(|| number.parse().ok().map(Now::Count))?
+}
+
+/// The sentence read back, or `None` when it is not one the product writes for this setting
+/// (the teacher reworded it): what it means is then unknown.
+fn read(setting: Setting, statement: &str) -> Option<Now> {
+    let text: String = statement.chars().filter(|c| !c.is_whitespace()).collect();
+    let text = text.trim_end_matches('。');
+    match text.strip_prefix("原本") {
+        Some(change) => {
+            let (old, now) = change.split_once("，現在")?;
+            clause(setting, old)?;
+            clause(setting, now)
+        }
+        None => clause(setting, text),
+    }
+}
+
+/// The option count a memory gives the activity questions, the ones a worksheet's option checks
+/// look at.
+pub(super) fn activity_options(key: &str, statement: &str) -> Option<usize> {
+    let wanted = Setting::Options(Part::Activity);
+    match (setting(key)? == wanted).then(|| read(wanted, statement))?? {
+        Now::Count(n) => Some(n),
+        Now::Without => None,
+    }
 }
 
 pub(super) fn relevant(step: Step<'_>, key: &str, statement: &str, request: &str) -> bool {
     let Some(setting) = setting(key) else {
         return false;
     };
-    if !on_topic(setting, &statement.to_lowercase()) {
+    let Some(now) = read(setting, statement) else {
         return false;
-    }
+    };
     match step {
         Step::Activity => false,
         Step::Chat => asked(setting, &request.to_lowercase()),
         Step::Worksheet(kinds) => match setting {
             Setting::Blocks => true,
-            Setting::Items(kind) => kinds.contains(&kind) && !without_part(statement),
+            Setting::Items(kind) => kinds.contains(&kind) && now != Now::Without,
             Setting::Options(kind) => kinds.contains(&kind),
         },
     }
@@ -191,8 +237,8 @@ mod tests {
 
     #[test]
     fn a_worksheet_gets_only_the_parts_it_has() {
-        use BlockKind::{Activity, ExitTicket, Warmup};
-        let sheet = |kinds: &[BlockKind]| carried(Step::Worksheet(kinds), "");
+        use Part::{Activity, ExitTicket, Warmup};
+        let sheet = |kinds: &[Part]| carried(Step::Worksheet(kinds), "");
         assert_eq!(sheet(&[Warmup, Activity, ExitTicket]).len(), 7);
         assert_eq!(
             sheet(&[Activity]),
@@ -223,12 +269,37 @@ mod tests {
     }
 
     #[test]
-    fn a_reworded_memory_must_still_name_its_setting() {
+    fn only_sentences_the_product_writes_are_carried() {
         let chat = |key, text| relevant(Step::Chat, key, text, "離場卡的選擇題怎麼出");
-        assert!(chat("exit_ticket", "離場卡改成寫一句感想。"));
-        assert!(!chat("exit_ticket", "分組時用計時器倒數。"));
-        assert!(chat("exit_ticket_options", "選擇題改成三個選項。"));
-        assert!(!chat("unknown", "離場卡區塊共 2 題。"));
+        assert!(chat("exit_ticket", "離場卡區塊共 1 題。"));
+        assert!(chat("exit_ticket", "離場卡區塊共1題"));
+        assert!(chat(
+            "exit_ticket_options",
+            "離場卡選擇題每題採用 2 個選項。"
+        ));
+        for (key, text) in [
+            ("exit_ticket", "離場卡改成寫一句感想。"),
+            ("exit_ticket", "離場卡區塊共 2 題，都要寫完整句子。"),
+            ("exit_ticket", "離場卡區塊共 題。"),
+            ("exit_ticket", "原本離場卡寫感想，現在離場卡區塊共 2 題。"),
+            ("exit_ticket_options", "離場卡選擇題每題採用三個選項。"),
+            ("exit_ticket_options", "活動選擇題每題採用 3 個選項。"),
+            ("unknown", "離場卡區塊共 2 題。"),
+        ] {
+            assert!(!chat(key, text), "{text}");
+        }
+    }
+
+    #[test]
+    fn the_activity_option_count_is_read_from_the_fixed_sentence_only() {
+        let count = |text| activity_options("activity_options", text);
+        assert_eq!(count("活動選擇題每題採用 3 個選項。"), Some(3));
+        let changed = "原本活動選擇題每題採用 4 個選項，現在活動選擇題每題採用 3 個選項。";
+        assert_eq!(count(changed), Some(3));
+        assert_eq!(count("活動選擇題給 3 個選項就好。"), None);
+        assert_eq!(activity_options("activity", "活動區塊共 3 題。"), None);
+        let exit = "離場卡選擇題每題採用 3 個選項。";
+        assert_eq!(activity_options("exit_ticket_options", exit), None);
     }
 
     #[derive(Deserialize)]
@@ -245,7 +316,9 @@ mod tests {
     }
 
     /// The offline evaluation, as chat requests: a case to carry passes when its memory gets
-    /// through; one to block passes when none of the seven does.
+    /// through; one to block passes when none of the seven does. The bars set beforehand (16 of 20
+    /// carried, 30 of 32 blocked) are NOT met: this pins the first run, 11 and 29, so that a
+    /// change of the rule shows up here.
     #[test]
     fn offline_cases() {
         let carry: Vec<Carry> =
@@ -262,12 +335,11 @@ mod tests {
             .filter(|c| !carried(Step::Chat, &c.request).is_empty())
             .map(|c| c.id.as_str())
             .collect();
-        println!(
-            "carried {}/{} missed {missed:?}; blocked {}/{} let in {let_in:?}",
-            carry.len() - missed.len(),
-            carry.len(),
-            block.len() - let_in.len(),
-            block.len()
+        assert_eq!((carry.len(), block.len()), (20, 32));
+        assert_eq!(
+            missed,
+            ["c03", "c05", "c06", "c08", "c09", "c11", "c12", "c16", "c20"]
         );
+        assert_eq!(let_in, ["010", "011", "012"]);
     }
 }

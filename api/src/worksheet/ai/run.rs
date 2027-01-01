@@ -8,7 +8,7 @@ use sqlx::PgPool;
 
 use crate::ai::pipeline::{AiContextItem, ContextList};
 use crate::error::AppResult;
-use crate::memory::class_relevance::Step;
+use crate::memory::class_relevance::{Part, Step};
 use crate::objectives::LABEL_COMBINED;
 use crate::progress::{self, Tracker};
 use crate::teaching_context::{owned_lesson, resolved_profile, track_label};
@@ -87,7 +87,7 @@ impl RunInput {
 }
 
 pub(super) struct Run {
-    class_memory: String,
+    pub(super) class_memory: crate::memory::class_prep::Carried,
     pub(super) state: AppState,
     pub(super) input: RunInput,
     pub(super) run_no: i32,
@@ -202,6 +202,15 @@ impl Run {
             progress.skip(progress::PICTURES).await;
         }
         progress.done(progress::READ).await;
+        let parts: Vec<Part> = input
+            .block_kinds
+            .iter()
+            .map(|kind| match kind {
+                BlockKind::Warmup => Part::Warmup,
+                BlockKind::Activity => Part::Activity,
+                BlockKind::ExitTicket => Part::ExitTicket,
+            })
+            .collect();
         Ok(Self {
             class_memory: crate::memory::class_prep::lookup(
                 state,
@@ -210,7 +219,7 @@ impl Run {
                 input.worksheet.material.source.material_id,
                 &input.worksheet.request,
                 format!("sheet-{}", input.worksheet.id),
-                Step::Worksheet(&input.block_kinds),
+                Step::Worksheet(&parts),
             )
             .await,
             class_design: input
@@ -247,7 +256,7 @@ impl Run {
                 d.steps_zh, d.grouping_zh, d.share_zh
             ));
         }
-        text.push_str(&self.class_memory);
+        text.push_str(&self.class_memory.text);
         text
     }
 

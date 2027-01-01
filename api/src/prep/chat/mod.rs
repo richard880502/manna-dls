@@ -502,7 +502,8 @@ async fn build_prefix<'a>(
                     format!("prep-{}", session.id),
                     crate::memory::class_relevance::Step::Chat,
                 )
-                .await,
+                .await
+                .text,
         ),
         (
             "material_title",

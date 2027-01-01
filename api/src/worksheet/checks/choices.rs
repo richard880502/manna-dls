@@ -85,14 +85,16 @@ pub(crate) fn reveals(option: &str, answer: &str) -> bool {
             || (answer.split_whitespace().count() >= 3 && super::contains_answer(option, answer)))
 }
 
-/// Keep teacher wording and positions. Only shuffle slots filled by the model.
+/// Keep teacher wording and positions. Only shuffle slots filled by the model. There are four
+/// options, or `also` many.
 pub(crate) fn validated(
     options: &[String],
     answer: &str,
     fixed: &[Option<String>],
+    also: Option<usize>,
     unsafe_option: impl Fn(&str) -> bool,
 ) -> Option<Vec<String>> {
-    if options.len() != 4 || fixed.len() > 4 {
+    if (options.len() != 4 && Some(options.len()) != also) || fixed.len() > options.len() {
         return None;
     }
     let mut free = Vec::new();
@@ -127,7 +129,7 @@ pub(crate) fn validated(
         return None;
     }
     free.shuffle(&mut rand::thread_rng());
-    (0..4)
+    (0..options.len())
         .map(|i| fixed.get(i).cloned().flatten().or_else(|| free.pop()))
         .collect()
 }
@@ -135,17 +137,33 @@ pub(crate) fn validated(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn another_count_is_allowed_only_when_given() {
+        let opts = ["To compare", "To show time", "To ask"].map(str::to_owned);
+        let check = |n: usize, also| validated(&opts[..n], &opts[0], &[], also, |_| false);
+        assert!(check(3, None).is_none());
+        let mut got = check(3, Some(3)).unwrap();
+        got.sort();
+        assert_eq!(got, ["To ask", "To compare", "To show time"]);
+        assert!(check(2, Some(3)).is_none());
+    }
+
     #[test]
     fn one_key_no_duplicates_and_fixed_positions() {
         let opts = ["To compare", "To show time", "To give a reason", "To ask"].map(str::to_owned);
         let fixed = [None, Some(opts[1].clone())];
-        let check = |a: &[String], key: &str| validated(a, key, &fixed, |_| false);
+        let check = |a: &[String], key: &str| validated(a, key, &fixed, None, |_| false);
         assert_eq!(check(&opts, &opts[0]).unwrap()[1], opts[1]);
         assert!(check(&opts, "A").is_none());
         let mut bad = opts.clone();
         bad[2] = "to compare.".into();
         assert!(check(&bad, &opts[0]).is_none());
-        assert!(validated(&opts, &opts[0], &[], |s| reveals(s, "To give a reason")).is_none());
+        assert!(validated(&opts, &opts[0], &[], None, |s| reveals(
+            s,
+            "To give a reason"
+        ))
+        .is_none());
         assert!(asks_purpose(
             "What is the purpose of using those in these sentences?"
         ));

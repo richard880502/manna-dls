@@ -98,7 +98,8 @@ pub(super) async fn activity(
                     format!("prep-{}", session.id),
                     crate::memory::class_relevance::Step::Activity,
                 )
-                .await,
+                .await
+                .text,
         ),
         (
             "teacher_request",

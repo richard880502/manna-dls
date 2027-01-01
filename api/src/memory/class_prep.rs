@@ -1,5 +1,5 @@
 //! Resolve ownership and validity in PostgreSQL before the replaceable ranking step.
-use super::class_relevance::{relevant, Step};
+use super::class_relevance::{activity_options, relevant, Step};
 use crate::{settings, AppState};
 use serde_json::json;
 use tokio::time::{timeout, Duration, Instant};
@@ -91,6 +91,16 @@ async fn rank(
     .await
 }
 
+/// What a step gets from the class's memories.
+#[derive(Debug, Clone, Default)]
+pub struct Carried {
+    /// Appended to the class text of the prompt; "" when nothing is carried.
+    pub text: String,
+    /// The option count the carried text gives the activity questions, which the worksheet
+    /// checks then have to allow.
+    pub activity_options: Option<usize>,
+}
+
 pub async fn lookup(
     state: &AppState,
     t: i64,
@@ -99,8 +109,9 @@ pub async fn lookup(
     request: &str,
     target: String,
     step: Step<'_>,
-) -> String {
+) -> Carried {
     let start = Instant::now();
+    let mut options: Option<(i64, usize)> = None;
     let mut active = false;
     let mut used = vec![];
     let mut found = vec![];
@@ -147,6 +158,9 @@ pub async fn lookup(
             });
         }
         let ids: Vec<i64> = fitting.iter().map(|x| x.0).collect();
+        options = fitting
+            .iter()
+            .find_map(|(id, key, text)| Some((*id, activity_options(key, text)?)));
         let mut size = 0;
         for (id, text) in rank(state, t, c, m, &ids, request, &mut ranking).await? {
             if let Ok(s) = super::statement::check(&text) {
@@ -167,7 +181,7 @@ pub async fn lookup(
         })
     };
     let status = match timeout(Duration::from_millis(500), work).await {
-        Ok(Ok("off")) => return String::new(),
+        Ok(Ok("off")) => return Carried::default(),
         Ok(Ok(status)) => status,
         _ => {
             used.clear();
@@ -179,7 +193,12 @@ pub async fn lookup(
     tokio::spawn(async move {
         let _=sqlx::query("INSERT INTO class_memory_events(teacher_id,class_id,action,details) SELECT $1,$2,'retrieve',$3 WHERE $2::bigint IS NULL OR EXISTS(SELECT FROM classes WHERE id=$2 AND teacher_id=$1 AND archived_at IS NULL)").bind(t).bind(c).bind(details).execute(&db).await;
     });
-    render(&used)
+    Carried {
+        text: render(&used),
+        activity_options: options
+            .filter(|(id, _)| used.iter().any(|u| u.0 == *id))
+            .map(|(_, n)| n),
+    }
 }
 
 #[test]

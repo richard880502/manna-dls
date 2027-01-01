@@ -482,9 +482,11 @@ pub(super) async fn step_tasks(
     ]);
     let codes = run.objective_codes();
     let objectives = run.objective_texts();
-    // Option counts the teacher's confirmed habits allow (none while the PI switch is off).
-    let habits =
-        crate::memory::option_habits(&run.state.db, run.input.worksheet.teacher_id).await?;
+    // Option counts the teacher's confirmed habits allow (none while the PI switch is off), and
+    // the one this run's class memory asks for.
+    let habits = crate::memory::option_habits(&run.state.db, run.input.worksheet.teacher_id)
+        .await?
+        .allowing(run.class_memory.activity_options);
     let result = run_step(
         run,
         &TASKS,

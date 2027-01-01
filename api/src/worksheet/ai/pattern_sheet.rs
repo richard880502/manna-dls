@@ -119,6 +119,7 @@ fn facts(run: &Run, ask: &PatternAsk, picked: Vec<RealExample>) -> PatternFacts 
         picked,
         level_cap: level_cap(&run.request),
         shows_wrong: None,
+        also_options: run.class_memory.activity_options,
     }
 }
 

@@ -94,7 +94,7 @@ async fn scopes_expiry_and_ownership() {
         .post(
             &path,
             Some(&token),
-            json!({"action":"edit","ids":[active],"statement":"活動選擇題採用七個選項"}),
+            json!({"action":"edit","ids":[active],"statement":"活動選擇題每題採用 7 個選項"}),
         )
         .await;
     assert_eq!(s, StatusCode::OK);
@@ -118,7 +118,7 @@ async fn scopes_expiry_and_ownership() {
             Step::Chat,
         )
     };
-    assert!(query("prep-41").await.is_empty());
+    assert!(query("prep-41").await.text.is_empty());
     let (status, _) = app
         .put(
             "/api/admin/memory-settings",
@@ -127,7 +127,7 @@ async fn scopes_expiry_and_ownership() {
         )
         .await;
     assert_eq!(status, StatusCode::OK);
-    assert!(query("prep-41").await.contains("七個選項"));
+    assert!(query("prep-41").await.text.contains("7 個選項"));
     let source_path = format!("{path}/prep-41");
     let mut sources = json!([]);
     for _ in 0..30 {
@@ -146,9 +146,9 @@ async fn scopes_expiry_and_ownership() {
         StatusCode::OK
     );
     for _ in 0..3 {
-        assert!(query("prep-41").await.is_empty());
+        assert!(query("prep-41").await.text.is_empty());
     }
-    assert!(query("prep-43").await.contains("七個選項"));
+    assert!(query("prep-43").await.text.contains("7 個選項"));
     assert!(lookup(
         &app.state,
         t,
@@ -159,6 +159,7 @@ async fn scopes_expiry_and_ownership() {
         Step::Activity
     )
     .await
+    .text
     .is_empty());
     let (s, _) = app
         .post(
@@ -177,7 +178,7 @@ async fn scopes_expiry_and_ownership() {
             .await
             .unwrap();
     assert_eq!(remaining, 0);
-    assert!(query("prep-43").await.is_empty());
+    assert!(query("prep-43").await.text.is_empty());
 }
 
 /// A class whose latest worksheet was generated with four options and edited down to three.
@@ -379,7 +380,7 @@ async fn editing_a_memory_keeps_its_exclusions() {
             Step::Chat,
         )
     };
-    assert!(query("prep-41").await.contains(OPTIONS));
+    assert!(query("prep-41").await.text.contains(OPTIONS));
     // The retrieval is recorded in the background, and only a recorded source can be excluded.
     let source_path = format!("{}/prep-41", lesson.path);
     let mut status = StatusCode::NOT_FOUND;
@@ -395,12 +396,90 @@ async fn editing_a_memory_keeps_its_exclusions() {
         tokio::time::sleep(std::time::Duration::from_millis(20)).await;
     }
     assert_eq!(status, StatusCode::OK);
-    assert!(query("prep-41").await.is_empty());
+    assert!(query("prep-41").await.text.is_empty());
 
-    let edit = json!({"action":"edit","ids":[id],"statement":"活動選擇題採用七個選項"});
+    let edit = json!({"action":"edit","ids":[id],"statement":"活動選擇題每題採用 7 個選項"});
     assert_eq!(lesson.change(edit).await, StatusCode::OK);
-    assert!(query("prep-41").await.is_empty());
-    assert!(query("prep-43").await.contains("七個選項"));
+    assert!(query("prep-41").await.text.is_empty());
+    assert!(query("prep-43").await.text.contains("7 個選項"));
+}
+
+/// The sources list shows what was used then. Excluding a wording edited since also excludes the
+/// current one, through every edit; a record confirmed since is a new decision.
+#[tokio::test]
+async fn excluding_an_edited_wording_excludes_the_current_one() {
+    use manna_api::memory::{class_prep::lookup, class_relevance::Step};
+    let lesson = Lesson::new(test_app!()).await;
+    let pi = lesson.app.pi_token().await;
+    let prep = json!({"enabled":true,"class_memory_prep":true});
+    let (s, b) = lesson
+        .app
+        .put("/api/admin/memory-settings", Some(&pi), prep)
+        .await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+    let suggest = json!({"action":"suggest"});
+    assert_eq!(lesson.change(suggest.clone()).await, StatusCode::OK);
+    let first = lesson.find(OPTIONS).await.unwrap();
+    let confirm = |id: i64| json!({"action":"confirm","ids":[id]});
+    assert_eq!(lesson.change(confirm(first)).await, StatusCode::OK);
+    let query = |target: &str| {
+        lookup(
+            &lesson.app.state,
+            lesson.teacher,
+            Some(lesson.class),
+            Some(lesson.material),
+            "每題要幾個選項？",
+            target.into(),
+            Step::Chat,
+        )
+    };
+    for target in ["prep-51", "prep-52"] {
+        assert!(query(target).await.text.contains(OPTIONS));
+        let path = format!("{}/{target}", lesson.path);
+        let mut sources = json!([]);
+        for _ in 0..50 {
+            sources = lesson.app.get(&path, Some(&lesson.token)).await.1;
+            if sources[0]["id"] == first {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        assert_eq!(sources[0]["id"], first, "{sources}");
+    }
+    let exclude = |target: &str| {
+        let path = format!("{}/{target}", lesson.path);
+        let (app, token) = (&lesson.app, &lesson.token);
+        async move { app.post(&path, Some(token), json!({"id":first})).await.0 }
+    };
+
+    // Edited twice, then excluded by the item the list still shows.
+    let mut id = first;
+    for n in [5, 7] {
+        let text = format!("活動選擇題每題採用 {n} 個選項");
+        let edit = json!({"action":"edit","ids":[id],"statement":text});
+        assert_eq!(lesson.change(edit).await, StatusCode::OK);
+        id = lesson.find(&text).await.unwrap();
+    }
+    assert!(query("prep-51").await.text.contains("7 個選項"));
+    // That lookup used the new wording; the old one stays excludable as a recorded source.
+    assert_eq!(exclude("prep-51").await, StatusCode::OK);
+    assert!(query("prep-51").await.text.is_empty());
+    assert!(query("prep-53").await.text.contains("7 個選項"));
+
+    // The class then edits its worksheet again and the teacher confirms what it shows now.
+    sqlx::query(
+        "INSERT INTO worksheet_versions(worksheet_id,version_no,content,cause)
+         SELECT worksheet_id,3,jsonb_set(content,'{blocks,0,items,0,options}','[\"a\",\"b\"]'),'edit'
+           FROM worksheet_versions WHERE version_no=2",
+    )
+    .execute(&lesson.app.db)
+    .await
+    .unwrap();
+    assert_eq!(lesson.change(suggest).await, StatusCode::OK);
+    let confirmed = lesson.find("2 個選項").await.unwrap();
+    assert_eq!(lesson.change(confirm(confirmed)).await, StatusCode::OK);
+    assert_eq!(exclude("prep-52").await, StatusCode::OK);
+    assert!(query("prep-52").await.text.contains("2 個選項"));
 }
 
 #[tokio::test]

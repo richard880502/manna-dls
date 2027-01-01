@@ -252,6 +252,14 @@ impl OptionHabits {
             matching_pairs: count("matching_pairs"),
         }
     }
+
+    /// The same habits, with 選擇題 of `count` options allowed too.
+    pub fn allowing(mut self, count: Option<usize>) -> Self {
+        self.choice_options.extend(count);
+        self.choice_options.sort_unstable();
+        self.choice_options.dedup();
+        self
+    }
 }
 
 /// [`OptionHabits`] for a run that is about to start: the switch and the teacher's habits now.
