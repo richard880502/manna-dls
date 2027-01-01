@@ -88,7 +88,7 @@ jobs:
       - run: pnpm test
       - run: pnpm build
 
-  # Tests take most of the API's time, so they run in three parts at once, beside fmt and clippy.
+  # Tests take most of the API's time, so they run in parts at once, beside fmt and clippy.
   api-lint:
     name: API (fmt, clippy)
     needs: [changes]
@@ -112,15 +112,23 @@ jobs:
 
   # Keeps the id `api`: the saved build cache on main is keyed by the job id.
   api:
-    name: API tests (${{ matrix.part }}/3)
+    name: API tests (${{ matrix.part }}/5)
     needs: [changes]
     if: needs.changes.outputs.api == 'true' || needs.changes.outputs.ci == 'true'
     runs-on: ubuntu-latest
     strategy:
       # One failing part must not hide failures in the others.
       fail-fast: false
+      # Compiling the tests takes as long as running them, so each part compiles only the test
+      # binaries it runs. The sizes are balanced by measured time, not by number of tests.
       matrix:
-        part: [1, 2, 3]
+        include:
+          - { part: 1, targets: '--lib --bins' }
+          - { part: 2, targets: '--test worksheet', slice: 1/2 }
+          - { part: 3, targets: '--test worksheet', slice: 2/2 }
+          - { part: 4, targets: '--test community --test prep_sop' }
+          # Every other file or folder in api/tests, so a new one is never left out.
+          - { part: 5, all-but: 'worksheet|community|prep_sop' }
     services:
       postgres:
         image: pgvector/pgvector:pg17
@@ -154,7 +162,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: api
-          # The three parts build the same thing, so one saves it.
+          # The cache holds only dependencies, the same for every part, so one saves it.
           save-if: ${{ matrix.part == 1 }}
       - uses: taiki-e/install-action@v2
         with:
@@ -164,7 +172,21 @@ jobs:
       # (teacher notes, word-list hints) export in tests as they do in production.
       - name: Install poppler-utils and the Chinese font
         run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends poppler-utils fonts-wqy-microhei
-      - run: cargo nextest run --locked --partition count:${{ matrix.part }}/3
+      - name: Test
+        env:
+          TARGETS: ${{ matrix.targets }}
+          ALL_BUT: ${{ matrix.all-but }}
+          SLICE: ${{ matrix.slice || '1/1' }}
+        run: |
+          set -euo pipefail
+          if [ -n "$ALL_BUT" ]; then
+            TARGETS=$(cargo metadata --no-deps --locked --format-version 1 |
+              jq -r '.packages[].targets[] | select(.kind == ["test"]) | .name' |
+              grep -vxE "$ALL_BUT" | sed 's/^/--test /' | xargs)
+          fi
+          echo "$TARGETS, $SLICE"
+          # shellcheck disable=SC2086 # several arguments
+          cargo nextest run --locked $TARGETS --partition "count:$SLICE"
       - name: Disk left after the tests
         if: always()
         working-directory: .
