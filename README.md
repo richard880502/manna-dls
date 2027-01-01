@@ -15,6 +15,7 @@ api/        Rust（axum + sqlx）後端，migrations 在 api/migrations
 Dockerfile  單一映像：前端靜態檔由後端提供
 docker-compose.yml  Coolify 部署用（只有 app；資料庫是 Coolify 獨立的 PostgreSQL 資源，見 docs/BLUEPRINT.md §10）
 .github/workflows/ci.yml  CI：前端、後端測試、Docker 建置，main 通過後觸發 Coolify 部署
+.github/scripts/reuse_pr_checks.py  合併後能不能沿用 PR 的檢查結果（測試在 test_reuse_pr_checks.py）；映像由 reuse_image.sh 沿用
 .github/scripts/code_stats.py  CI 的「Code size」：每次改動的程式碼／註解行數，寫在該次執行的摘要頁
 ```
 
@@ -188,8 +189,8 @@ GRANT SELECT ON ALL TABLES IN SCHEMA research TO manna_research;
 ### 開發流程（一律走 PR）
 
 1. 從 `main` 開分支開發，推上去開 PR。
-2. PR 會跑 CI 與 Coolify 連線檢查；**全部通過才合併**。CI 只跑有變動的部分：改 `web/` 才跑前端、改 `api/` 或 `rust-toolchain.toml` 才跑後端（後端測試分三份同時跑，格式與 clippy 檢查另外一份），只改文件則全部跳過；Docker 映像在 PR 和 main 上都會建置（和測試同時跑；PR 只讀 main 的建置快取，不寫入），main 上建好的會推到 GHCR（`ghcr.io/richard880502/manna-dls:<commit>`）。改到程式時，「Code size」會在該次執行的摘要頁列出各區塊增刪的程式碼和註解行數（只供參考，不擋合併）。
-3. 合併進 `main` 後，CI 再跑一次相關測試，全過、映像也推上去了，而且這次有改到程式或部署設定，才把該 commit 的映像標成 `deploy`，再把 commit 快轉到 `deploy` 分支；只改文件不會重新部署。只改記憶服務（`memory-sidecar/`）時也會快轉 `deploy`，但不移動映像標籤。
+2. PR 會跑 CI 與 Coolify 連線檢查；**全部通過才合併**。CI 只跑有變動的部分：改 `web/` 才跑前端（測試分兩份同時跑）、改 `api/` 或 `rust-toolchain.toml` 才跑後端（後端測試分五份同時跑，每份只編譯自己要跑的測試，格式與 clippy 檢查另外一份），只改文件則全部跳過；Docker 映像在 PR 和 main 上都會建置（和測試同時跑），main 上建好的會推到 GHCR（`ghcr.io/richard880502/manna-dls:<commit>`），PR 的推成 `pr-<編號>`，留給合併後沿用（fork 與 Dependabot 的 PR 只建置、不推）。改到程式時，「Code size」會在該次執行的摘要頁列出各區塊增刪的程式碼和註解行數（只供參考，不擋合併）。
+3. 合併進 `main` 後，如果檔案和 PR 最後一次通過 CI 時**完全相同**，就沿用那次的檢查結果與映像，只把映像裡的 `BUILD_COMMIT` 換成 main 的 commit。其他情況一律重跑相關測試並重建映像：PR 通過後 main 又有別的合併、PR 來自 fork 或 Dependabot、main 需要的檢查 PR 沒跑、查不到結果。想強制全部重跑，在該次執行按「Re-run all jobs」。PR 共用的建置快取（後端測試、clippy、Docker）由另一個 workflow「Warm caches」（`.github/workflows/warm-caches.yml`）在合併後於背景更新，部署不等它，失敗也不影響部署；它跑完前開的 PR 會比較慢。快取不見時，可在 Actions 手動執行它。全過、映像也推上去了，而且這次有改到程式或部署設定，才把該 commit 的映像標成 `deploy`，再把 commit 快轉到 `deploy` 分支；只改文件不會重新部署。只改記憶服務（`memory-sidecar/`）時也會快轉 `deploy`，但不移動映像標籤。
 4. Coolify（manna 主機）監看 **`deploy` 分支**，一有更新就自動部署：照 `docker-compose.yml` 從 GHCR 拉 `ghcr.io/richard880502/manna-dls:deploy`（每次部署都重新拉），主機上不編譯。主服務的 Coolify Watch Paths 設為 `web/**`、`api/**`、`Dockerfile`、`.dockerignore`、`docker-compose.yml`（和 CI 的 `app` 路徑相同）；記憶資源 `manna-memory` 也監看 `deploy`，Watch Paths 是 `memory-sidecar/**`，所以各自只在自己負責的檔案變動時才重新部署。
 5. CI 會等 Coolify 部署完成：有改到主服務就等主服務的部署，只改 `memory-sidecar/` 就等記憶資源的部署；`/api/health` 回報 commit 的檢查只在有改到主服務時才跑。CI 也會用 `coolify-deployments-richard` App 在 GitHub 建立 Deployment 紀錄（repo 首頁右側的 Deployments）。
 
@@ -221,7 +222,7 @@ Actions 設定（Settings → Secrets and variables → Actions）：
 
 `GET /api/health` 回 `{"ok", "db", "commit"}`，`commit` 是正在跑的映像是從哪個 commit 建的，用來確認部署真的上線了。來源依序是：
 
-1. **建置時寫進映像的 `BUILD_COMMIT`**：CI 建映像時把 commit 當 build argument `SOURCE_COMMIT` 傳給 Dockerfile，Dockerfile 最後一層存成 `BUILD_COMMIT`（放最後一層，換 commit 不會讓其他層的快取失效）。
+1. **建置時寫進映像的 `BUILD_COMMIT`**：CI 建映像時把 commit 當 build argument `SOURCE_COMMIT` 傳給 Dockerfile，Dockerfile 最後一層存成 `BUILD_COMMIT`（放最後一層，換 commit 不會讓其他層的快取失效）。沿用 PR 的映像時，CI 只改寫這個值（`reuse_image.sh`），並確認其餘內容和 PR 測過的映像相同。
 2. **執行時的 `SOURCE_COMMIT` 環境變數**（備援）。
 3. 兩者都沒有（或不是 commit hash，例如空字串、`unknown`、`HEAD`）時才回 `"unknown"`。
 
