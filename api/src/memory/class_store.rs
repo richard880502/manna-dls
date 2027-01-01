@@ -223,3 +223,39 @@ fn only_structural_fields() {
     assert_eq!(values["activity_options"], "活動選擇題每題採用 3 個選項");
     assert!(!format!("{values:?}").contains("私人"));
 }
+
+pub async fn sources(state: AppState, t: i64, c: i64, target: String) -> AppResult<Value> {
+    if !crate::memory::class_prep::enabled(&state).await? {
+        return Ok(json!([]));
+    }
+    let rows=sqlx::query_scalar::<_,Value>("WITH latest AS (SELECT details FROM class_memory_events WHERE teacher_id=$1 AND class_id=$2 AND action='retrieve' AND details->>'target'=$3 ORDER BY id DESC LIMIT 1)
+ SELECT jsonb_build_object('id',a.id,'statement',a.statement,'title',m.title,'skip',x.memory_id IS NOT NULL)
+ FROM latest l JOIN class_memory a ON l.details->'used' @> jsonb_build_array(a.id)
+ JOIN materials m ON m.id=a.material_id AND m.teacher_id=$1
+ LEFT JOIN class_memory_skip x ON x.memory_id=a.id AND x.target=$3
+ WHERE a.teacher_id=$1 AND a.class_id=$2 AND a.stopped_at IS NULL AND a.confirmed_at IS NOT NULL").bind(t).bind(c).bind(target).fetch_all(&state.db).await?;
+    Ok(json!(rows))
+}
+#[derive(Deserialize)]
+pub struct Exclusion {
+    id: i64,
+}
+pub async fn skip(
+    state: AppState,
+    t: i64,
+    c: i64,
+    target: String,
+    req: Exclusion,
+) -> AppResult<Value> {
+    if !crate::memory::class_prep::enabled(&state).await? {
+        return Err(AppError::not_found("未啟用"));
+    }
+    let result=sqlx::query("INSERT INTO class_memory_skip(memory_id,target)
+ SELECT a.id,$3 FROM class_memory a WHERE a.teacher_id=$1 AND a.class_id=$2 AND a.id=$4 AND a.stopped_at IS NULL
+ AND EXISTS(SELECT FROM class_memory_events WHERE teacher_id=$1 AND class_id=$2 AND action='retrieve' AND details->>'target'=$3 AND details->'used' @> jsonb_build_array(a.id))
+ ON CONFLICT DO NOTHING").bind(t).bind(c).bind(target).bind(req.id).execute(&state.db).await?;
+    if result.rows_affected() == 0 {
+        return Err(AppError::not_found("找不到來源"));
+    }
+    Ok(json!({"ok":true}))
+}

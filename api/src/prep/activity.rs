@@ -86,7 +86,20 @@ pub(super) async fn activity(
     }
     let request = teacher_request(db, input).await?;
     let mut vars: HashMap<&'static str, String> = HashMap::from([
-        ("class_profile", crate::class_start::for_prompt(&profile)),
+        (
+            "class_profile",
+            crate::class_start::for_prompt(&profile)
+                + &crate::memory::class_prep::lookup(
+                    state,
+                    session.teacher_id,
+                    session.class_id,
+                    m.source.material_id.or(session.material_id),
+                    &request,
+                    format!("prep-{}", session.id),
+                    "activity",
+                )
+                .await,
+        ),
         (
             "teacher_request",
             or_none(&crate::cefr::for_prompt(&request)),

@@ -23,3 +23,22 @@ pub async fn change(
         .await
         .map(Json)
 }
+pub async fn sources(
+    State(state): State<AppState>,
+    teacher: AuthTeacher,
+    ApiPath((c, target)): ApiPath<(i64, String)>,
+) -> AppResult<Json<Value>> {
+    class_store::sources(state, teacher.id(), c, target)
+        .await
+        .map(Json)
+}
+pub async fn skip(
+    State(state): State<AppState>,
+    teacher: AuthTeacher,
+    ApiPath((c, target)): ApiPath<(i64, String)>,
+    ApiJson(req): ApiJson<class_store::Exclusion>,
+) -> AppResult<Json<Value>> {
+    class_store::skip(state, teacher.id(), c, target, req)
+        .await
+        .map(Json)
+}
