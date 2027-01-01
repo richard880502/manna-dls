@@ -96,9 +96,10 @@ pub(super) async fn activity(
                     m.source.material_id.or(session.material_id),
                     &request,
                     format!("prep-{}", session.id),
-                    "activity",
+                    crate::memory::class_relevance::Step::Activity,
                 )
-                .await,
+                .await
+                .text,
         ),
         (
             "teacher_request",

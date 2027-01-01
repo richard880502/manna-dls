@@ -183,10 +183,11 @@ fn memo_of(clean: &CleanPattern) -> PatternMemo {
 /// The progress and the work of the 句型學習單, or of making its step `block` again.
 pub(super) async fn begin_sheet(
     state: &AppState,
-    input: RunInput,
+    mut input: RunInput,
     block: Option<Block>,
     opened: Opened,
 ) {
+    input.pattern_sheet = true;
     let job_id = opened.ids[&JobStep::Pattern];
     let step = Step::new(JobStep::Pattern.as_str(), L_PATTERN);
     begin(state, input, opened, [step], move |mut run, _| async move {

@@ -95,6 +95,17 @@ fn a_confirmed_count_habit_additionally_allows_that_count_only() {
     assert!(item_wellformed(&choice_item(&["One", "Two", "Three", "Four", "Five"]), &six).is_ok());
 }
 
+#[test]
+fn a_class_memory_of_three_options_lets_such_a_question_through() {
+    let three = choice_item(&["One", "Two", "Three"]);
+    let none = OptionHabits::default();
+    assert!(item_wellformed(&three, &none.clone().allowing(None)).is_err());
+    let habits = none.allowing(Some(3));
+    assert!(item_wellformed(&three, &habits).is_ok());
+    assert!(item_wellformed(&choice_item(&["One", "Two", "Three", "Four"]), &habits).is_ok());
+    assert!(item_wellformed(&choice_item(&["One", "Two"]), &habits).is_err());
+}
+
 fn out_item(
     format: &str,
     prompt: &str,

@@ -18,7 +18,7 @@ use serde_json::{json, Value};
 use sqlx::PgPool;
 
 use super::store::{self, Worksheet};
-use super::{Block, Chosen, Content, Level, Output, GEN_OBJECTIVES};
+use super::{Block, BlockKind, Chosen, Content, Level, Output, GEN_OBJECTIVES, GEN_WARMUP};
 use crate::audit::log_usage;
 use crate::error::{AppError, AppResult};
 use crate::materials::detect;
@@ -243,7 +243,30 @@ impl Pipeline {
         }
     }
 
-    async fn begin(self, state: &AppState, input: RunInput, opened: Opened) {
+    /// The kinds of block a whole generation makes; `None` when it works on the stored ones.
+    fn block_kinds(&self, settings: &super::Settings) -> Option<Vec<BlockKind>> {
+        match self {
+            Self::Classic => {
+                let warmup = settings.generation.is_empty() || settings.wants(GEN_WARMUP);
+                let mut kinds = vec![BlockKind::Activity];
+                kinds.extend(warmup.then_some(BlockKind::Warmup));
+                kinds.extend((!settings.skip_exit_ticket).then_some(BlockKind::ExitTicket));
+                Some(kinds)
+            }
+            Self::Template(tpl) => {
+                Some(tpl.content.sections.iter().map(|s| s.block_kind).collect())
+            }
+            Self::Versions => None,
+            Self::Levels | Self::LevelsAndVersions | Self::Words | Self::Pattern => {
+                Some(vec![BlockKind::Activity])
+            }
+        }
+    }
+
+    async fn begin(self, state: &AppState, mut input: RunInput, opened: Opened) {
+        if let Some(kinds) = self.block_kinds(&input.worksheet.settings) {
+            input.block_kinds = kinds;
+        }
         // On the heap: a caller that waits for the run (a prep turn, a lesson kit) would otherwise
         // carry the largest pipeline inside its own future and run out of stack in a debug build.
         match self {
@@ -919,6 +942,18 @@ async fn replace_block(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_first_generation_knows_the_blocks_it_will_make() {
+        use BlockKind::{Activity, ExitTicket, Warmup};
+        let mut settings = crate::worksheet::Settings::default();
+        let kinds = |s: &_| Pipeline::Classic.block_kinds(s).unwrap();
+        assert_eq!(kinds(&settings), [Activity, Warmup, ExitTicket]);
+        settings.generation = vec![GEN_OBJECTIVES.to_string()];
+        settings.skip_exit_ticket = true;
+        assert_eq!(kinds(&settings), [Activity]);
+        assert_eq!(Pipeline::Versions.block_kinds(&settings), None);
+    }
 
     #[test]
     fn budgets_follow_the_size_of_the_request() {

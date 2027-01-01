@@ -253,10 +253,17 @@ pub async fn skip(
         return Err(AppError::not_found("未啟用"));
     }
     let scopes = crate::memory::class_prep::skip_scopes(&state.db, t, &target).await?;
-    // Pressing it again is not an error: the exclusion is simply still there.
-    let result=sqlx::query("INSERT INTO class_memory_skip(memory_id,target)
- SELECT a.id,x FROM class_memory a,unnest($5::text[]) x WHERE a.teacher_id=$1 AND a.class_id=$2 AND a.id=$4 AND a.stopped_at IS NULL
+    // Pressing it again is not an error: the exclusion is simply still there. The sources list
+    // shows what was used then, so it may offer a wording edited since: the exclusion follows
+    // the edits to the current one. An edit has no worksheet version, and takes over its own
+    // material's scope; a newly confirmed record is a new decision and is not followed.
+    let result=sqlx::query("WITH RECURSIVE wording(id) AS (
+ SELECT a.id FROM class_memory a WHERE a.teacher_id=$1 AND a.class_id=$2 AND a.id=$4 AND a.stopped_at IS NULL
  AND EXISTS(SELECT FROM class_memory_events WHERE teacher_id=$1 AND class_id=$2 AND action='retrieve' AND details->>'target'=$3 AND details->'used' @> jsonb_build_array(a.id))
+ UNION
+ SELECT n.id FROM wording w JOIN class_memory_scope s ON s.memory_id=w.id AND s.material_id IS NOT NULL
+ JOIN class_memory_scope r ON r.id=s.replaced_by JOIN class_memory n ON n.id=r.memory_id AND n.version_id IS NULL)
+ INSERT INTO class_memory_skip(memory_id,target) SELECT w.id,x FROM wording w,unnest($5::text[]) x
  ON CONFLICT (memory_id,target) DO UPDATE SET target=excluded.target").bind(t).bind(c).bind(target).bind(req.id).bind(scopes).execute(&state.db).await?;
     if result.rows_affected() == 0 {
         return Err(AppError::not_found("找不到來源"));

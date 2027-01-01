@@ -8,6 +8,7 @@ use sqlx::PgPool;
 
 use crate::ai::pipeline::{AiContextItem, ContextList};
 use crate::error::AppResult;
+use crate::memory::class_relevance::{Part, Step};
 use crate::objectives::LABEL_COMBINED;
 use crate::progress::{self, Tracker};
 use crate::teaching_context::{owned_lesson, resolved_profile, track_label};
@@ -17,7 +18,7 @@ use crate::vocabulary;
 use crate::worksheet::checks::{self, Candidate};
 use crate::worksheet::schemas::RawExitItem;
 use crate::worksheet::store::{self, Worksheet};
-use crate::worksheet::{student_tasks, ClassDesign, Content, Objective, ANSWER_FORMATS};
+use crate::worksheet::{student_tasks, BlockKind, ClassDesign, Content, Objective, ANSWER_FORMATS};
 use crate::AppState;
 
 use super::{key_word_candidates, mark_outcome, Close, MAX_CANDIDATES, REQUEST_HEADING};
@@ -40,6 +41,11 @@ pub struct RunInput {
     /// The 單元想法 (CoRe) the blocks are designed with; `None` without a unit
     /// ([`unit_core::unit_of_worksheet`]) or without an answer.
     pub core: Option<WorksheetCore>,
+    /// The kinds of block this run's worksheet has: its enabled blocks, or what a whole
+    /// generation is about to make (`Pipeline::block_kinds`; the stored sheet is still empty).
+    pub block_kinds: Vec<BlockKind>,
+    /// Whether the run writes a 句型學習單 (`pattern_sheet::begin_sheet`).
+    pub pattern_sheet: bool,
 }
 
 impl RunInput {
@@ -64,6 +70,13 @@ impl RunInput {
         let core_unit = unit_core::unit_of_worksheet(db, ws.id).await?;
         let core = unit_core::for_worksheet(db, teacher_id, core_unit).await?;
         Ok(RunInput {
+            block_kinds: content
+                .blocks
+                .iter()
+                .filter(|b| b.enabled)
+                .map(|b| b.kind)
+                .collect(),
+            pattern_sheet: false,
             content,
             track: track.to_string(),
             class_profile: profile.text.clone(),
@@ -77,7 +90,7 @@ impl RunInput {
 }
 
 pub(super) struct Run {
-    class_memory: String,
+    pub(super) class_memory: crate::memory::class_prep::Carried,
     pub(super) state: AppState,
     pub(super) input: RunInput,
     pub(super) run_no: i32,
@@ -192,6 +205,20 @@ impl Run {
             progress.skip(progress::PICTURES).await;
         }
         progress.done(progress::READ).await;
+        let parts: Vec<Part> = input
+            .block_kinds
+            .iter()
+            .map(|kind| match kind {
+                BlockKind::Warmup => Part::Warmup,
+                BlockKind::Activity => Part::Activity,
+                BlockKind::ExitTicket => Part::ExitTicket,
+            })
+            .collect();
+        let memory_step = if input.pattern_sheet {
+            Step::PatternSheet(&parts)
+        } else {
+            Step::Worksheet(&parts)
+        };
         Ok(Self {
             class_memory: crate::memory::class_prep::lookup(
                 state,
@@ -200,7 +227,7 @@ impl Run {
                 input.worksheet.material.source.material_id,
                 &input.worksheet.request,
                 format!("sheet-{}", input.worksheet.id),
-                "worksheet",
+                memory_step,
             )
             .await,
             class_design: input
@@ -237,7 +264,7 @@ impl Run {
                 d.steps_zh, d.grouping_zh, d.share_zh
             ));
         }
-        text.push_str(&self.class_memory);
+        text.push_str(&self.class_memory.text);
         text
     }
 

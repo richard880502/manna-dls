@@ -9,10 +9,12 @@ use axum::{http::StatusCode, routing::post, Json, Router};
 use common::fixtures::{last_turn, passage};
 use manna_api::embedding::{fake_embedding, Embedder, EmbeddingConfig, EmbeddingProviderKind};
 use manna_api::memory::class_prep::{lookup, render};
+use manna_api::memory::class_relevance::{Part, Step};
 use serde_json::{json, Value};
 
-const STATEMENT: &str = "活動選擇題採用七個選項";
-const CHAT: &str = "第一段要注意什麼？ FAKE_CHAT_ASK";
+const STATEMENT: &str = "活動選擇題每題採用 7 個選項";
+/// Asks about the very thing the memory is about: a chat still gets none.
+const CHAT: &str = "選擇題每題要放幾個選項？ FAKE_CHAT_ASK";
 
 async fn switches(app: &common::TestApp, body: Value) {
     let pi = app.pi_token().await;
@@ -65,10 +67,10 @@ async fn session(app: &common::TestApp, token: &str, class: i64, material: i64) 
 
 /// Sends a turn and returns it, finished.
 async fn turn(app: &common::TestApp, token: &str, session: i64, kind: &str) -> Value {
-    let request = if kind == "chat" {
-        CHAT
-    } else {
-        "請設計給這個班的內容"
+    let request = match kind {
+        "chat" => CHAT,
+        "activity" => "請設計一個有選擇題的活動，每題要有選項",
+        _ => "請設計給這個班的內容",
     };
     let done = app
         .add_turn(token, session, json!({"kind":kind,"request":request}))
@@ -162,7 +164,7 @@ async fn an_exclusion_lasts_for_the_preparation_and_off_changes_no_prompt() {
     let (_, sheet) = worksheet(&app, &token, plain).await;
 
     // A confirmed memory, every switch on but the one of this stage: not one byte differs.
-    let id = remember(&app, t, class, material, "options", STATEMENT).await;
+    let id = remember(&app, t, class, material, "activity_options", STATEMENT).await;
     switches(&app, json!({"enabled":true,"class_memory":true})).await;
     turn(&app, &token, prep, "chat").await;
     assert_eq!(sent(&app, "prep_chat").await, chat);
@@ -171,71 +173,106 @@ async fn an_exclusion_lasts_for_the_preparation_and_off_changes_no_prompt() {
     let off = session(&app, &token, class, material).await;
     assert_eq!(worksheet(&app, &token, off).await.1, sheet);
 
-    // On: the same prompts with the block added, and nothing else.
+    // On: a chat and an activity get nothing, whatever they ask about, byte for byte what is sent
+    // while the switch is off. The event says the rule left the memory out.
     switches(&app, json!({"enabled":true,"class_memory_prep":true})).await;
-    let block = render(&[(id, STATEMENT.to_string())]);
-    turn(&app, &token, prep, "chat").await;
-    let with_memory = sent(&app, "prep_chat").await;
-    assert!(with_memory.contains(&block), "{with_memory}");
-    assert_eq!(without(&with_memory, &block), chat);
-    turn(&app, &token, prep, "activity").await;
-    let with_memory = sent(&app, "prep_activity").await;
-    assert!(with_memory.contains(&block), "{with_memory}");
-    assert_eq!(without(&with_memory, &block), activity);
-
-    // 「這次不要用」, pressed twice: the second press is no error.
     let target = format!("prep-{prep}");
+    for (kind, module, before) in [
+        ("chat", "prep_chat", &chat),
+        ("activity", "prep_activity", &activity),
+    ] {
+        turn(&app, &token, prep, kind).await;
+        assert_eq!(&sent(&app, module).await, before);
+        let (_, details) = event(&app, &target, kind, 0).await;
+        assert_eq!(details["status"], "not_relevant", "{details}");
+        assert_eq!(details["found"], json!([id]), "{details}");
+        assert_eq!(details["not_relevant"], json!([id]), "{details}");
+        assert_eq!(details["removed"], json!([]), "{details}");
+        assert_eq!(details["used"], json!([]), "{details}");
+    }
+
+    // A worksheet gets the same prompts with the block added, and nothing else.
+    let block = render(&[(id, STATEMENT.to_string())]);
+    let (made, prompts) = worksheet(&app, &token, off).await;
+    assert!(prompts.iter().any(|p| p.contains(&block)), "{prompts:?}");
+    let other = session(&app, &token, class, material).await;
+    let (sheet_id, prompts) = worksheet(&app, &token, other).await;
+    assert_ne!(made, sheet_id);
+    assert!(prompts.iter().any(|p| p.contains(&block)), "{prompts:?}");
+    let stripped: Vec<String> = prompts.iter().map(|p| without(p, &block)).collect();
+    assert_eq!(stripped, sheet);
+
+    // 「這次不要用」 on the worksheet, pressed twice: the second press is no error.
+    let target = format!("sheet-{sheet_id}");
+    let (seen, details) = event(&app, &target, "worksheet", 0).await;
+    assert_eq!(details["status"], "selected", "{details}");
     let path = format!("/api/classes/{class}/memory/{target}");
-    let (seen, _) = event(&app, &target, "activity", 0).await;
+    let (_, sources) = app.get(&path, Some(&token)).await;
+    assert_eq!(sources[0]["skip"], false, "{sources}");
     for _ in 0..2 {
         let (s, v) = app.post(&path, Some(&token), json!({"id":id})).await;
         assert_eq!(s, StatusCode::OK, "{v}");
     }
+    let (_, sources) = app.get(&path, Some(&token)).await;
+    assert_eq!(sources[0]["skip"], true, "{sources}");
 
-    // One more chat message, then an activity, then a worksheet: none gets it back. The events
-    // show it was found and left out, not that the lookup failed.
+    // It holds for the conversation the worksheet belongs to: a chat message, an activity, then
+    // another worksheet. The events show it was found and left out, not that the lookup failed.
     let left_out = |details: &Value| {
         assert_eq!(details["status"], "no_match", "{details}");
         assert_eq!(details["found"], json!([id]), "{details}");
         assert_eq!(details["removed"], json!([id]), "{details}");
     };
-    turn(&app, &token, prep, "chat").await;
-    assert_eq!(sent(&app, "prep_chat").await, chat);
-    left_out(&event(&app, &target, "chat", seen).await.1);
-    turn(&app, &token, prep, "activity").await;
-    assert_eq!(sent(&app, "prep_activity").await, activity);
-    left_out(&event(&app, &target, "activity", seen).await.1);
-    let (made, prompts) = worksheet(&app, &token, prep).await;
+    let target = format!("prep-{other}");
+    for kind in ["chat", "activity"] {
+        turn(&app, &token, other, kind).await;
+        left_out(&event(&app, &target, kind, seen).await.1);
+    }
+    let (made, prompts) = worksheet(&app, &token, other).await;
     assert!(
         prompts.iter().all(|p| !p.contains(STATEMENT)),
         "{prompts:?}"
     );
-    left_out(
-        &event(&app, &format!("sheet-{made}"), "worksheet", seen)
-            .await
-            .1,
-    );
-
-    // Another preparation for the same class still uses it, in its worksheet too.
-    let other = session(&app, &token, class, material).await;
-    assert!(sent(&app, "prep_chat").await.contains(&block));
-    let (made, prompts) = worksheet(&app, &token, other).await;
-    assert!(prompts.iter().any(|p| p.contains(&block)), "{prompts:?}");
-    let stripped: Vec<String> = prompts.iter().map(|p| without(p, &block)).collect();
-    assert_eq!(stripped, sheet);
-
-    // Pressed on the worksheet, it holds for the conversation the worksheet belongs to.
     let target = format!("sheet-{made}");
-    event(&app, &target, "worksheet", seen).await;
-    let path = format!("/api/classes/{class}/memory/{target}");
-    let (_, sources) = app.get(&path, Some(&token)).await;
-    assert_eq!(sources[0]["skip"], false, "{sources}");
-    let (s, v) = app.post(&path, Some(&token), json!({"id":id})).await;
-    assert_eq!(s, StatusCode::OK, "{v}");
-    let (_, sources) = app.get(&path, Some(&token)).await;
-    assert_eq!(sources[0]["skip"], true, "{sources}");
-    turn(&app, &token, other, "chat").await;
-    assert!(!sent(&app, "prep_chat").await.contains(STATEMENT));
+    left_out(&event(&app, &target, "worksheet", seen).await.1);
+
+    // Another preparation for the same class still uses it.
+    let (_, prompts) = worksheet(&app, &token, prep).await;
+    assert!(prompts.iter().any(|p| p.contains(&block)), "{prompts:?}");
+}
+
+/// A 句型學習單 always has four options, so it gets the class's other memories but no option count.
+#[tokio::test]
+async fn a_pattern_sheet_gets_no_option_count() {
+    let app = test_app!();
+    let (token, t) = app.teacher_with_id("T-PREP-PATTERN", "general").await;
+    let class = app.create_class(&token, "高一仁", "").await;
+    let material = app
+        .paste_id(&token, "The Umbrella Stand", &passage(""))
+        .await;
+    switches(
+        &app,
+        json!({"enabled":true,"class_memory":true,"class_memory_prep":true}),
+    )
+    .await;
+    let options = remember(&app, t, class, material, "activity_options", STATEMENT).await;
+    let text = "活動區塊共 6 題";
+    let items = remember(&app, t, class, material, "activity", text).await;
+    let made = app
+        .create_prep_session(
+            &token,
+            json!({"kind":"pattern","class_id":class,"material_id":material,"options":{"pattern":{
+                "pattern":"found that","form":"found that + clause","meaning":"learned a fact",
+                "function":"report what someone learned","approach":"rule_first"}}}),
+        )
+        .await;
+    let turn = last_turn(&app.wait_session(&token, made["id"].as_i64().unwrap()).await);
+    assert_eq!(turn["status"], "done", "{turn}");
+    let id = turn["worksheet"]["id"].as_i64().unwrap();
+    app.wait_worksheet(&token, id).await;
+    let (_, details) = event(&app, &format!("sheet-{id}"), "worksheet", 0).await;
+    assert_eq!(details["used"], json!([items]), "{details}");
+    assert_eq!(details["not_relevant"], json!([options]), "{details}");
 }
 
 fn provider(base_url: String) -> Arc<Embedder> {
@@ -261,8 +298,8 @@ async fn without_a_query_vector_the_newest_memories_come_first() {
         json!({"enabled":true,"class_memory":true,"class_memory_prep":true}),
     )
     .await;
-    let (close, newest) = ("選擇題採用三個選項", "暖身活動安排五分鐘");
-    for (setting, text) in [("options", close), ("warmup", newest)] {
+    let (close, newest) = ("活動選擇題每題採用 3 個選項", "暖身選擇題每題採用 5 個選項");
+    for (setting, text) in [("activity_options", close), ("warmup_options", newest)] {
         let id = remember(&app, t, class, material, setting, text).await;
         sqlx::query("UPDATE class_memory SET embedding=$2::vector,model='test-model' WHERE id=$1")
             .bind(id)
@@ -277,7 +314,7 @@ async fn without_a_query_vector_the_newest_memories_come_first() {
         .route(
             "/ok/embeddings",
             post(|| async {
-                Json(json!({"data":[{"index":0,"embedding":fake_embedding("選擇題採用三個選項", 16)}]}))
+                Json(json!({"data":[{"index":0,"embedding":fake_embedding(close, 16)}]}))
             }),
         )
         .route(
@@ -307,10 +344,11 @@ async fn without_a_query_vector_the_newest_memories_come_first() {
             Some(material),
             "設計選擇題",
             target.clone(),
-            "chat",
+            Step::Worksheet(&[Part::Warmup, Part::Activity]),
         )
-        .await;
-        let (_, details) = event(&app, &target, "chat", 0).await;
+        .await
+        .text;
+        let (_, details) = event(&app, &target, "worksheet", 0).await;
         assert_eq!(details["ranking"], ranking, "{details}");
         assert_eq!(details["status"], "selected", "{details}");
         assert!(details["ms"].as_u64().unwrap() <= 550, "{details}");

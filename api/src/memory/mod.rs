@@ -3,6 +3,7 @@
 pub mod answer;
 pub mod candidates;
 pub mod class_prep;
+pub mod class_relevance;
 pub(crate) mod class_store;
 
 pub mod detect;
@@ -250,6 +251,14 @@ impl OptionHabits {
             choice_options: options,
             matching_pairs: count("matching_pairs"),
         }
+    }
+
+    /// The same habits, with 選擇題 of `count` options allowed too.
+    pub fn allowing(mut self, count: Option<usize>) -> Self {
+        self.choice_options.extend(count);
+        self.choice_options.sort_unstable();
+        self.choice_options.dedup();
+        self
     }
 }
 
