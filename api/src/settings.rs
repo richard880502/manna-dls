@@ -74,13 +74,6 @@ pub async fn route_choice_enabled(db: &PgPool) -> sqlx::Result<bool> {
     flag(db, ROUTE_CHOICE_ENABLED, true).await
 }
 
-/// Body of a PUT that flips one switch.
-#[derive(serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct EnabledSwitch {
-    pub enabled: bool,
-}
-
 async fn get(db: &PgPool, key: &str) -> sqlx::Result<Option<Value>> {
     sqlx::query_scalar("SELECT value FROM app_settings WHERE key = $1")
         .bind(key)
