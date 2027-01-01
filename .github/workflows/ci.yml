@@ -15,6 +15,10 @@ concurrency:
 # cache, which every PR can read (PR-only GHA caches are isolated to that PR's merge ref), and
 # pushes the image to GHCR (ghcr.io/<repo>:<commit>). Once the tests pass, the deploy job tags
 # that image `deploy` and Coolify pulls it: nothing is compiled on the production host.
+#
+# Merging a PR whose last run tested exactly the files now on main does not test them again: main
+# reuses that run's results and its image (reuse_pr_checks.py decides; any doubt is a full run).
+# "Re-run all jobs" on main always runs everything.
 jobs:
   changes:
     name: Detect changed paths
@@ -22,7 +26,10 @@ jobs:
     permissions:
       contents: read
       pull-requests: read   # paths-filter lists PR files through the API
+      actions: read         # reuse_pr_checks.py reads the PR's CI run
     outputs:
+      reuse: ${{ steps.reuse.outputs.reuse }}
+      image: ${{ steps.reuse.outputs.image }}
       web: ${{ steps.filter.outputs.web }}
       api: ${{ steps.filter.outputs.api }}
       app: ${{ steps.filter.outputs.app }}
@@ -63,11 +70,24 @@ jobs:
               - 'memory-sidecar/**'
             ci:
               - '.github/workflows/**'
+              - '.github/scripts/**'
+      - name: Test the script that decides about reuse
+        if: steps.filter.outputs.ci == 'true'
+        run: python3 -m unittest discover -s .github/scripts
+      - name: Did the pull request already test these files?
+        id: reuse
+        if: github.event_name == 'push' && github.run_attempt == 1
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NEEDS: ${{ toJSON(steps.filter.outputs) }}
+        run: python3 .github/scripts/reuse_pr_checks.py --needs "$NEEDS" | tee -a "$GITHUB_OUTPUT"
 
   web:
     name: Web (lint, typecheck, test, build)
     needs: [changes]
-    if: needs.changes.outputs.web == 'true' || needs.changes.outputs.ci == 'true'
+    if: >-
+      needs.changes.outputs.reuse != 'true' &&
+      (needs.changes.outputs.web == 'true' || needs.changes.outputs.ci == 'true')
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -92,7 +112,9 @@ jobs:
   api-lint:
     name: API (fmt, clippy)
     needs: [changes]
-    if: needs.changes.outputs.api == 'true' || needs.changes.outputs.ci == 'true'
+    if: >-
+      needs.changes.outputs.reuse != 'true' &&
+      (needs.changes.outputs.api == 'true' || needs.changes.outputs.ci == 'true')
     runs-on: ubuntu-latest
     env:
       CARGO_TERM_COLOR: always
@@ -114,7 +136,9 @@ jobs:
   api:
     name: API tests (${{ matrix.part }}/5)
     needs: [changes]
-    if: needs.changes.outputs.api == 'true' || needs.changes.outputs.ci == 'true'
+    if: >-
+      needs.changes.outputs.reuse != 'true' &&
+      (needs.changes.outputs.api == 'true' || needs.changes.outputs.ci == 'true')
     runs-on: ubuntu-latest
     strategy:
       # One failing part must not hide failures in the others.
@@ -195,7 +219,9 @@ jobs:
   memory:
     name: Graphiti adapter (contract and real database)
     needs: [changes]
-    if: needs.changes.outputs.memory == 'true' || needs.changes.outputs.ci == 'true'
+    if: >-
+      needs.changes.outputs.reuse != 'true' &&
+      (needs.changes.outputs.memory == 'true' || needs.changes.outputs.ci == 'true')
     runs-on: ubuntu-latest
     services:
       falkordb:
@@ -262,23 +288,40 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      packages: write   # main pushes the image to GHCR with the workflow's own token
+      packages: write   # pushes the image to GHCR with the workflow's own token
+    env:
+      IMAGE: ghcr.io/${{ github.repository }}
+      # A PR's image is kept for main to reuse. Forks and Dependabot have a read-only token: their
+      # PRs only check that the image builds, and main builds it again.
+      PUBLISH: >-
+        ${{ github.event_name == 'push' ||
+        (github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@v3
       - name: Log in to GHCR
-        if: github.event_name == 'push'
+        if: env.PUBLISH == 'true'
         uses: docker/login-action@v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      # If this fails, the image is built from source below.
+      - name: Reuse the image the pull request tested
+        id: reuse
+        if: needs.changes.outputs.reuse == 'true'
+        continue-on-error: true
+        env:
+          TESTED: ${{ needs.changes.outputs.image }}
+        run: .github/scripts/reuse_image.sh "$TESTED" "$IMAGE:$GITHUB_SHA" "$GITHUB_SHA"
       - uses: docker/build-push-action@v6
+        id: build
+        if: steps.reuse.outcome != 'success'
         with:
           context: .
-          # PRs only check that the image builds; main publishes it, tagged with the commit.
-          push: ${{ github.event_name == 'push' }}
-          tags: ghcr.io/${{ github.repository }}:${{ github.sha }}
+          # Main's image is tagged with its commit; a PR has one tag, moved by each run.
+          push: ${{ env.PUBLISH == 'true' }}
+          tags: ${{ env.IMAGE }}:${{ github.event_name == 'push' && github.sha || format('pr-{0}', github.event.number) }}
           # Baked in as BUILD_COMMIT and reported by /api/health.
           build-args: SOURCE_COMMIT=${{ github.sha }}
           labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
@@ -287,6 +330,18 @@ jobs:
           # just the final runtime image.
           cache-from: type=gha,scope=manna-image
           cache-to: ${{ github.event_name == 'push' && 'type=gha,scope=manna-image,mode=max' || '' }}
+      # Which files this image was built from, for reuse_pr_checks.py on main.
+      - name: Record what was built
+        if: github.event_name == 'pull_request' && env.PUBLISH == 'true'
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: jq -n --arg tree "$(git rev-parse 'HEAD^{tree}')" --arg digest "$DIGEST" '{$tree, $digest}' | tee tested-image.json
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'pull_request' && env.PUBLISH == 'true'
+        with:
+          name: tested-image
+          path: tested-image.json
+          overwrite: true   # a re-run of this job
 
   # Deployment flow (development happens through PRs; see README):
   #   1. A fully green run on main fast-forwards the `deploy` branch (GITHUB_TOKEN).
