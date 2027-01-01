@@ -75,30 +75,29 @@ async fn enabled(state: &AppState) -> AppResult<bool> {
     Ok(settings::teacher_memory_enabled(&state.db).await?
         && settings::flag(&state.db, "class_memory", false).await?)
 }
+/// With the switch off nothing is offered, but what is stored can still be seen and removed.
 pub async fn list(state: AppState, t: i64, c: i64) -> AppResult<Value> {
-    if !enabled(&state).await? {
-        return Ok(Value::Null);
-    }
-
+    let enabled = enabled(&state).await?;
     let rows=sqlx::query_scalar::<_,Value>("SELECT jsonb_build_object('id',a.id,'statement',a.statement,'title',m.title,'pending',a.confirmed_at IS NULL)
  FROM class_memory a JOIN materials m ON m.id=a.material_id AND m.teacher_id=$1
  JOIN classes k ON k.id=a.class_id AND k.teacher_id=$1 AND k.archived_at IS NULL
  WHERE a.teacher_id=$1 AND a.class_id=$2 AND a.stopped_at IS NULL AND
- ((a.confirmed_at IS NULL AND a.expires_at>clock_timestamp()) OR EXISTS(SELECT FROM class_memory_scope s WHERE s.memory_id=a.id AND s.invalid_at IS NULL))
- ORDER BY a.id DESC").bind(t).bind(c).fetch_all(&state.db).await?;
-    Ok(json!(rows))
+ (($3 AND a.confirmed_at IS NULL AND a.expires_at>clock_timestamp()) OR EXISTS(SELECT FROM class_memory_scope s WHERE s.memory_id=a.id AND s.invalid_at IS NULL))
+ ORDER BY a.id DESC").bind(t).bind(c).bind(enabled).fetch_all(&state.db).await?;
+    Ok(json!({"enabled":enabled,"memories":rows}))
 }
 /// Capture structure at the next preparation, independently of generation.
 pub(crate) async fn prepare(state: &AppState, t: i64, c: i64) -> AppResult<()> {
     if enabled(state).await? {
         let mut tx = state.db.begin().await?;
         lock(&mut tx, t, c).await?;
-        suggest(&mut tx, t, c).await?;
+        suggest(&mut tx, t, c, false).await?;
         tx.commit().await?;
     }
     Ok(())
 }
-async fn suggest(tx: &mut Tx<'_>, t: i64, c: i64) -> AppResult<()> {
+/// `renew` offers an expired suggestion again: only when the teacher asks for it.
+async fn suggest(tx: &mut Tx<'_>, t: i64, c: i64, renew: bool) -> AppResult<()> {
     let source:Option<(i64,i64,Value,Value)>=sqlx::query_as("SELECT v.id,m.id,g.content,v.content FROM worksheets w
  JOIN materials m ON m.id::text=w.material#>>'{source,material_id}' AND m.teacher_id=$1
  JOIN LATERAL (SELECT id,content FROM worksheet_versions WHERE worksheet_id=w.id ORDER BY version_no DESC LIMIT 1) v ON true
@@ -118,7 +117,10 @@ async fn suggest(tx: &mut Tx<'_>, t: i64, c: i64) -> AppResult<()> {
                 continue;
             };
             sqlx::query("INSERT INTO class_memory(teacher_id,class_id,material_id,version_id,setting,statement,occurred_at)
- SELECT $1,$2,$3,id,$5,$6,created_at FROM worksheet_versions WHERE id=$4 ON CONFLICT DO NOTHING").bind(t).bind(c).bind(m).bind(v).bind(key).bind(sentence).execute(&mut **tx).await?;
+ SELECT $1,$2,$3,id,$5,$6,created_at FROM worksheet_versions WHERE id=$4
+ AND NOT EXISTS(SELECT FROM class_memory_dismissed WHERE teacher_id=$1 AND class_id=$2 AND version_id=$4 AND setting=$5)
+ ON CONFLICT (teacher_id,class_id,version_id,setting) DO UPDATE SET expires_at=clock_timestamp()+interval '15 minutes'
+ WHERE $7 AND class_memory.confirmed_at IS NULL AND class_memory.stopped_at IS NULL AND class_memory.expires_at<=clock_timestamp()").bind(t).bind(c).bind(m).bind(v).bind(key).bind(sentence).bind(renew).execute(&mut **tx).await?;
         }
     }
     Ok(())
@@ -147,14 +149,15 @@ pub struct Change {
 }
 pub async fn change(state: AppState, t: i64, c: i64, req: Change) -> AppResult<Value> {
     let invalid = || AppError::bad_request("記憶已過期或無法操作");
-    if !enabled(&state).await? || req.ids.len() > 50 {
+    let removing = matches!(req.action.as_str(), "stop" | "delete");
+    if req.ids.len() > 50 || !(removing || enabled(&state).await?) {
         return Err(invalid());
     }
     let mut tx = state.db.begin().await?;
     lock(&mut tx, t, c).await?;
     let mut confirmed = vec![];
     if req.action == "suggest" && req.ids.is_empty() {
-        suggest(&mut tx, t, c).await?;
+        suggest(&mut tx, t, c, true).await?;
     } else if req.ids.is_empty() {
         return Err(invalid());
     }
@@ -181,6 +184,7 @@ pub async fn change(state: AppState, t: i64, c: i64, req: Change) -> AppResult<V
                 sqlx::query("UPDATE class_memory_scope SET invalid_at=clock_timestamp() WHERE memory_id=$1 AND invalid_at IS NULL").bind(id).execute(&mut *tx).await?;
             }
             "delete" => {
+                sqlx::query("INSERT INTO class_memory_dismissed(teacher_id,class_id,version_id,setting) SELECT teacher_id,class_id,version_id,setting FROM class_memory WHERE id=$1 AND version_id IS NOT NULL ON CONFLICT DO NOTHING").bind(id).execute(&mut *tx).await?;
                 sqlx::query("DELETE FROM class_memory WHERE id=$1")
                     .bind(id)
                     .execute(&mut *tx)

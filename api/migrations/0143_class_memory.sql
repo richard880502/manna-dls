@@ -39,19 +39,22 @@ CREATE TABLE class_memory_events (
  details jsonb NOT NULL,
  created_at timestamptz NOT NULL DEFAULT clock_timestamp()
 );
+-- What a teacher deleted, without its text, so the same worksheet version does not offer it again.
+CREATE TABLE class_memory_dismissed (
+ teacher_id bigint NOT NULL REFERENCES teachers ON DELETE CASCADE,
+ class_id bigint NOT NULL REFERENCES classes ON DELETE CASCADE,
+ version_id bigint NOT NULL REFERENCES worksheet_versions ON DELETE CASCADE,
+ setting text NOT NULL,
+ PRIMARY KEY (teacher_id,class_id,version_id,setting)
+);
+-- Archiving a class keeps its memories: they are unused until the class is restored.
 CREATE FUNCTION purge_class_memory() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
- IF TG_TABLE_NAME='classes' THEN
-   DELETE FROM class_memory WHERE class_id=NEW.id;
-   DELETE FROM class_memory_events WHERE class_id=NEW.id;
- ELSE
-   DELETE FROM class_memory WHERE teacher_id=NEW.id;
-   DELETE FROM class_memory_events WHERE teacher_id=NEW.id;
- END IF;
+ DELETE FROM class_memory WHERE teacher_id=NEW.id;
+ DELETE FROM class_memory_events WHERE teacher_id=NEW.id;
+ DELETE FROM class_memory_dismissed WHERE teacher_id=NEW.id;
  RETURN NEW;
 END $$;
-CREATE TRIGGER archive_memory AFTER UPDATE OF archived_at ON classes
- FOR EACH ROW WHEN (NEW.archived_at IS NOT NULL) EXECUTE FUNCTION purge_class_memory();
 CREATE TRIGGER erase_memory AFTER UPDATE OF deleted_at ON teachers
  FOR EACH ROW WHEN (NEW.deleted_at IS NOT NULL) EXECUTE FUNCTION purge_class_memory();
 

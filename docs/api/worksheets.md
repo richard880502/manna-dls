@@ -2382,7 +2382,9 @@ Phase 1 的確認／修改／停止使用與不可覆寫歷程，以及 Phase 2 
 | `GET /api/me/memories/candidates` | 對話中偵測到、等老師回答的建議（15 分鐘內；研究開關關閉時是空的）：`{candidates: [{id, kind, scope, statement, replaces_id, replaces_statement, source, prep_session_id, prep_turn_id, worksheet_id, proposal_id, created_at, expires_at, intro}]}`；可加 `prep_session_id` 或 `worksheet_id` 篩選。`source` 為 `prep_turn`、`block_revise` 或 `worksheet_request` |
 | `POST /api/me/memories/candidates/{id}/shown` | 頁面已顯示這則建議（研究紀錄 `memory_candidate_shown`，只記一次） |
 | `DELETE /api/me/memories/{id}` | 停止使用（只標失效） |
-| `GET`／`PUT /api/admin/memory-settings` | PI；`{enabled, wide_detection?}`，兩者預設 false，省略後者維持原值，切換寫 `usage_logs` |
+| `GET`／`PUT /api/admin/memory-settings` | PI；`{enabled, wide_detection?, class_memory?}`，都預設 false，省略後兩者維持原值，切換寫 `usage_logs` |
+| `GET /api/classes/{id}/memory` | 班級與教材記憶：`{enabled, memories: [{id, statement, title, pending}]}`；`enabled` 是總開關與 class_memory 都開啟，關閉時只列已確認的；封存的班級是空的 |
+| `POST /api/classes/{id}/memory` | `{action, ids?, statement?}` → `{ok: true}`；`suggest`（不帶 `ids`）從最近一份學習單列出候選，含已過期的；`confirm`、`stop`、`delete` 一次最多 50 則；`edit` 一則加 `statement`（含個資 400）。過期、無法操作或開關關閉 400，但 `stop`、`delete` 關閉時仍可用；班級已封存或不是本人的 404 |
 | `GET /api/admin/memory-index` | PI；`{pending, failed, graph_enabled, providers_ready, compatible, sidecar}`，未設定索引時計數為 0 |
 | `POST /api/admin/memory-index/rebuild` | PI；從正本完整重建（一般變更只索引被改的習慣） |
 
