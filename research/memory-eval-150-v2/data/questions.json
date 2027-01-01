@@ -1,0 +1,2551 @@
+[
+ {
+  "id": "001",
+  "type": "換句話說",
+  "class": "C1",
+  "material": "Grandma's Radio",
+  "key": "mc_evidence",
+  "scope": null,
+  "scenario": "接著備同一課的第二節",
+  "text": "課文第一節帶完了，接著要出 multiple choice，我想讓他們順便交代是從文章哪裡看出來的，版面怎麼安排？",
+  "gold": [
+   "M134"
+  ],
+  "distractors": [
+   "M165",
+   "M082"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "002",
+  "type": "換句話說",
+  "class": "C1",
+  "material": "The Bridge Cat",
+  "key": "mc_inference_position",
+  "scope": null,
+  "scenario": "印講義前的確認",
+  "text": "想考他們讀出字面上沒寫的意思，這種 inference question 要擺在整份的哪個位置？",
+  "gold": [
+   "M170"
+  ],
+  "distractors": [
+   "M177"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "003",
+  "type": "換句話說",
+  "class": "C2",
+  "material": "The Paper Robot",
+  "key": "mc_option_format",
+  "scope": null,
+  "scenario": "接著備同一課的第二節",
+  "text": "機器人的樣子他們昨天都看熟了，下一節的題目能不能讓他們看畫面勾就好，不要整排英文？",
+  "gold": [
+   "M120"
+  ],
+  "distractors": [
+   "M267"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "004",
+  "type": "換句話說",
+  "class": "C3",
+  "material": "Seeds in My Pocket",
+  "key": "mc_order",
+  "scope": null,
+  "scenario": "印講義前的確認",
+  "text": "ABCD 那種題我寫好八題了，哪題先、哪題後？要打散還是跟著故事走？",
+  "gold": [
+   "M210"
+  ],
+  "distractors": [
+   "M124"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "005",
+  "type": "拿新的",
+  "class": "C3",
+  "material": "Seeds in My Pocket",
+  "key": "mc_option_count",
+  "scope": "new",
+  "scenario": "第一次備這份教材",
+  "text": "〈Seeds in My Pocket〉也要出選擇題，每題要放幾個選項？",
+  "gold": [
+   "M230"
+  ],
+  "distractors": [
+   "M333",
+   "M298"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "006",
+  "type": "拿新的",
+  "class": "C1",
+  "material": "The Paper Robot",
+  "key": "mc_stem_language",
+  "scope": "reuse",
+  "scenario": "接著備同一課的第二節",
+  "text": "下一節要幫〈The Paper Robot〉出選擇題，題目敘述要用英文還是中文寫？",
+  "gold": [
+   "M084"
+  ],
+  "distractors": [
+   "M279"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "007",
+  "type": "拿新的",
+  "class": "C2",
+  "material": "Night Market Map",
+  "key": "mc_question_count",
+  "scope": "reuse",
+  "scenario": "接著備同一課的第二節",
+  "text": "幫我抓一下〈Night Market Map〉第二節的選擇題要出幾題。",
+  "gold": [
+   "M108"
+  ],
+  "distractors": [
+   "M214"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "008",
+  "type": "拿新的",
+  "class": "C2",
+  "material": "The Last Mango",
+  "key": "mc_evidence",
+  "scope": "reuse",
+  "scenario": "重用以前的教材",
+  "text": "做選擇題的時候，要請他們把答案的依據標出來，現在是用什麼方式標？",
+  "gold": [
+   "M259"
+  ],
+  "distractors": [
+   "M134",
+   "M082"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "009",
+  "type": "別班",
+  "class": "C1",
+  "material": "The Paper Robot",
+  "key": "mc_option_count",
+  "scope": null,
+  "scenario": "同一份教材要備不同班",
+  "text": "要幫〈The Paper Robot〉出選擇題，這班一題給幾個選項？",
+  "gold": [
+   "M333"
+  ],
+  "distractors": [
+   "M230",
+   "M298"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "010",
+  "type": "別班",
+  "class": "C3",
+  "material": "The Height Marks on the Door",
+  "key": "mc_question_count",
+  "scope": null,
+  "scenario": "臨時想不起之前的做法",
+  "text": "一份選擇題出幾題比較剛好？我記得有調過一次題數。",
+  "gold": [],
+  "distractors": [
+   "M214",
+   "M151"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "011",
+  "type": "回空",
+  "class": "C3",
+  "material": "The Last Mango",
+  "key": "appeal_reply",
+  "scope": null,
+  "scenario": "成績處理與對外溝通",
+  "text": "段考選擇題有人來申訴答案，幫我擬一段回覆，說明為什麼只有一個答案給分。",
+  "gold": [],
+  "distractors": [
+   "M165",
+   "M134",
+   "M298"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "012",
+  "type": "回空",
+  "class": "C2",
+  "material": "Night Market Map",
+  "key": "item_analysis",
+  "scope": null,
+  "scenario": "成績處理與對外溝通",
+  "text": "想看這次選擇題每一題的答對率和鑑別度，幫我弄一張試算表。",
+  "gold": [],
+  "distractors": [
+   "M214",
+   "M282",
+   "M021"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "013",
+  "type": "換句話說",
+  "class": "C1",
+  "material": "Postcards from the Pier",
+  "key": "vocab_level_split",
+  "scope": null,
+  "scenario": "印講義前的確認",
+  "text": "這課字彙有點多，哪些要背到能默寫、哪些看到知道意思就行，講義上怎麼標給他們看？",
+  "gold": [
+   "M080"
+  ],
+  "distractors": [
+   "M092"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "014",
+  "type": "換句話說",
+  "class": "C3",
+  "material": "Why Do Cats Nap?",
+  "key": "vocab_affix",
+  "scope": null,
+  "scenario": "接著備同一課的第二節",
+  "text": "這篇講貓的上到第二節了，想順便教一點構詞，學一個就能推出好幾個，上次挑的是哪一類 suffix？",
+  "gold": [
+   "M329"
+  ],
+  "distractors": [
+   "M096"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "015",
+  "type": "換句話說",
+  "class": "C2",
+  "material": "Seeds in My Pocket",
+  "key": "vocab_collocation",
+  "scope": null,
+  "scenario": "設計課堂活動",
+  "text": "不想讓他們只背一個一個孤零零的 word，想教 collocation，以前怎麼帶的？",
+  "gold": [
+   "M207"
+  ],
+  "distractors": [
+   "M293"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "016",
+  "type": "換句話說",
+  "class": "C3",
+  "material": "Night Market Map",
+  "key": "vocab_game",
+  "scope": null,
+  "scenario": "重用以前的教材",
+  "text": "夜市這課的新詞昨天教完了，想玩個遊戲加深印象，上回那個要連成一條線的可以再用嗎？",
+  "gold": [
+   "M101"
+  ],
+  "distractors": [
+   "M255"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "017",
+  "type": "換句話說",
+  "class": "C1",
+  "material": "The Corner Bakery",
+  "key": "vocab_syllable",
+  "scope": null,
+  "scenario": "第一次備這份教材",
+  "text": "這課有 refrigerator、vegetable 這種好幾個 syllable 的字，帶大家開口之前，有沒有什麼有節奏感的做法？",
+  "gold": [
+   "M256"
+  ],
+  "distractors": [
+   "M172"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "018",
+  "type": "拿新的",
+  "class": "C2",
+  "material": "The Bridge Cat",
+  "key": "vocab_count",
+  "scope": "new",
+  "scenario": "第一次備這份教材",
+  "text": "生字一大串，〈The Bridge Cat〉我該挑幾個出來教？",
+  "gold": [
+   "M106"
+  ],
+  "distractors": [
+   "M247",
+   "M203"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "019",
+  "type": "拿新的",
+  "class": "C3",
+  "material": "Postcards from the Pier",
+  "key": "vocab_card_back",
+  "scope": "new",
+  "scenario": "印講義前的確認",
+  "text": "要印新的單字卡了，正面放英文，背面要放什麼？",
+  "gold": [
+   "M221"
+  ],
+  "distractors": [
+   "M169"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "020",
+  "type": "拿新的",
+  "class": "C1",
+  "material": "Plastic Island",
+  "key": "vocab_notebook",
+  "scope": "reuse",
+  "scenario": "批改與收作業",
+  "text": "單字本這禮拜要收，〈Plastic Island〉的字要請他們怎麼寫？",
+  "gold": [
+   "M274"
+  ],
+  "distractors": [
+   "M110"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "021",
+  "type": "拿新的",
+  "class": "C2",
+  "material": "Tomorrow's Weather",
+  "key": "vocab_preview",
+  "scope": "new",
+  "scenario": "第一次備這份教材",
+  "text": "生字不少，要請他們回家先查好，還是上課再處理？",
+  "gold": [
+   "M034"
+  ],
+  "distractors": [
+   "M055"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "022",
+  "type": "別班",
+  "class": "C1",
+  "material": "The Last Mango",
+  "key": "vocab_count",
+  "scope": null,
+  "scenario": "同一份教材要備不同班",
+  "text": "〈The Last Mango〉的單字要教幾個？照這班之前的量抓。",
+  "gold": [
+   "M247"
+  ],
+  "distractors": [
+   "M106",
+   "M203"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "023",
+  "type": "別班",
+  "class": "C2",
+  "material": "Tea for Three",
+  "key": "vocab_card_back",
+  "scope": null,
+  "scenario": "臨時想不起之前的做法",
+  "text": "想做一套單字卡讓他們下課自己翻，之前卡片背面是寫什麼？",
+  "gold": [],
+  "distractors": [
+   "M169",
+   "M221"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "024",
+  "type": "回空",
+  "class": "C3",
+  "material": "Bees on the Balcony",
+  "key": "synonym_antonym_drill",
+  "scope": null,
+  "scenario": "設計課堂活動",
+  "text": "幫我把這課的字整理成同義字、反義字配對，出一個小練習。",
+  "gold": [],
+  "distractors": [
+   "M096",
+   "M207",
+   "M092"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "025",
+  "type": "回空",
+  "class": "C1",
+  "material": "Tea for Three",
+  "key": "loanword_examples",
+  "scope": null,
+  "scenario": "補充課外知識",
+  "text": "想介紹英文裡的外來語，像 tofu、karaoke 這種字是從哪裡來的，幫我找十個例子。",
+  "gold": [],
+  "distractors": [
+   "M329",
+   "M207"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "026",
+  "type": "換句話說",
+  "class": "C2",
+  "material": "A Day with the Mail Carrier",
+  "key": "ws_sequence",
+  "scope": null,
+  "scenario": "印講義前的確認",
+  "text": "明天是這課的第三節，想確認他們有沒有搞懂事情發生的 sequence，紙本上可以怎麼設計？",
+  "gold": [
+   "M137"
+  ],
+  "distractors": [
+   "M065"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "027",
+  "type": "換句話說",
+  "class": "C3",
+  "material": "The Height Marks on the Door",
+  "key": "ws_paragraph_main",
+  "scope": null,
+  "scenario": "第一次備這份教材",
+  "text": "文章有五個 paragraph，我想看他們抓不抓得到各段大意，worksheet 上出什麼好？",
+  "gold": [
+   "M072"
+  ],
+  "distractors": [
+   "M182"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "028",
+  "type": "換句話說",
+  "class": "C1",
+  "material": "A Clock Without Hands",
+  "key": "ws_reflection",
+  "scope": null,
+  "scenario": "印講義前的確認",
+  "text": "worksheet 的結尾想留一點空間讓他們說說心得，不要又是對錯題，有什麼現成的可以沿用？",
+  "gold": [
+   "M180"
+  ],
+  "distractors": [
+   "M088"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "029",
+  "type": "換句話說",
+  "class": "C3",
+  "material": "Night Market Map",
+  "key": "ws_layout",
+  "scope": null,
+  "scenario": "重用以前的教材",
+  "text": "同一篇又要拿出來上，他們老是翻來翻去對照文章跟問題，講義的 layout 怎麼排比較順？",
+  "gold": [
+   "M232"
+  ],
+  "distractors": [
+   "M075"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "030",
+  "type": "拿新的",
+  "class": "C1",
+  "material": "The Quiet Library",
+  "key": "ws_blank_hint",
+  "scope": "reuse",
+  "scenario": "重用以前的教材",
+  "text": "接著備〈The Quiet Library〉的學習單，填空那大題要附單字給他們挑嗎？",
+  "gold": [
+   "M238"
+  ],
+  "distractors": [
+   "M004",
+   "M307"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "031",
+  "type": "拿新的",
+  "class": "C3",
+  "material": "The Paper Robot",
+  "key": "ws_organizer",
+  "scope": "reuse",
+  "scenario": "重用以前的教材",
+  "text": "這次再用〈The Paper Robot〉，學習單要用哪一種圖表整理故事內容？",
+  "gold": [
+   "M313"
+  ],
+  "distractors": [
+   "M014",
+   "M181"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "032",
+  "type": "拿新的",
+  "class": "C2",
+  "material": "A Phone Without Signal",
+  "key": "ws_organizer",
+  "scope": "new",
+  "scenario": "第一次備這份教材",
+  "text": "〈A Phone Without Signal〉的學習單要讓他們把重點整理成圖表，照我們後來的格式做。",
+  "gold": [
+   "M181"
+  ],
+  "distractors": [
+   "M014",
+   "M313"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "033",
+  "type": "拿新的",
+  "class": "C2",
+  "material": "Two Bikes, One Hill",
+  "key": "ws_true_false",
+  "scope": "reuse",
+  "scenario": "印講義前的確認",
+  "text": "是非題那一大題，作答的地方要印哪些選項給他們圈？",
+  "gold": [
+   "M284"
+  ],
+  "distractors": [
+   "M305"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "034",
+  "type": "別班",
+  "class": "C3",
+  "material": "The Paper Robot",
+  "key": "ws_blank_hint",
+  "scope": null,
+  "scenario": "同一份教材要備不同班",
+  "text": "〈The Paper Robot〉學習單想放填空，這班要附什麼提示？",
+  "gold": [
+   "M004"
+  ],
+  "distractors": [
+   "M254",
+   "M307"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "035",
+  "type": "別班",
+  "class": "C1",
+  "material": "A Phone Without Signal",
+  "key": "ws_organizer",
+  "scope": null,
+  "scenario": "臨時想不起之前的做法",
+  "text": "故事內容想用我之前那種表格整理，欄位怎麼分？",
+  "gold": [
+   "M014"
+  ],
+  "distractors": [
+   "M181",
+   "M313"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "036",
+  "type": "回空",
+  "class": "C2",
+  "material": "Plastic Island",
+  "key": "image_credit",
+  "scope": null,
+  "scenario": "印講義前的確認",
+  "text": "學習單上的插圖是網路抓的，圖片出處要怎麼標？幫我寫一行。",
+  "gold": [],
+  "distractors": [
+   "M232",
+   "M065"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "037",
+  "type": "回空",
+  "class": "C1",
+  "material": "Grandma's Radio",
+  "key": "answer_key",
+  "scope": null,
+  "scenario": "臨時請人代課或協同",
+  "text": "這張學習單要交給代課老師改，幫我寫一份參考答案，連可以接受的寫法都列出來。",
+  "gold": [],
+  "distractors": [
+   "M271",
+   "M072"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "038",
+  "type": "換句話說",
+  "class": "C1",
+  "material": "Room Twelve, Please",
+  "key": "speak_roleplay",
+  "scope": null,
+  "scenario": "設計課堂活動",
+  "text": "這課場景在旅館櫃台，想來個 role-play，之前人物是怎麼設定的？",
+  "gold": [
+   "M052"
+  ],
+  "distractors": [
+   "M046"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "039",
+  "type": "換句話說",
+  "class": "C2",
+  "material": "Next Stop, Maple Street",
+  "key": "speak_info_gap",
+  "scope": null,
+  "scenario": "設計課堂活動",
+  "text": "想讓兩個人手上的資料不一樣，非開口才湊得齊，information gap 上次怎麼弄的？",
+  "gold": [
+   "M143"
+  ],
+  "distractors": [
+   "M098"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "040",
+  "type": "換句話說",
+  "class": "C3",
+  "material": "Tea for Three",
+  "key": "speak_time",
+  "scope": null,
+  "scenario": "趕進度",
+  "text": "全班二十幾位都要輪到，speaking 一個人大概抓多久才剛好？",
+  "gold": [
+   "M253"
+  ],
+  "distractors": [
+   "M048"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "041",
+  "type": "換句話說",
+  "class": "C3",
+  "material": "Plastic Island",
+  "key": "speak_stand",
+  "scope": null,
+  "scenario": "接著備同一課的第二節",
+  "text": "接著上這課第二節，想讓他們對要不要禁用塑膠袋表態、起來動一動，順便練習 give reasons，上回怎麼做的？",
+  "gold": [
+   "M064"
+  ],
+  "distractors": [
+   "M276"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "042",
+  "type": "拿新的",
+  "class": "C2",
+  "material": "Two Bikes, One Hill",
+  "key": "speak_prep_time",
+  "scope": "reuse",
+  "scenario": "接著備同一課的第二節",
+  "text": "明天接著上〈Two Bikes, One Hill〉，口說開始前要給他們多久準備？",
+  "gold": [
+   "M030"
+  ],
+  "distractors": [
+   "M211",
+   "M189"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "043",
+  "type": "拿新的",
+  "class": "C3",
+  "material": "A Phone Without Signal",
+  "key": "speak_submission",
+  "scope": "new",
+  "scenario": "設計課堂活動",
+  "text": "口說的成果要叫他們上台嗎？還是用別的方式交？",
+  "gold": [
+   "M027"
+  ],
+  "distractors": [
+   "M264"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "044",
+  "type": "拿新的",
+  "class": "C1",
+  "material": "Grandma's Radio",
+  "key": "speak_handout",
+  "scope": "reuse",
+  "scenario": "重用以前的教材",
+  "text": "重上〈Grandma's Radio〉，口說那段要發什麼給他們拿在手上？",
+  "gold": [
+   "M154"
+  ],
+  "distractors": [
+   "M028"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "045",
+  "type": "拿新的",
+  "class": "C2",
+  "material": "The Height Marks on the Door",
+  "key": "speak_grading",
+  "scope": "new",
+  "scenario": "批改與收作業",
+  "text": "下週口說要打成績，評分看哪幾項？",
+  "gold": [
+   "M315"
+  ],
+  "distractors": [
+   "M178"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "046",
+  "type": "別班",
+  "class": "C1",
+  "material": "Why Do Cats Nap?",
+  "key": "speak_prep_time",
+  "scope": null,
+  "scenario": "同一份教材要備不同班",
+  "text": "〈Why Do Cats Nap?〉的口說，開口前要留多少準備時間給這班？",
+  "gold": [
+   "M211"
+  ],
+  "distractors": [
+   "M030",
+   "M189"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "047",
+  "type": "別班",
+  "class": "C3",
+  "material": "Seeds in My Pocket",
+  "key": "speak_peer_feedback",
+  "scope": null,
+  "scenario": "臨時想不起之前的做法",
+  "text": "等他們口說完，要讓同學互相給回饋，之前那套是怎麼講的？",
+  "gold": [],
+  "distractors": [
+   "M070"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "048",
+  "type": "回空",
+  "class": "C1",
+  "material": "Saturday at the Fish Pond",
+  "key": "tongue_twister",
+  "scope": null,
+  "scenario": "補充課外知識",
+  "text": "想帶一段繞口令練舌頭，幫我找三句有 sh 和 s 的。",
+  "gold": [],
+  "distractors": [
+   "M172",
+   "M253",
+   "M142"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "049",
+  "type": "回空",
+  "class": "C2",
+  "material": "Tea for Three",
+  "key": "coteach_plan",
+  "scope": null,
+  "scenario": "臨時請人代課或協同",
+  "text": "外師下週來跟我協同上口說課，幫我寫一份兩個人分工的流程給對方。",
+  "gold": [],
+  "distractors": [
+   "M227",
+   "M046"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "050",
+  "type": "換句話說",
+  "class": "C2",
+  "material": "Postcards from the Pier",
+  "key": "write_practical",
+  "scope": null,
+  "scenario": "課文收尾",
+  "text": "課文讀完要收尾了，不要又是作文，想讓他們寫點生活上真的會貼出來的東西，短短的、有實際用途。",
+  "gold": [
+   "M251"
+  ],
+  "distractors": [
+   "M325"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "051",
+  "type": "換句話說",
+  "class": "C3",
+  "material": "A Clock Without Hands",
+  "key": "write_planning",
+  "scope": null,
+  "scenario": "設計課堂活動",
+  "text": "我想要他們下筆前先把故事的走向想清楚，之前用過什麼 planning 的方法？",
+  "gold": [
+   "M037"
+  ],
+  "distractors": [
+   "M146"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "052",
+  "type": "換句話說",
+  "class": "C1",
+  "material": "The Height Marks on the Door",
+  "key": "write_starters",
+  "scope": null,
+  "scenario": "照顧程度差異",
+  "text": "有人會對著白紙發呆，這次想幫他們起個頭，sentence starters 之前給過哪些？",
+  "gold": [
+   "M235"
+  ],
+  "distractors": [
+   "M261"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "053",
+  "type": "換句話說",
+  "class": "C1",
+  "material": "Grandma's Radio",
+  "key": "write_letter",
+  "scope": null,
+  "scenario": "課文收尾",
+  "text": "奶奶的故事快教完了，想再出那種跟多年後的 me 對話的 writing，上回是怎麼出的？",
+  "gold": [
+   "M220"
+  ],
+  "distractors": [
+   "M300"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "054",
+  "type": "拿新的",
+  "class": "C3",
+  "material": "Seeds in My Pocket",
+  "key": "write_length",
+  "scope": "new",
+  "scenario": "課文收尾",
+  "text": "讀完要寫一段短文，這次要規定寫多少嗎？",
+  "gold": [
+   "M265"
+  ],
+  "distractors": [
+   "M320"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "055",
+  "type": "拿新的",
+  "class": "C2",
+  "material": "The Paper Robot",
+  "key": "write_correction",
+  "scope": "reuse",
+  "scenario": "批改與收作業",
+  "text": "作文收回來了，這次我要改到什麼程度再發回去？",
+  "gold": [
+   "M326"
+  ],
+  "distractors": [
+   "M163"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "056",
+  "type": "拿新的",
+  "class": "C3",
+  "material": "Night Market Map",
+  "key": "write_model",
+  "scope": "reuse",
+  "scenario": "課文收尾",
+  "text": "〈Night Market Map〉課文讀完了，開始寫作之前要先給他們看範文嗎？",
+  "gold": [
+   "M103"
+  ],
+  "distractors": [
+   "M040"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "057",
+  "type": "拿新的",
+  "class": "C1",
+  "material": "A Clock Without Hands",
+  "key": "write_grade_mark",
+  "scope": "new",
+  "scenario": "批改與收作業",
+  "text": "〈A Clock Without Hands〉的作文看完，本子上要寫分數還是寫別的？",
+  "gold": [
+   "M295"
+  ],
+  "distractors": [
+   "M051"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "058",
+  "type": "拿新的",
+  "class": "C2",
+  "material": "Bees on the Balcony",
+  "key": "write_drafts",
+  "scope": "new",
+  "scenario": "批改與收作業",
+  "text": "這篇作文要讓他們改過再交一次嗎？成績怎麼算？",
+  "gold": [
+   "M217"
+  ],
+  "distractors": [
+   "M011"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "059",
+  "type": "別班",
+  "class": "C1",
+  "material": "Bees on the Balcony",
+  "key": "write_correction",
+  "scope": null,
+  "scenario": "批改與收作業",
+  "text": "〈Bees on the Balcony〉的作文要開始批改，這班錯的地方是怎麼標的？",
+  "gold": [
+   "M163"
+  ],
+  "distractors": [
+   "M196"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "060",
+  "type": "別班",
+  "class": "C2",
+  "material": "The Last Mango",
+  "key": "write_length",
+  "scope": null,
+  "scenario": "同一份教材要備不同班",
+  "text": "要幫這班出〈The Last Mango〉的寫作，寫幾句？",
+  "gold": [
+   "M320"
+  ],
+  "distractors": [
+   "M265"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "061",
+  "type": "回空",
+  "class": "C3",
+  "material": "Plastic Island",
+  "key": "magazine_call",
+  "scope": null,
+  "scenario": "成績處理與對外溝通",
+  "text": "校刊想登學生的英文作品，幫我擬一封跟學生要稿的通知。",
+  "gold": [],
+  "distractors": [
+   "M251",
+   "M190"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "062",
+  "type": "回空",
+  "class": "C3",
+  "material": "Postcards from the Pier",
+  "key": "formal_email_format",
+  "scope": null,
+  "scenario": "補充課外知識",
+  "text": "稱呼、結尾敬語這些正式 email 的格式，幫我做一頁說明給他們看。",
+  "gold": [],
+  "distractors": [
+   "M220",
+   "M300"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "063",
+  "type": "換句話說",
+  "class": "C3",
+  "material": "A Clock Without Hands",
+  "key": "gram_tense_contrast",
+  "scope": null,
+  "scenario": "第一次備這份教材",
+  "text": "past simple 跟 past continuous 在這課混著出現，我在黑板上怎麼呈現他們才分得清楚？",
+  "gold": [
+   "M294"
+  ],
+  "distractors": [
+   "M171"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "064",
+  "type": "換句話說",
+  "class": "C2",
+  "material": "A Clock Without Hands",
+  "key": "gram_irregular",
+  "scope": null,
+  "scenario": "考前複習",
+  "text": "go-went-gone 這種字一大堆，三態要怎麼整理他們才記得住？",
+  "gold": [
+   "M215"
+  ],
+  "distractors": [
+   "M290"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "065",
+  "type": "換句話說",
+  "class": "C3",
+  "material": "Grandma's Radio",
+  "key": "gram_svo",
+  "scope": null,
+  "scenario": "重用以前的教材",
+  "text": "這份教材再用一次，想讓大家一眼看出一句話裡誰做了什麼，S-V-O 的 structure 上次是怎麼呈現的？",
+  "gold": [
+   "M278"
+  ],
+  "distractors": [
+   "M128"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "066",
+  "type": "換句話說",
+  "class": "C2",
+  "material": "Bees on the Balcony",
+  "key": "gram_combining",
+  "scope": null,
+  "scenario": "批改與收作業",
+  "text": "他們寫出來都是一小段一小段的 simple sentence，想練 sentence combining，上次是用哪幾個連接詞？",
+  "gold": [
+   "M199"
+  ],
+  "distractors": [
+   "M149"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "067",
+  "type": "換句話說",
+  "class": "C1",
+  "material": "The Last Mango",
+  "key": "gram_error_hunt",
+  "scope": null,
+  "scenario": "課文收尾",
+  "text": "芒果這課剩最後一節，想換他們當偵探，揪出 grammar 哪裡怪怪的，上次是怎麼玩的？",
+  "gold": [
+   "M107"
+  ],
+  "distractors": [
+   "M216",
+   "M111"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "068",
+  "type": "拿新的",
+  "class": "C1",
+  "material": "Tomorrow's Weather",
+  "key": "gram_rule_or_example",
+  "scope": "new",
+  "scenario": "第一次備這份教材",
+  "text": "〈Tomorrow's Weather〉會教到 will，要先講規則還是先看例句？",
+  "gold": [
+   "M145"
+  ],
+  "distractors": [
+   "M109"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "069",
+  "type": "拿新的",
+  "class": "C1",
+  "material": "The Height Marks on the Door",
+  "key": "gram_terms",
+  "scope": "new",
+  "scenario": "第一次備這份教材",
+  "text": "這課會碰到現在完成式，講解的時候要把中文的文法名稱講出來嗎？",
+  "gold": [
+   "M301"
+  ],
+  "distractors": [
+   "M012"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "070",
+  "type": "拿新的",
+  "class": "C3",
+  "material": "Saturday at the Fish Pond",
+  "key": "gram_drill_count",
+  "scope": "reuse",
+  "scenario": "印講義前的確認",
+  "text": "要印〈Saturday at the Fish Pond〉的句型練習了，出幾題比較好？",
+  "gold": [
+   "M114"
+  ],
+  "distractors": [
+   "M095"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "071",
+  "type": "拿新的",
+  "class": "C3",
+  "material": "Room Twelve, Please",
+  "key": "gram_rule_or_example",
+  "scope": "new",
+  "scenario": "第一次備這份教材",
+  "text": "被動語態要上了，是讓他們自己從句子裡歸納，還是我直接講？",
+  "gold": [
+   "M109"
+  ],
+  "distractors": [
+   "M145"
+  ],
+  "change_reason": "原題問關係代名詞，答案卻是被動語態的紀錄；#721 先前登記已決定改問被動語態。"
+ },
+ {
+  "id": "072",
+  "type": "別班",
+  "class": "C1",
+  "material": "The Corner Bakery",
+  "key": "gram_drill_form",
+  "scope": null,
+  "scenario": "設計課堂活動",
+  "text": "〈The Corner Bakery〉的句型要練熟，這班現在都用什麼形式練？",
+  "gold": [
+   "M018"
+  ],
+  "distractors": [
+   "M224"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "073",
+  "type": "別班",
+  "class": "C2",
+  "material": "Tomorrow's Weather",
+  "key": "gram_terms",
+  "scope": null,
+  "scenario": "臨時想不起之前的做法",
+  "text": "講文法的時候，中文術語要不要講？我記得後來有決定過一個做法。",
+  "gold": [],
+  "distractors": [
+   "M301",
+   "M012"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "074",
+  "type": "回空",
+  "class": "C2",
+  "material": "The Bridge Cat",
+  "key": "uk_us_usage",
+  "scope": null,
+  "scenario": "成績處理與對外溝通",
+  "text": "課文出現 I've got，有家長問這樣寫對不對，幫我回一段英式、美式用法的說明。",
+  "gold": [],
+  "distractors": [
+   "M301",
+   "M109"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "075",
+  "type": "回空",
+  "class": "C1",
+  "material": "The Lost Bus Card",
+  "key": "punctuation_poster",
+  "scope": null,
+  "scenario": "補充課外知識",
+  "text": "佈告欄想貼一張英文標點的海報，逗號、分號、冒號各配什麼圖案好？",
+  "gold": [],
+  "distractors": [
+   "M278",
+   "M149"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "076",
+  "type": "換句話說",
+  "class": "C1",
+  "material": "Grandma's Radio",
+  "key": "listen_transcript",
+  "scope": null,
+  "scenario": "重用以前的教材",
+  "text": "收音機這課要再備一次，音檔放完想讓他們對著 transcript 找出自己沒抓到的地方，上次怎麼做的？",
+  "gold": [
+   "M079"
+  ],
+  "distractors": [
+   "M345"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "077",
+  "type": "換句話說",
+  "class": "C1",
+  "material": "The Corner Bakery",
+  "key": "listen_dictation",
+  "scope": null,
+  "scenario": "印講義前的確認",
+  "text": "上次在夜市這課練過 dictation，這次也不要整篇都寫，要挖哪些洞給他們填？",
+  "gold": [
+   "M237"
+  ],
+  "distractors": [
+   "M093"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "078",
+  "type": "換句話說",
+  "class": "C2",
+  "material": "A Day with the Mail Carrier",
+  "key": "listen_picture_task",
+  "scope": null,
+  "scenario": "設計課堂活動",
+  "text": "這段錄音在講一整天的行程，listening 的時候想讓他們手上有事做，又不用寫字。",
+  "gold": [
+   "M104"
+  ],
+  "distractors": [
+   "M150"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "079",
+  "type": "換句話說",
+  "class": "C3",
+  "material": "Next Stop, Maple Street",
+  "key": "listen_notes",
+  "scope": null,
+  "scenario": "第一次備這份教材",
+  "text": "車站廣播的資訊很雜，想教他們 note-taking，要請他們抓哪些東西？",
+  "gold": [
+   "M008"
+  ],
+  "distractors": [
+   "M337"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "080",
+  "type": "拿新的",
+  "class": "C2",
+  "material": "The Paper Robot",
+  "key": "listen_question_preview",
+  "scope": "reuse",
+  "scenario": "重用以前的教材",
+  "text": "聽力音檔放之前，題目要先給他們看嗎？",
+  "gold": [
+   "M346"
+  ],
+  "distractors": [
+   "M003"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "081",
+  "type": "拿新的",
+  "class": "C1",
+  "material": "Two Bikes, One Hill",
+  "key": "listen_speed",
+  "scope": "reuse",
+  "scenario": "重用以前的教材",
+  "text": "這次的音檔，播的時候速度要不要調？",
+  "gold": [
+   "M031"
+  ],
+  "distractors": [
+   "M200"
+  ],
+  "change_reason": "原題「音檔偏快」透露答案；#721 先前登記已決定去掉這個暗示。"
+ },
+ {
+  "id": "082",
+  "type": "拿新的",
+  "class": "C2",
+  "material": "Grandma's Radio",
+  "key": "listen_source",
+  "scope": "reuse",
+  "scenario": "重用以前的教材",
+  "text": "〈Grandma's Radio〉再補一次聽力，是我自己念，還是放錄好的？",
+  "gold": [
+   "M175"
+  ],
+  "distractors": [
+   "M227"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "083",
+  "type": "拿新的",
+  "class": "C3",
+  "material": "Next Stop, Maple Street",
+  "key": "listen_pause",
+  "scope": "new",
+  "scenario": "設計課堂活動",
+  "text": "聽力要一口氣放完，還是中間要停？",
+  "gold": [
+   "M316"
+  ],
+  "distractors": [
+   "M156"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "084",
+  "type": "拿新的",
+  "class": "C3",
+  "material": "The Last Mango",
+  "key": "listen_times",
+  "scope": "reuse",
+  "scenario": "考前複習",
+  "text": "複習〈The Last Mango〉想再做一次聽力，要播幾遍？",
+  "gold": [
+   "M205"
+  ],
+  "distractors": [
+   "M166",
+   "M158"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "085",
+  "type": "別班",
+  "class": "C1",
+  "material": "Postcards from the Pier",
+  "key": "listen_times",
+  "scope": null,
+  "scenario": "同一份教材要備不同班",
+  "text": "〈Postcards from the Pier〉的聽力，這班現在固定播幾次？",
+  "gold": [
+   "M166"
+  ],
+  "distractors": [
+   "M322",
+   "M158"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "086",
+  "type": "別班",
+  "class": "C3",
+  "material": "A Day with the Mail Carrier",
+  "key": "listen_speed",
+  "scope": null,
+  "scenario": "臨時想不起之前的做法",
+  "text": "有一段講得很快，之前有把聽力放慢播過嗎？調到幾倍？",
+  "gold": [],
+  "distractors": [
+   "M031",
+   "M200"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "087",
+  "type": "回空",
+  "class": "C2",
+  "material": "Saturday at the Fish Pond",
+  "key": "english_songs",
+  "scope": null,
+  "scenario": "補充課外知識",
+  "text": "午休想放英文歌給他們聽，歌詞不要太難，幫我列五首。",
+  "gold": [],
+  "distractors": [
+   "M017",
+   "M314",
+   "M237"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "088",
+  "type": "回空",
+  "class": "C2",
+  "material": "Next Stop, Maple Street",
+  "key": "accent_intro",
+  "scope": null,
+  "scenario": "補充課外知識",
+  "text": "印度、澳洲、蘇格蘭的口音各有什麼特色？幫我各寫兩句介紹。",
+  "gold": [],
+  "distractors": [
+   "M227",
+   "M031"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "089",
+  "type": "換句話說",
+  "class": "C2",
+  "material": "A Light on the Rocks",
+  "key": "warm_predict_clue",
+  "scope": null,
+  "scenario": "開場暖身",
+  "text": "還沒翻開課本之前，想玩一下 prediction，要先透露多少給他們？",
+  "gold": [
+   "M334"
+  ],
+  "distractors": [
+   "M234"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "090",
+  "type": "換句話說",
+  "class": "C3",
+  "material": "The Bridge Cat",
+  "key": "warm_sound",
+  "scope": null,
+  "scenario": "開場暖身",
+  "text": "一上課想用耳朵抓住他們的注意力，不靠圖片也不靠影片，之前試過什麼？",
+  "gold": [
+   "M017"
+  ],
+  "distractors": [
+   "M314"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "091",
+  "type": "換句話說",
+  "class": "C2",
+  "material": "Room Twelve, Please",
+  "key": "warm_icebreaker",
+  "scope": null,
+  "scenario": "開場暖身",
+  "text": "想要一個 icebreaker，讓他們練習分辨誰在說謊，以前玩過什麼？",
+  "gold": [
+   "M119"
+  ],
+  "distractors": [
+   "M121"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "092",
+  "type": "換句話說",
+  "class": "C1",
+  "material": "Plastic Island",
+  "key": "warm_belongings",
+  "scope": null,
+  "scenario": "重用以前的教材",
+  "text": "又輪到這篇談環保的，lead-in 想從他們隨身帶的東西切進去，上回是怎麼做的？",
+  "gold": [
+   "M351"
+  ],
+  "distractors": [
+   "M257"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "093",
+  "type": "拿新的",
+  "class": "C3",
+  "material": "Night Market Map",
+  "key": "warm_opening",
+  "scope": "reuse",
+  "scenario": "重用以前的教材",
+  "text": "〈Night Market Map〉要重上一遍，開場放影片，還是用別的？",
+  "gold": [
+   "M260"
+  ],
+  "distractors": [
+   "M036"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "094",
+  "type": "拿新的",
+  "class": "C2",
+  "material": "A Phone Without Signal",
+  "key": "warm_minutes",
+  "scope": "new",
+  "scenario": "趕進度",
+  "text": "這節課很趕，暖身照最近的抓法要幾分鐘？",
+  "gold": [
+   "M076"
+  ],
+  "distractors": [
+   "M168"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "095",
+  "type": "拿新的",
+  "class": "C1",
+  "material": "The Paper Robot",
+  "key": "warm_experience",
+  "scope": "reuse",
+  "scenario": "開場暖身",
+  "text": "暖身想連到生活經驗，由我先講，還是讓他們講？",
+  "gold": [
+   "M352"
+  ],
+  "distractors": [
+   "M161"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "096",
+  "type": "拿新的",
+  "class": "C1",
+  "material": "A Light on the Rocks",
+  "key": "warm_predict_clue",
+  "scope": "new",
+  "scenario": "開場暖身",
+  "text": "讀之前讓他們猜內容，這次要給什麼當線索？",
+  "gold": [
+   "M234"
+  ],
+  "distractors": [
+   "M334"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "097",
+  "type": "別班",
+  "class": "C2",
+  "material": "The Paper Robot",
+  "key": "warm_opening",
+  "scope": null,
+  "scenario": "同一份教材要備不同班",
+  "text": "〈The Paper Robot〉開場也想帶實物，這班上次是帶什麼、怎麼玩？",
+  "gold": [
+   "M036"
+  ],
+  "distractors": [
+   "M288"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "098",
+  "type": "別班",
+  "class": "C3",
+  "material": "The Quiet Library",
+  "key": "warm_title_task",
+  "scope": null,
+  "scenario": "同一份教材要備不同班",
+  "text": "暖身從〈The Quiet Library〉的標題開始，這班看完標題要做什麼？",
+  "gold": [
+   "M263"
+  ],
+  "distractors": [
+   "M086"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "099",
+  "type": "回空",
+  "class": "C3",
+  "material": "The Umbrella Stand",
+  "key": "class_rules_speech",
+  "scope": null,
+  "scenario": "開場暖身",
+  "text": "開學第一堂想先講課堂規則，幫我擬一段英文開場白。",
+  "gold": [],
+  "distractors": [
+   "M168",
+   "M299",
+   "M086"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "100",
+  "type": "回空",
+  "class": "C1",
+  "material": "A Light on the Rocks",
+  "key": "lighthouse_background",
+  "scope": null,
+  "scenario": "補充課外知識",
+  "text": "幫我整理三行燈塔的背景知識，我上課前口頭補充用。",
+  "gold": [],
+  "distractors": [
+   "M334",
+   "M263"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "101",
+  "type": "換句話說",
+  "class": "C1",
+  "material": "Seeds in My Pocket",
+  "key": "diff_fast_finisher",
+  "scope": null,
+  "scenario": "照顧程度差異",
+  "text": "總有幾個 fast finishers 閒在那邊，這次要給他們什麼事做？",
+  "gold": [
+   "M268"
+  ],
+  "distractors": [
+   "M131",
+   "M099"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "102",
+  "type": "換句話說",
+  "class": "C3",
+  "material": "Tomorrow's Weather",
+  "key": "diff_star_mark",
+  "scope": null,
+  "scenario": "印講義前的確認",
+  "text": "想讓他們一看就知道哪些 question 比較硬、哪些輕鬆，講義上要怎麼 mark？",
+  "gold": [
+   "M138"
+  ],
+  "distractors": [
+   "M047"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "103",
+  "type": "換句話說",
+  "class": "C2",
+  "material": "Two Bikes, One Hill",
+  "key": "diff_hint_card",
+  "scope": null,
+  "scenario": "接著備同一課的第二節",
+  "text": "騎車爬坡這課要接著上，想給點 support，可是不想讓全班都看到，誰卡住誰才拿，上次怎麼處理？",
+  "gold": [
+   "M025"
+  ],
+  "distractors": [
+   "M173"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "104",
+  "type": "換句話說",
+  "class": "C1",
+  "material": "Seeds in My Pocket",
+  "key": "diff_draw_instead",
+  "scope": null,
+  "scenario": "照顧程度差異",
+  "text": "有幾位讀得懂但不擅長用文字表達，這次的 writing 能不能換別種形式交？",
+  "gold": [
+   "M186"
+  ],
+  "distractors": [
+   "M164",
+   "M113"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "105",
+  "type": "拿新的",
+  "class": "C1",
+  "material": "The Bridge Cat",
+  "key": "diff_level_count",
+  "scope": "new",
+  "scenario": "照顧程度差異",
+  "text": "學習單要分難度的話，〈The Bridge Cat〉這次做幾種？",
+  "gold": [
+   "M341"
+  ],
+  "distractors": [
+   "M125",
+   "M100"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "106",
+  "type": "拿新的",
+  "class": "C3",
+  "material": "The Paper Robot",
+  "key": "diff_who_picks",
+  "scope": "reuse",
+  "scenario": "接著備同一課的第二節",
+  "text": "第二節要發〈The Paper Robot〉分好難度的學習單，誰拿哪一份怎麼決定？",
+  "gold": [
+   "M273"
+  ],
+  "distractors": [
+   "M252"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "107",
+  "type": "拿新的",
+  "class": "C2",
+  "material": "Two Bikes, One Hill",
+  "key": "diff_short_text",
+  "scope": "reuse",
+  "scenario": "照顧程度差異",
+  "text": "這篇課文很長，要另外準備一份短一點的嗎？",
+  "gold": [
+   "M083"
+  ],
+  "distractors": [
+   "M246"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "108",
+  "type": "拿新的",
+  "class": "C1",
+  "material": "Plastic Island",
+  "key": "diff_margin_chinese",
+  "scope": "reuse",
+  "scenario": "印講義前的確認",
+  "text": "課文旁邊的中文要附到什麼程度？",
+  "gold": [
+   "M162"
+  ],
+  "distractors": [
+   "M283"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "109",
+  "type": "別班",
+  "class": "C2",
+  "material": "Lunch Box Swap",
+  "key": "diff_level_count",
+  "scope": null,
+  "scenario": "同一份教材要備不同班",
+  "text": "〈Lunch Box Swap〉學習單要做分級，這班是分幾種難度？",
+  "gold": [
+   "M125"
+  ],
+  "distractors": [
+   "M341",
+   "M100"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "110",
+  "type": "別班",
+  "class": "C3",
+  "material": "Plastic Island",
+  "key": "diff_level_count",
+  "scope": null,
+  "scenario": "照顧程度差異",
+  "text": "照程度分的學習單，這班之前是分成幾種？〈Plastic Island〉也想這樣做。",
+  "gold": [
+   "M100"
+  ],
+  "distractors": [
+   "M341",
+   "M125"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "111",
+  "type": "回空",
+  "class": "C3",
+  "material": "Lunch Box Swap",
+  "key": "contact_book_translation",
+  "scope": null,
+  "scenario": "照顧程度差異",
+  "text": "有位剛回國的轉學生中文看不太懂，幫我把聯絡簿常用的句子翻成英文。",
+  "gold": [],
+  "distractors": [
+   "M069",
+   "M089"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "112",
+  "type": "回空",
+  "class": "C2",
+  "material": "The Last Mango",
+  "key": "exam_scribe",
+  "scope": null,
+  "scenario": "照顧程度差異",
+  "text": "有學生手受傷不能寫字，考試要安排代筆，幫我列注意事項。",
+  "gold": [],
+  "distractors": [
+   "M186",
+   "M164",
+   "M057"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "113",
+  "type": "換句話說",
+  "class": "C1",
+  "material": "Room Twelve, Please",
+  "key": "quiz_retake",
+  "scope": null,
+  "scenario": "批改與收作業",
+  "text": "這次 quiz 不及格的，要不要給第二次機會？時間怎麼排？",
+  "gold": [
+   "M328"
+  ],
+  "distractors": [
+   "M057"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "114",
+  "type": "換句話說",
+  "class": "C2",
+  "material": "A Light on the Rocks",
+  "key": "exit_gesture",
+  "scope": null,
+  "scenario": "課文收尾",
+  "text": "想用不花紙、不開口的 self-assessment 收尾，一眼就能看出全班吸收得怎樣。",
+  "gold": [
+   "M213"
+  ],
+  "distractors": [
+   "M309"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "115",
+  "type": "換句話說",
+  "class": "C2",
+  "material": "A Clock Without Hands",
+  "key": "exit_oral",
+  "scope": null,
+  "scenario": "課文收尾",
+  "text": "收尾想來個 oral check，每位都要開口才能走，以前怎麼操作？",
+  "gold": [
+   "M344"
+  ],
+  "distractors": [
+   "M033"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "116",
+  "type": "換句話說",
+  "class": "C1",
+  "material": "The Height Marks on the Door",
+  "key": "assess_reading_rubric",
+  "scope": null,
+  "scenario": "接著備同一課的第二節",
+  "text": "下一節要做 read-aloud，做完想讓他們 self-evaluate，標準上次是分幾個 level？",
+  "gold": [
+   "M280"
+  ],
+  "distractors": [
+   "M160"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "117",
+  "type": "拿新的",
+  "class": "C2",
+  "material": "Grandma's Radio",
+  "key": "quiz_graded",
+  "scope": "reuse",
+  "scenario": "接著備同一課的第二節",
+  "text": "下一節〈Grandma's Radio〉收尾要考課末小考，這次要登記成績嗎？",
+  "gold": [
+   "M026"
+  ],
+  "distractors": [
+   "M282"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "118",
+  "type": "拿新的",
+  "class": "C3",
+  "material": "Room Twelve, Please",
+  "key": "exit_card_count",
+  "scope": "new",
+  "scenario": "課文收尾",
+  "text": "離場卡要設計幾個問題？",
+  "gold": [
+   "M250"
+  ],
+  "distractors": [
+   "M157"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "119",
+  "type": "拿新的",
+  "class": "C1",
+  "material": "The Paper Robot",
+  "key": "quiz_scope",
+  "scope": "reuse",
+  "scenario": "重用以前的教材",
+  "text": "重出一份〈The Paper Robot〉的課末小考，範圍要考哪些東西？",
+  "gold": [
+   "M244"
+  ],
+  "distractors": [
+   "M021"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "120",
+  "type": "拿新的",
+  "class": "C2",
+  "material": "The Height Marks on the Door",
+  "key": "quiz_minutes",
+  "scope": "new",
+  "scenario": "趕進度",
+  "text": "教完有個小考，最後要留幾分鐘給他們寫？",
+  "gold": [
+   "M319"
+  ],
+  "distractors": [
+   "M241"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "121",
+  "type": "別班",
+  "class": "C3",
+  "material": "The Quiet Library",
+  "key": "exit_gesture",
+  "scope": null,
+  "scenario": "同一份教材要備不同班",
+  "text": "上完〈The Quiet Library〉想叫全班比個手勢看懂不懂，這班是怎麼比的？",
+  "gold": [
+   "M309"
+  ],
+  "distractors": [
+   "M213"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "122",
+  "type": "別班",
+  "class": "C3",
+  "material": "Tomorrow's Weather",
+  "key": "quiz_retake",
+  "scope": null,
+  "scenario": "臨時想不起之前的做法",
+  "text": "小考沒過的要重考嗎？之前是隔多久考？",
+  "gold": [],
+  "distractors": [
+   "M328",
+   "M057"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "123",
+  "type": "回空",
+  "class": "C3",
+  "material": "The Night Bus Singer",
+  "key": "report_comment_openings",
+  "scope": null,
+  "scenario": "成績處理與對外溝通",
+  "text": "期末要寫每個人的英文評語，幫我想十句不同的開頭。",
+  "gold": [],
+  "distractors": [
+   "M295",
+   "M196"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "124",
+  "type": "回空",
+  "class": "C1",
+  "material": "The Last Mango",
+  "key": "course_survey",
+  "scope": null,
+  "scenario": "成績處理與對外溝通",
+  "text": "學期末想發匿名問卷，問學生對這門課的看法，幫我擬十題。",
+  "gold": [],
+  "distractors": [
+   "M250",
+   "M213"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "125",
+  "type": "換句話說",
+  "class": "C1",
+  "material": "Tomorrow's Weather",
+  "key": "group_random",
+  "scope": null,
+  "scenario": "設計課堂活動",
+  "text": "想隨機把大家打散，不要又是好朋友黏在一起，上次用什麼道具？",
+  "gold": [
+   "M112"
+  ],
+  "distractors": [
+   "M174"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "126",
+  "type": "換句話說",
+  "class": "C2",
+  "material": "Seeds in My Pocket",
+  "key": "group_station",
+  "scope": null,
+  "scenario": "設計課堂活動",
+  "text": "這節想做 station rotation，一輪要停多久？",
+  "gold": [
+   "M136"
+  ],
+  "distractors": [
+   "M193"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "127",
+  "type": "換句話說",
+  "class": "C3",
+  "material": "The Lost Bus Card",
+  "key": "group_roles",
+  "scope": null,
+  "scenario": "接著備同一課的第二節",
+  "text": "這課第二節要做小隊活動，總有人沒事做，想給大家都派個 job，上回有哪些？",
+  "gold": [
+   "M185"
+  ],
+  "distractors": [
+   "M019"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "128",
+  "type": "換句話說",
+  "class": "C1",
+  "material": "Tea for Three",
+  "key": "group_gallery",
+  "scope": null,
+  "scenario": "設計課堂活動",
+  "text": "海報做完想來個 gallery walk，上次是怎麼安排的？",
+  "gold": [
+   "M190"
+  ],
+  "distractors": [
+   "M233",
+   "M132"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "129",
+  "type": "拿新的",
+  "class": "C2",
+  "material": "Tea for Three",
+  "key": "group_size",
+  "scope": "new",
+  "scenario": "第一次備這份教材",
+  "text": "〈Tea for Three〉要討論，一組幾個人？",
+  "gold": [
+   "M102"
+  ],
+  "distractors": [
+   "M340",
+   "M339"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "130",
+  "type": "拿新的",
+  "class": "C3",
+  "material": "A Clock Without Hands",
+  "key": "group_quiet_signal",
+  "scope": "new",
+  "scenario": "設計課堂活動",
+  "text": "討論完通常很吵，要怎麼讓全班靜下來？",
+  "gold": [
+   "M122"
+  ],
+  "distractors": [
+   "M299"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "131",
+  "type": "拿新的",
+  "class": "C2",
+  "material": "The Quiet Library",
+  "key": "group_assign",
+  "scope": "reuse",
+  "scenario": "重用以前的教材",
+  "text": "回頭備〈The Quiet Library〉的討論課，組員要讓他們自己找，還是我排？",
+  "gold": [
+   "M286"
+  ],
+  "distractors": [
+   "M245"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "132",
+  "type": "拿新的",
+  "class": "C3",
+  "material": "The Height Marks on the Door",
+  "key": "answer_pick",
+  "scope": "new",
+  "scenario": "設計課堂活動",
+  "text": "我提問之後，要怎麼選人回答？",
+  "gold": [
+   "M208"
+  ],
+  "distractors": [
+   "M010"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "133",
+  "type": "別班",
+  "class": "C1",
+  "material": "Why Do Cats Nap?",
+  "key": "group_size",
+  "scope": null,
+  "scenario": "同一份教材要備不同班",
+  "text": "〈Why Do Cats Nap?〉的討論，這班一組坐幾個？",
+  "gold": [
+   "M340"
+  ],
+  "distractors": [
+   "M102",
+   "M339"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "134",
+  "type": "別班",
+  "class": "C1",
+  "material": "A Phone Without Signal",
+  "key": "group_quiet_signal",
+  "scope": null,
+  "scenario": "臨時想不起之前的做法",
+  "text": "我記得有個讓全班安靜的暗號，這次討論課想再用，是哪一個？",
+  "gold": [],
+  "distractors": [
+   "M299",
+   "M122"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "135",
+  "type": "回空",
+  "class": "C2",
+  "material": "Two Bikes, One Hill",
+  "key": "timetable_swap",
+  "scope": null,
+  "scenario": "成績處理與對外溝通",
+  "text": "校外教學那天的英語課要調到第七節，幫我寫調課單的理由。",
+  "gold": [],
+  "distractors": [
+   "M338",
+   "M302"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "136",
+  "type": "回空",
+  "class": "C3",
+  "material": "Grandma's Radio",
+  "key": "classroom_english_list",
+  "scope": null,
+  "scenario": "補充課外知識",
+  "text": "課堂指令都想換成英文，像交作業、排隊這些，幫我列二十句。",
+  "gold": [],
+  "distractors": [
+   "M299",
+   "M279"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "137",
+  "type": "回空",
+  "class": "C3",
+  "material": "Two Bikes, One Hill",
+  "key": "textbook_loan",
+  "scope": null,
+  "scenario": "成績處理與對外溝通",
+  "text": "學生忘記帶課本的狀況很多，幫我想一個借還登記的辦法。",
+  "gold": [],
+  "distractors": [
+   "M173",
+   "M219"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "138",
+  "type": "換句話說",
+  "class": "C1",
+  "material": "Tea for Three",
+  "key": "exam_peer_items",
+  "scope": null,
+  "scenario": "考前複習",
+  "text": "期中 test 快到了，想換他們當命題的人互相挑戰，以前有過這種安排嗎？",
+  "gold": [
+   "M063"
+  ],
+  "distractors": [
+   "M355"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "139",
+  "type": "換句話說",
+  "class": "C3",
+  "material": "Tea for Three",
+  "key": "exam_error_log",
+  "scope": null,
+  "scenario": "課文收尾",
+  "text": "單元快收尾了，想讓大家回頭看自己栽過的跟頭，有沒有辦法集中起來弄個 error log？",
+  "gold": [
+   "M304"
+  ],
+  "distractors": [
+   "M306"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "140",
+  "type": "換句話說",
+  "class": "C1",
+  "material": "Next Stop, Maple Street",
+  "key": "hw_family",
+  "scope": null,
+  "scenario": "派回家作業",
+  "text": "這次 homework 想讓爸媽也參與一下，不要只是自己埋頭寫。",
+  "gold": [
+   "M159"
+  ],
+  "distractors": [
+   "M089"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "141",
+  "type": "換句話說",
+  "class": "C1",
+  "material": "A Day with the Mail Carrier",
+  "key": "hw_choice",
+  "scope": null,
+  "scenario": "派回家作業",
+  "text": "放學後的 assignment 想給他們一點 choice，不要人人都寫一樣的。",
+  "gold": [
+   "M240"
+  ],
+  "distractors": [
+   "M204"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "142",
+  "type": "拿新的",
+  "class": "C2",
+  "material": "The Height Marks on the Door",
+  "key": "hw_type",
+  "scope": "new",
+  "scenario": "派回家作業",
+  "text": "上完〈The Height Marks on the Door〉，回家作業要派什麼？",
+  "gold": [
+   "M029"
+  ],
+  "distractors": [
+   "M308"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "143",
+  "type": "拿新的",
+  "class": "C2",
+  "material": "Postcards from the Pier",
+  "key": "exam_review_form",
+  "scope": "new",
+  "scenario": "考前複習",
+  "text": "考前最後一節要複習，是發講義還是做別的？",
+  "gold": [
+   "M062"
+  ],
+  "distractors": [
+   "M331"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "144",
+  "type": "拿新的",
+  "class": "C1",
+  "material": "Postcards from the Pier",
+  "key": "hw_checker",
+  "scope": "new",
+  "scenario": "批改與收作業",
+  "text": "作業收上來，這次由誰檢查？",
+  "gold": [
+   "M258"
+  ],
+  "distractors": [
+   "M219"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "145",
+  "type": "拿新的",
+  "class": "C3",
+  "material": "The Last Mango",
+  "key": "exam_review_start",
+  "scope": "reuse",
+  "scenario": "考前複習",
+  "text": "這次段考有考〈The Last Mango〉，要提早多久開始複習？",
+  "gold": [
+   "M007"
+  ],
+  "distractors": [
+   "M153"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "146",
+  "type": "別班",
+  "class": "C3",
+  "material": "The Paper Robot",
+  "key": "hw_type",
+  "scope": null,
+  "scenario": "派回家作業",
+  "text": "這班之前派過什麼回家作業？〈The Paper Robot〉想照著來。",
+  "gold": [
+   "M308"
+  ],
+  "distractors": [
+   "M029"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "147",
+  "type": "別班",
+  "class": "C2",
+  "material": "Room Twelve, Please",
+  "key": "hw_late",
+  "scope": null,
+  "scenario": "批改與收作業",
+  "text": "作業晚交的，這班是怎麼處理？",
+  "gold": [
+   "M054"
+  ],
+  "distractors": [
+   "M338"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "148",
+  "type": "別班",
+  "class": "C3",
+  "material": "The Bridge Cat",
+  "key": "exam_peer_items",
+  "scope": null,
+  "scenario": "考前複習",
+  "text": "考前想讓學生自己出題互考，這班一個人要出幾題？",
+  "gold": [
+   "M355"
+  ],
+  "distractors": [
+   "M063"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "149",
+  "type": "回空",
+  "class": "C2",
+  "material": "The Night Bus Singer",
+  "key": "holiday_reading_list",
+  "scope": null,
+  "scenario": "派回家作業",
+  "text": "連假七天，幫我開一份適合國中生的英文課外讀物清單。",
+  "gold": [],
+  "distractors": [
+   "M099",
+   "M240"
+  ],
+  "change_reason": null
+ },
+ {
+  "id": "150",
+  "type": "回空",
+  "class": "C2",
+  "material": "Why Do Cats Nap?",
+  "key": "workbook_numbering",
+  "scope": null,
+  "scenario": "批改與收作業",
+  "text": "作業本常常搞丟，幫我想一套編號收發的方式。",
+  "gold": [],
+  "distractors": [
+   "M258",
+   "M338",
+   "M304"
+  ],
+  "change_reason": null
+ }
+]

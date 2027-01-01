@@ -1,0 +1,7 @@
+[
+ {"id": "C1", "teacher": "T1", "name": "八年三班"},
+ {"id": "C2", "teacher": "T1", "name": "八年五班"},
+ {"id": "C3", "teacher": "T1", "name": "七年二班"},
+ {"id": "C4", "teacher": "T1", "name": "八年三班"},
+ {"id": "D1", "teacher": "T2", "name": "八年三班"}
+]

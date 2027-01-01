@@ -1,0 +1,17 @@
+{
+ "label": "重建版 memory-150-v2",
+ "embedding": {"model": "google/embeddinggemma-2", "revision": "f9972ac22e696a105c482202646979e33e4b5a1e", "prefix": "", "normalize": true,
+               "query": "〈{material}〉{text}", "document": "{class_name}：{text}", "device": "cpu", "threads": 2},
+ "per_ranking_limit": 50, "top_k": 5, "rrf_k": 60,
+ "threshold": {"set": "dev.json", "grid": "0 到 1，步長 0.01", "objective": "（命中率＋回空率）／2 最大，同分取低"},
+ "bootstrap": {"n": 10000, "seed": 721, "ci": 95},
+ "decision": {"isolation_violations": 0, "stale_violations": 0, "graph_min_gain_points": 15, "ci_lower_above": 0},
+ "methods": {
+  "1": "PostgreSQL：同教材優先，再看日期",
+  "2a": "PostgreSQL＋pgvector：相似度",
+  "2b": "PostgreSQL＋pgvector：相似度，RRF 合併做法 1",
+  "3a": "Graphiti：事實向量",
+  "3b": "Graphiti：事實向量＋關鍵字",
+  "3c": "Graphiti：3b＋圖的關係（教材走到相連事實）",
+  "3d": "Graphiti：同 3c，圖找到的事實依日期排序"}
+}

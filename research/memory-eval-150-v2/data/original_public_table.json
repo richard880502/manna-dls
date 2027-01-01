@@ -1,0 +1,902 @@
+[
+ {
+  "id": "001",
+  "type": "換句話說",
+  "text": "課文第一節帶完了，接著要出 multiple choice，我想讓他們順便交代是從文章哪裡看出來的，版面怎麼安排？",
+  "answer": "〈Grandma's Radio〉的選擇題旁邊多印一格，填答案出自第幾行。"
+ },
+ {
+  "id": "002",
+  "type": "換句話說",
+  "text": "想考他們讀出字面上沒寫的意思，這種 inference question 要擺在整份的哪個位置？",
+  "answer": "〈Why Do Cats Nap?〉的選擇題，最後一題固定放推論題。"
+ },
+ {
+  "id": "003",
+  "type": "換句話說",
+  "text": "機器人的樣子他們昨天都看熟了，下一節的題目能不能讓他們看畫面勾就好，不要整排英文？",
+  "answer": "〈The Paper Robot〉的選擇題用小圖當選項。"
+ },
+ {
+  "id": "004",
+  "type": "換句話說",
+  "text": "ABCD 那種題我寫好八題了，哪題先、哪題後？要打散還是跟著故事走？",
+  "answer": "〈The Quiet Library〉的選擇題照課文段落的順序排。"
+ },
+ {
+  "id": "005",
+  "type": "拿新的",
+  "text": "〈Seeds in My Pocket〉也要出選擇題，每題要放幾個選項？",
+  "answer": "〈Lunch Box Swap〉起，選擇題的選項從 4 個減為 3 個。"
+ },
+ {
+  "id": "006",
+  "type": "拿新的",
+  "text": "下一節要幫〈The Paper Robot〉出選擇題，題目敘述要用英文還是中文寫？",
+  "answer": "〈The Paper Robot〉的選擇題題幹改用中文，選項照樣是英文。"
+ },
+ {
+  "id": "007",
+  "type": "拿新的",
+  "text": "幫我抓一下〈Night Market Map〉第二節的選擇題要出幾題。",
+  "answer": "〈Night Market Map〉起，選擇題從一份 10 題減到 6 題。"
+ },
+ {
+  "id": "008",
+  "type": "拿新的",
+  "text": "做選擇題的時候，要請他們把答案的依據標出來，現在是用什麼方式標？",
+  "answer": "〈The Last Mango〉的選擇題不寫行號，改在課文上畫出證據句。"
+ },
+ {
+  "id": "009",
+  "type": "別班",
+  "text": "要幫〈The Paper Robot〉出選擇題，這班一題給幾個選項？",
+  "answer": "〈The Umbrella Stand〉的選擇題每題只給 2 個選項。"
+ },
+ {
+  "id": "010",
+  "type": "別班",
+  "text": "一份選擇題出幾題比較剛好？我記得有調過一次題數。",
+  "answer": null
+ },
+ {
+  "id": "011",
+  "type": "回空",
+  "text": "段考選擇題有人來申訴答案，幫我擬一段回覆，說明為什麼只有一個答案給分。",
+  "answer": null
+ },
+ {
+  "id": "012",
+  "type": "回空",
+  "text": "想看這次選擇題每一題的答對率和鑑別度，幫我弄一張試算表。",
+  "answer": null
+ },
+ {
+  "id": "013",
+  "type": "換句話說",
+  "text": "這課字彙有點多，哪些要背到能默寫、哪些看到知道意思就行，講義上怎麼標給他們看？",
+  "answer": "〈Grandma's Radio〉的單字表分成「要會拼」和「認得就好」兩欄。"
+ },
+ {
+  "id": "014",
+  "type": "換句話說",
+  "text": "這篇講貓的上到第二節了，想順便教一點構詞，學一個就能推出好幾個，上次挑的是哪一類 suffix？",
+  "answer": "〈Why Do Cats Nap?〉用字尾 -ful、-less 帶出一組形容詞。"
+ },
+ {
+  "id": "015",
+  "type": "換句話說",
+  "text": "不想讓他們只背一個一個孤零零的 word，想教 collocation，以前怎麼帶的？",
+  "answer": "〈Two Bikes, One Hill〉把動詞和後面常接的字一起教，像 ride a bike、climb a hill。"
+ },
+ {
+  "id": "016",
+  "type": "換句話說",
+  "text": "夜市這課的新詞昨天教完了，想玩個遊戲加深印象，上回那個要連成一條線的可以再用嗎？",
+  "answer": "〈Night Market Map〉玩賓果複習單字。"
+ },
+ {
+  "id": "017",
+  "type": "換句話說",
+  "text": "這課有 refrigerator、vegetable 這種好幾個 syllable 的字，帶大家開口之前，有沒有什麼有節奏感的做法？",
+  "answer": "〈The Paper Robot〉的長單字先拆音節，邊拍手邊念。"
+ },
+ {
+  "id": "018",
+  "type": "拿新的",
+  "text": "生字一大串，〈The Bridge Cat〉我該挑幾個出來教？",
+  "answer": "從〈Night Market Map〉開始，一課只挑 7 個單字教，不再教 12 個。"
+ },
+ {
+  "id": "019",
+  "type": "拿新的",
+  "text": "要印新的單字卡了，正面放英文，背面要放什麼？",
+  "answer": "單字卡背面從〈The Lost Bus Card〉起不寫中文，改寫一句英文例句。"
+ },
+ {
+  "id": "020",
+  "type": "拿新的",
+  "text": "單字本這禮拜要收，〈Plastic Island〉的字要請他們怎麼寫？",
+  "answer": "〈Plastic Island〉的單字本不抄寫，改成每個字自己造一句。"
+ },
+ {
+  "id": "021",
+  "type": "拿新的",
+  "text": "生字不少，要請他們回家先查好，還是上課再處理？",
+  "answer": "〈The Quiet Library〉起不用先查生字，課堂上靠上下文猜意思。"
+ },
+ {
+  "id": "022",
+  "type": "別班",
+  "text": "〈The Last Mango〉的單字要教幾個？照這班之前的量抓。",
+  "answer": "〈Lunch Box Swap〉挑 10 個單字來教。"
+ },
+ {
+  "id": "023",
+  "type": "別班",
+  "text": "想做一套單字卡讓他們下課自己翻，之前卡片背面是寫什麼？",
+  "answer": null
+ },
+ {
+  "id": "024",
+  "type": "回空",
+  "text": "幫我把這課的字整理成同義字、反義字配對，出一個小練習。",
+  "answer": null
+ },
+ {
+  "id": "025",
+  "type": "回空",
+  "text": "想介紹英文裡的外來語，像 tofu、karaoke 這種字是從哪裡來的，幫我找十個例子。",
+  "answer": null
+ },
+ {
+  "id": "026",
+  "type": "換句話說",
+  "text": "明天是這課的第三節，想確認他們有沒有搞懂事情發生的 sequence，紙本上可以怎麼設計？",
+  "answer": "〈The Lost Bus Card〉學習單放六句打亂的劇情，讓學生標先後。"
+ },
+ {
+  "id": "027",
+  "type": "換句話說",
+  "text": "文章有五個 paragraph，我想看他們抓不抓得到各段大意，worksheet 上出什麼好？",
+  "answer": "〈Saturday at the Fish Pond〉學習單讓學生替每一段挑一個小標題。"
+ },
+ {
+  "id": "028",
+  "type": "換句話說",
+  "text": "worksheet 的結尾想留一點空間讓他們說說心得，不要又是對錯題，有什麼現成的可以沿用？",
+  "answer": "〈Two Bikes, One Hill〉學習單最後抄一句自己喜歡的句子，寫下理由。"
+ },
+ {
+  "id": "029",
+  "type": "換句話說",
+  "text": "同一篇又要拿出來上，他們老是翻來翻去對照文章跟問題，講義的 layout 怎麼排比較順？",
+  "answer": "〈Night Market Map〉學習單左邊印課文、右邊印題目。"
+ },
+ {
+  "id": "030",
+  "type": "拿新的",
+  "text": "接著備〈The Quiet Library〉的學習單，填空那大題要附單字給他們挑嗎？",
+  "answer": "學習單的填空題從〈The Quiet Library〉起不附單字庫，只給每格的第一個字母。"
+ },
+ {
+  "id": "031",
+  "type": "拿新的",
+  "text": "這次再用〈The Paper Robot〉，學習單要用哪一種圖表整理故事內容？",
+  "answer": "〈The Paper Robot〉的學習單不用 5W1H 表格，改畫故事山。"
+ },
+ {
+  "id": "032",
+  "type": "拿新的",
+  "text": "〈A Phone Without Signal〉的學習單要讓他們把重點整理成圖表，照我們後來的格式做。",
+  "answer": "學習單的心智圖從〈Grandma's Radio〉開始換成兩欄對照表。"
+ },
+ {
+  "id": "033",
+  "type": "拿新的",
+  "text": "是非題那一大題，作答的地方要印哪些選項給他們圈？",
+  "answer": "〈Two Bikes, One Hill〉學習單的是非題多了 Not Given 可以選。"
+ },
+ {
+  "id": "034",
+  "type": "別班",
+  "text": "〈The Paper Robot〉學習單想放填空，這班要附什麼提示？",
+  "answer": "〈Lunch Box Swap〉學習單的填空題附中文提示。"
+ },
+ {
+  "id": "035",
+  "type": "別班",
+  "text": "故事內容想用我之前那種表格整理，欄位怎麼分？",
+  "answer": "〈Night Market Map〉的學習單用 5W1H 表格，多一欄畫圖。"
+ },
+ {
+  "id": "036",
+  "type": "回空",
+  "text": "學習單上的插圖是網路抓的，圖片出處要怎麼標？幫我寫一行。",
+  "answer": null
+ },
+ {
+  "id": "037",
+  "type": "回空",
+  "text": "這張學習單要交給代課老師改，幫我寫一份參考答案，連可以接受的寫法都列出來。",
+  "answer": null
+ },
+ {
+  "id": "038",
+  "type": "換句話說",
+  "text": "這課場景在旅館櫃台，想來個 role-play，之前人物是怎麼設定的？",
+  "answer": "〈The Lost Bus Card〉讓學生兩兩演公車司機和乘客。"
+ },
+ {
+  "id": "039",
+  "type": "換句話說",
+  "text": "想讓兩個人手上的資料不一樣，非開口才湊得齊，information gap 上次怎麼弄的？",
+  "answer": "〈Night Market Map〉發兩張缺了不同攤位的地圖，讓學生互相問、把圖補完。"
+ },
+ {
+  "id": "040",
+  "type": "換句話說",
+  "text": "全班二十幾位都要輪到，speaking 一個人大概抓多久才剛好？",
+  "answer": "〈Grandma's Radio〉的口說每人講 40 秒。"
+ },
+ {
+  "id": "041",
+  "type": "換句話說",
+  "text": "接著上這課第二節，想讓他們對要不要禁用塑膠袋表態、起來動一動，順便練習 give reasons，上回怎麼做的？",
+  "answer": "〈Plastic Island〉讓同意的站左邊、不同意的站右邊，再輪流說理由。"
+ },
+ {
+  "id": "042",
+  "type": "拿新的",
+  "text": "明天接著上〈Two Bikes, One Hill〉，口說開始前要給他們多久準備？",
+  "answer": "〈Two Bikes, One Hill〉的口說活動，準備時間縮成 1 分鐘。"
+ },
+ {
+  "id": "043",
+  "type": "拿新的",
+  "text": "口說的成果要叫他們上台嗎？還是用別的方式交？",
+  "answer": "〈The Quiet Library〉起，口說不上台，改用平板錄音繳交。"
+ },
+ {
+  "id": "044",
+  "type": "拿新的",
+  "text": "重上〈Grandma's Radio〉，口說那段要發什麼給他們拿在手上？",
+  "answer": "〈Grandma's Radio〉的口說活動不發對話稿，只發關鍵字卡。"
+ },
+ {
+  "id": "045",
+  "type": "拿新的",
+  "text": "下週口說要打成績，評分看哪幾項？",
+  "answer": "口說評分從〈The Quiet Library〉起只看意思有沒有說清楚。"
+ },
+ {
+  "id": "046",
+  "type": "別班",
+  "text": "〈Why Do Cats Nap?〉的口說，開口前要留多少準備時間給這班？",
+  "answer": "〈The Umbrella Stand〉的口說活動不給準備時間，抽到就講。"
+ },
+ {
+  "id": "047",
+  "type": "別班",
+  "text": "等他們口說完，要讓同學互相給回饋，之前那套是怎麼講的？",
+  "answer": null
+ },
+ {
+  "id": "048",
+  "type": "回空",
+  "text": "想帶一段繞口令練舌頭，幫我找三句有 sh 和 s 的。",
+  "answer": null
+ },
+ {
+  "id": "049",
+  "type": "回空",
+  "text": "外師下週來跟我協同上口說課，幫我寫一份兩個人分工的流程給對方。",
+  "answer": null
+ },
+ {
+  "id": "050",
+  "type": "換句話說",
+  "text": "課文讀完要收尾了，不要又是作文，想讓他們寫點生活上真的會貼出來的東西，短短的、有實際用途。",
+  "answer": "〈The Lost Bus Card〉讓學生寫一張失物招領告示。"
+ },
+ {
+  "id": "051",
+  "type": "換句話說",
+  "text": "我想要他們下筆前先把故事的走向想清楚，之前用過什麼 planning 的方法？",
+  "answer": "〈Two Bikes, One Hill〉先畫三格漫畫排情節，再動筆寫。"
+ },
+ {
+  "id": "052",
+  "type": "換句話說",
+  "text": "有人會對著白紙發呆，這次想幫他們起個頭，sentence starters 之前給過哪些？",
+  "answer": "〈The Lost Bus Card〉的寫作給三個句子開頭，像 I felt...、Then I...。"
+ },
+ {
+  "id": "053",
+  "type": "換句話說",
+  "text": "奶奶的故事快教完了，想再出那種跟多年後的 me 對話的 writing，上回是怎麼出的？",
+  "answer": "〈Grandma's Radio〉讓學生寫一封信給未來的自己。"
+ },
+ {
+  "id": "054",
+  "type": "拿新的",
+  "text": "讀完要寫一段短文，這次要規定寫多少嗎？",
+  "answer": "寫作從〈Grandma's Radio〉起不規定句數，寫滿十分鐘就停筆。"
+ },
+ {
+  "id": "055",
+  "type": "拿新的",
+  "text": "作文收回來了，這次我要改到什麼程度再發回去？",
+  "answer": "〈The Paper Robot〉的作文只幫學生畫底線，錯的地方讓他們自己改。"
+ },
+ {
+  "id": "056",
+  "type": "拿新的",
+  "text": "〈Night Market Map〉課文讀完了，開始寫作之前要先給他們看範文嗎？",
+  "answer": "〈Night Market Map〉寫作前不發範文，改由全班在黑板上合寫一段。"
+ },
+ {
+  "id": "057",
+  "type": "拿新的",
+  "text": "〈A Clock Without Hands〉的作文看完，本子上要寫分數還是寫別的？",
+  "answer": "作文從〈The Quiet Library〉開始不打分數，只寫一句評語。"
+ },
+ {
+  "id": "058",
+  "type": "拿新的",
+  "text": "這篇作文要讓他們改過再交一次嗎？成績怎麼算？",
+  "answer": "〈Night Market Map〉起，寫作要交兩稿，第二稿才算成績。"
+ },
+ {
+  "id": "059",
+  "type": "別班",
+  "text": "〈Bees on the Balcony〉的作文要開始批改，這班錯的地方是怎麼標的？",
+  "answer": "〈The Paper Robot〉的作文用代號標錯誤，T 是時態、S 是拼字。"
+ },
+ {
+  "id": "060",
+  "type": "別班",
+  "text": "要幫這班出〈The Last Mango〉的寫作，寫幾句？",
+  "answer": "〈Grandma's Radio〉的寫作規定寫 4 句。"
+ },
+ {
+  "id": "061",
+  "type": "回空",
+  "text": "校刊想登學生的英文作品，幫我擬一封跟學生要稿的通知。",
+  "answer": null
+ },
+ {
+  "id": "062",
+  "type": "回空",
+  "text": "稱呼、結尾敬語這些正式 email 的格式，幫我做一頁說明給他們看。",
+  "answer": null
+ },
+ {
+  "id": "063",
+  "type": "換句話說",
+  "text": "past simple 跟 past continuous 在這課混著出現，我在黑板上怎麼呈現他們才分得清楚？",
+  "answer": "〈The Lost Bus Card〉畫時間軸講過去式和過去進行式。"
+ },
+ {
+  "id": "064",
+  "type": "換句話說",
+  "text": "go-went-gone 這種字一大堆，三態要怎麼整理他們才記得住？",
+  "answer": "〈Grandma's Radio〉的不規則動詞按變化方式分三組背。"
+ },
+ {
+  "id": "065",
+  "type": "換句話說",
+  "text": "這份教材再用一次，想讓大家一眼看出一句話裡誰做了什麼，S-V-O 的 structure 上次是怎麼呈現的？",
+  "answer": "〈Grandma's Radio〉用三種顏色標主詞、動詞、受詞。"
+ },
+ {
+  "id": "066",
+  "type": "換句話說",
+  "text": "他們寫出來都是一小段一小段的 simple sentence，想練 sentence combining，上次是用哪幾個連接詞？",
+  "answer": "〈Two Bikes, One Hill〉練習用 because、so 把兩個短句接成一句。"
+ },
+ {
+  "id": "067",
+  "type": "換句話說",
+  "text": "芒果這課剩最後一節，想換他們當偵探，揪出 grammar 哪裡怪怪的，上次是怎麼玩的？",
+  "answer": "〈The Last Mango〉發五個有文法錯誤的句子，讓學生找出來改對。"
+ },
+ {
+  "id": "068",
+  "type": "拿新的",
+  "text": "〈Tomorrow's Weather〉會教到 will，要先講規則還是先看例句？",
+  "answer": "〈Why Do Cats Nap?〉教頻率副詞時先給六個例句，讓學生自己找規則。"
+ },
+ {
+  "id": "069",
+  "type": "拿新的",
+  "text": "這課會碰到現在完成式，講解的時候要把中文的文法名稱講出來嗎？",
+  "answer": "〈The Lost Bus Card〉起，教文法不講中文術語，只用例句和手勢帶。"
+ },
+ {
+  "id": "070",
+  "type": "拿新的",
+  "text": "要印〈Saturday at the Fish Pond〉的句型練習了，出幾題比較好？",
+  "answer": "〈Saturday at the Fish Pond〉的句型練習減成 4 題，都寫學生自己的事。"
+ },
+ {
+  "id": "071",
+  "type": "拿新的",
+  "text": "關係代名詞要上了，是讓他們自己從句子裡歸納，還是我直接講？",
+  "answer": "〈Plastic Island〉的被動語態改成老師先講規則，再看例句。"
+ },
+ {
+  "id": "072",
+  "type": "別班",
+  "text": "〈The Corner Bakery〉的句型要練熟，這班現在都用什麼形式練？",
+  "answer": "〈Two Bikes, One Hill〉起，句型練習不做中翻英，改排字卡組句子。"
+ },
+ {
+  "id": "073",
+  "type": "別班",
+  "text": "講文法的時候，中文術語要不要講？我記得後來有決定過一個做法。",
+  "answer": null
+ },
+ {
+  "id": "074",
+  "type": "回空",
+  "text": "課文出現 I've got，有家長問這樣寫對不對，幫我回一段英式、美式用法的說明。",
+  "answer": null
+ },
+ {
+  "id": "075",
+  "type": "回空",
+  "text": "佈告欄想貼一張英文標點的海報，逗號、分號、冒號各配什麼圖案好？",
+  "answer": null
+ },
+ {
+  "id": "076",
+  "type": "換句話說",
+  "text": "收音機這課要再備一次，音檔放完想讓他們對著 transcript 找出自己沒抓到的地方，上次怎麼做的？",
+  "answer": "〈Grandma's Radio〉聽完發逐字稿，圈出剛才漏聽的字。"
+ },
+ {
+  "id": "077",
+  "type": "換句話說",
+  "text": "上次在夜市這課練過 dictation，這次也不要整篇都寫，要挖哪些洞給他們填？",
+  "answer": "〈Night Market Map〉的聽寫只空出攤位名稱和價錢。"
+ },
+ {
+  "id": "078",
+  "type": "換句話說",
+  "text": "這段錄音在講一整天的行程，listening 的時候想讓他們手上有事做，又不用寫字。",
+  "answer": "〈Saturday at the Fish Pond〉的聽力發四張圖，邊聽邊排順序。"
+ },
+ {
+  "id": "079",
+  "type": "換句話說",
+  "text": "車站廣播的資訊很雜，想教他們 note-taking，要請他們抓哪些東西？",
+  "answer": "〈Grandma's Radio〉邊聽邊記兩欄筆記，一欄數字、一欄地點。"
+ },
+ {
+  "id": "080",
+  "type": "拿新的",
+  "text": "聽力音檔放之前，題目要先給他們看嗎？",
+  "answer": "〈The Paper Robot〉的聽力，第一遍先把題目蓋起來，聽完才看。"
+ },
+ {
+  "id": "081",
+  "type": "拿新的",
+  "text": "這次的音檔偏快，播的時候速度要不要調？",
+  "answer": "〈Two Bikes, One Hill〉的聽力改回正常速度播。"
+ },
+ {
+  "id": "082",
+  "type": "拿新的",
+  "text": "〈Grandma's Radio〉再補一次聽力，是我自己念，還是放錄好的？",
+  "answer": "〈Grandma's Radio〉這課起，聽力不由老師念，改放音檔。"
+ },
+ {
+  "id": "083",
+  "type": "拿新的",
+  "text": "聽力要一口氣放完，還是中間要停？",
+  "answer": "〈The Lost Bus Card〉開始，聽力每 30 秒停一次，和隔壁對答案。"
+ },
+ {
+  "id": "084",
+  "type": "拿新的",
+  "text": "複習〈The Last Mango〉想再做一次聽力，要播幾遍？",
+  "answer": "〈The Last Mango〉的聽力只播一次。"
+ },
+ {
+  "id": "085",
+  "type": "別班",
+  "text": "〈Postcards from the Pier〉的聽力，這班現在固定播幾次？",
+  "answer": "〈The Lost Bus Card〉開始，聽力只播兩次。"
+ },
+ {
+  "id": "086",
+  "type": "別班",
+  "text": "有一段講得很快，之前有把聽力放慢播過嗎？調到幾倍？",
+  "answer": null
+ },
+ {
+  "id": "087",
+  "type": "回空",
+  "text": "午休想放英文歌給他們聽，歌詞不要太難，幫我列五首。",
+  "answer": null
+ },
+ {
+  "id": "088",
+  "type": "回空",
+  "text": "印度、澳洲、蘇格蘭的口音各有什麼特色？幫我各寫兩句介紹。",
+  "answer": null
+ },
+ {
+  "id": "089",
+  "type": "換句話說",
+  "text": "還沒翻開課本之前，想玩一下 prediction，要先透露多少給他們？",
+  "answer": "〈The Quiet Library〉先只給標題，讓學生猜故事會怎麼走。"
+ },
+ {
+  "id": "090",
+  "type": "換句話說",
+  "text": "一上課想用耳朵抓住他們的注意力，不靠圖片也不靠影片，之前試過什麼？",
+  "answer": "〈Grandma's Radio〉開場放一段收音機雜訊，讓全班猜是什麼。"
+ },
+ {
+  "id": "091",
+  "type": "換句話說",
+  "text": "想要一個 icebreaker，讓他們練習分辨誰在說謊，以前玩過什麼？",
+  "answer": "〈The Paper Robot〉暖身玩兩真一假，猜哪句是假的。"
+ },
+ {
+  "id": "092",
+  "type": "換句話說",
+  "text": "又輪到這篇談環保的，lead-in 想從他們隨身帶的東西切進去，上回是怎麼做的？",
+  "answer": "〈Plastic Island〉開場讓學生數書包裡有幾樣塑膠。"
+ },
+ {
+  "id": "093",
+  "type": "拿新的",
+  "text": "〈Night Market Map〉要重上一遍，開場放影片，還是用別的？",
+  "answer": "從〈Night Market Map〉起，開場不放短片，改帶一樣實物讓全班傳著看。"
+ },
+ {
+  "id": "094",
+  "type": "拿新的",
+  "text": "這節課很趕，暖身照最近的抓法要幾分鐘？",
+  "answer": "〈Why Do Cats Nap?〉的暖身縮到 5 分鐘。"
+ },
+ {
+  "id": "095",
+  "type": "拿新的",
+  "text": "暖身想連到生活經驗，由我先講，還是讓他們講？",
+  "answer": "〈The Paper Robot〉暖身換學生兩人一組講自己的經驗，老師不講。"
+ },
+ {
+  "id": "096",
+  "type": "拿新的",
+  "text": "讀之前讓他們猜內容，這次要給什麼當線索？",
+  "answer": "〈The Quiet Library〉起，猜內容不看封面圖，改看五個關鍵字。"
+ },
+ {
+  "id": "097",
+  "type": "別班",
+  "text": "〈The Paper Robot〉開場也想帶實物，這班上次是帶什麼、怎麼玩？",
+  "answer": "〈Lunch Box Swap〉開場拿三個真的便當盒，讓全班猜是誰的。"
+ },
+ {
+  "id": "098",
+  "type": "別班",
+  "text": "暖身從〈The Quiet Library〉的標題開始，這班看完標題要做什麼？",
+  "answer": "〈The Paper Robot〉先看標題，每人寫下一個預測。"
+ },
+ {
+  "id": "099",
+  "type": "回空",
+  "text": "開學第一堂想先講課堂規則，幫我擬一段英文開場白。",
+  "answer": null
+ },
+ {
+  "id": "100",
+  "type": "回空",
+  "text": "幫我整理三行燈塔的背景知識，我上課前口頭補充用。",
+  "answer": null
+ },
+ {
+  "id": "101",
+  "type": "換句話說",
+  "text": "總有幾個 fast finishers 閒在那邊，這次要給他們什麼事做？",
+  "answer": "〈Grandma's Radio〉發加碼任務卡給提早寫完的人。"
+ },
+ {
+  "id": "102",
+  "type": "換句話說",
+  "text": "想讓他們一看就知道哪些 question 比較硬、哪些輕鬆，講義上要怎麼 mark？",
+  "answer": "〈The Paper Robot〉學習單的每一題用一到三顆星標難度。"
+ },
+ {
+  "id": "103",
+  "type": "換句話說",
+  "text": "騎車爬坡這課要接著上，想給點 support，可是不想讓全班都看到，誰卡住誰才拿，上次怎麼處理？",
+  "answer": "〈Two Bikes, One Hill〉在桌上蓋著放提示卡，需要的人自己翻。"
+ },
+ {
+  "id": "104",
+  "type": "換句話說",
+  "text": "有幾位讀得懂但不擅長用文字表達，這次的 writing 能不能換別種形式交？",
+  "answer": "〈The Last Mango〉讓學生可以用畫圖代替寫短文。"
+ },
+ {
+  "id": "105",
+  "type": "拿新的",
+  "text": "學習單要分難度的話，〈The Bridge Cat〉這次做幾種？",
+  "answer": "分級學習單從〈The Quiet Library〉開始，由三種併成兩種。"
+ },
+ {
+  "id": "106",
+  "type": "拿新的",
+  "text": "第二節要發〈The Paper Robot〉分好難度的學習單，誰拿哪一份怎麼決定？",
+  "answer": "〈The Paper Robot〉讓學生自己挑要寫哪個版本的學習單。"
+ },
+ {
+  "id": "107",
+  "type": "拿新的",
+  "text": "這篇課文很長，要另外準備一份短一點的嗎？",
+  "answer": "〈Two Bikes, One Hill〉不做縮短版課文，改在原文旁邊加註解。"
+ },
+ {
+  "id": "108",
+  "type": "拿新的",
+  "text": "課文旁邊的中文要附到什麼程度？",
+  "answer": "〈Plastic Island〉的課文旁邊只附關鍵字的中文，不附整句翻譯。"
+ },
+ {
+  "id": "109",
+  "type": "別班",
+  "text": "〈Lunch Box Swap〉學習單要做分級，這班是分幾種難度？",
+  "answer": "〈The Lost Bus Card〉的學習單做 A、B、C 三種難度。"
+ },
+ {
+  "id": "110",
+  "type": "別班",
+  "text": "照程度分的學習單，這班之前是分成幾種？〈Plastic Island〉也想這樣做。",
+  "answer": "〈The Lost Bus Card〉的學習單分成四種難度。"
+ },
+ {
+  "id": "111",
+  "type": "回空",
+  "text": "有位剛回國的轉學生中文看不太懂，幫我把聯絡簿常用的句子翻成英文。",
+  "answer": null
+ },
+ {
+  "id": "112",
+  "type": "回空",
+  "text": "有學生手受傷不能寫字，考試要安排代筆，幫我列注意事項。",
+  "answer": null
+ },
+ {
+  "id": "113",
+  "type": "換句話說",
+  "text": "這次 quiz 不及格的，要不要給第二次機會？時間怎麼排？",
+  "answer": "〈Night Market Map〉的小考沒過的人，隔天中午重考一次。"
+ },
+ {
+  "id": "114",
+  "type": "換句話說",
+  "text": "想用不花紙、不開口的 self-assessment 收尾，一眼就能看出全班吸收得怎樣。",
+  "answer": "〈The Lost Bus Card〉下課前讓學生比一到五根手指，表示自己懂多少。"
+ },
+ {
+  "id": "115",
+  "type": "換句話說",
+  "text": "收尾想來個 oral check，每位都要開口才能走，以前怎麼操作？",
+  "answer": "〈Saturday at the Fish Pond〉下課時在門口一個個用英文答一題才放人。"
+ },
+ {
+  "id": "116",
+  "type": "換句話說",
+  "text": "下一節要做 read-aloud，做完想讓他們 self-evaluate，標準上次是分幾個 level？",
+  "answer": "〈Grandma's Radio〉讓學生拿三級量表替自己的朗讀打等第。"
+ },
+ {
+  "id": "117",
+  "type": "拿新的",
+  "text": "下一節〈Grandma's Radio〉收尾要考課末小考，這次要登記成績嗎？",
+  "answer": "〈Grandma's Radio〉起，課末小考不算成績，只用來決定下一堂補什麼。"
+ },
+ {
+  "id": "118",
+  "type": "拿新的",
+  "text": "離場卡要設計幾個問題？",
+  "answer": "〈Lunch Box Swap〉起，離場卡只問一個問題。"
+ },
+ {
+  "id": "119",
+  "type": "拿新的",
+  "text": "重出一份〈The Paper Robot〉的課末小考，範圍要考哪些東西？",
+  "answer": "〈The Paper Robot〉的課末小考改成一半單字、一半句子。"
+ },
+ {
+  "id": "120",
+  "type": "拿新的",
+  "text": "教完有個小考，最後要留幾分鐘給他們寫？",
+  "answer": "〈The Last Mango〉的課末小考只留 7 分鐘。"
+ },
+ {
+  "id": "121",
+  "type": "別班",
+  "text": "上完〈The Quiet Library〉想叫全班比個手勢看懂不懂，這班是怎麼比的？",
+  "answer": "〈Night Market Map〉下課前讓學生比大拇指，朝上、朝平、朝下表示懂多少。"
+ },
+ {
+  "id": "122",
+  "type": "別班",
+  "text": "小考沒過的要重考嗎？之前是隔多久考？",
+  "answer": null
+ },
+ {
+  "id": "123",
+  "type": "回空",
+  "text": "期末要寫每個人的英文評語，幫我想十句不同的開頭。",
+  "answer": null
+ },
+ {
+  "id": "124",
+  "type": "回空",
+  "text": "學期末想發匿名問卷，問學生對這門課的看法，幫我擬十題。",
+  "answer": null
+ },
+ {
+  "id": "125",
+  "type": "換句話說",
+  "text": "想隨機把大家打散，不要又是好朋友黏在一起，上次用什麼道具？",
+  "answer": "〈Night Market Map〉讓學生抽撲克牌，同花色的坐一組。"
+ },
+ {
+  "id": "126",
+  "type": "換句話說",
+  "text": "這節想做 station rotation，一輪要停多久？",
+  "answer": "〈The Last Mango〉設四個關卡，各組每 8 分鐘換一站。"
+ },
+ {
+  "id": "127",
+  "type": "換句話說",
+  "text": "這課第二節要做小隊活動，總有人沒事做，想給大家都派個 job，上回有哪些？",
+  "answer": "〈The Lost Bus Card〉每組設計時員、記錄員、發言人各一位。"
+ },
+ {
+  "id": "128",
+  "type": "換句話說",
+  "text": "海報做完想來個 gallery walk，上次是怎麼安排的？",
+  "answer": "〈Plastic Island〉把作品貼在教室四周，各組輪流走動觀看。"
+ },
+ {
+  "id": "129",
+  "type": "拿新的",
+  "text": "〈Tea for Three〉要討論，一組幾個人？",
+  "answer": "〈The Lost Bus Card〉起，討論從 6 人一組改成 3 人一組。"
+ },
+ {
+  "id": "130",
+  "type": "拿新的",
+  "text": "討論完通常很吵，要怎麼讓全班靜下來？",
+  "answer": "〈The Quiet Library〉改成老師舉手不出聲，等全班跟著舉手安靜下來。"
+ },
+ {
+  "id": "131",
+  "type": "拿新的",
+  "text": "回頭備〈The Quiet Library〉的討論課，組員要讓他們自己找，還是我排？",
+  "answer": "〈The Quiet Library〉的組員改由老師照座位排。"
+ },
+ {
+  "id": "132",
+  "type": "拿新的",
+  "text": "我提問之後，要怎麼選人回答？",
+  "answer": "〈Grandma's Radio〉起不抽座號，由各組自己推人回答。"
+ },
+ {
+  "id": "133",
+  "type": "別班",
+  "text": "〈Why Do Cats Nap?〉的討論，這班一組坐幾個？",
+  "answer": "〈Grandma's Radio〉討論時 4 人一組。"
+ },
+ {
+  "id": "134",
+  "type": "別班",
+  "text": "我記得有個讓全班安靜的暗號，這次討論課想再用，是哪一個？",
+  "answer": null
+ },
+ {
+  "id": "135",
+  "type": "回空",
+  "text": "校外教學那天的英語課要調到第七節，幫我寫調課單的理由。",
+  "answer": null
+ },
+ {
+  "id": "136",
+  "type": "回空",
+  "text": "課堂指令都想換成英文，像交作業、排隊這些，幫我列二十句。",
+  "answer": null
+ },
+ {
+  "id": "137",
+  "type": "回空",
+  "text": "學生忘記帶課本的狀況很多，幫我想一個借還登記的辦法。",
+  "answer": null
+ },
+ {
+  "id": "138",
+  "type": "換句話說",
+  "text": "期中 test 快到了，想換他們當命題的人互相挑戰，以前有過這種安排嗎？",
+  "answer": "〈The Quiet Library〉段考前讓學生每人出兩題考同學。"
+ },
+ {
+  "id": "139",
+  "type": "換句話說",
+  "text": "單元快收尾了，想讓大家回頭看自己栽過的跟頭，有沒有辦法集中起來弄個 error log？",
+  "answer": "〈Two Bikes, One Hill〉讓學生把寫錯的題目剪貼成一本。"
+ },
+ {
+  "id": "140",
+  "type": "換句話說",
+  "text": "這次 homework 想讓爸媽也參與一下，不要只是自己埋頭寫。",
+  "answer": "〈Night Market Map〉的作業是念一段給家人聽，請家人簽名。"
+ },
+ {
+  "id": "141",
+  "type": "換句話說",
+  "text": "放學後的 assignment 想給他們一點 choice，不要人人都寫一樣的。",
+  "answer": "〈The Last Mango〉的回家作業列三項，學生挑一項做。"
+ },
+ {
+  "id": "142",
+  "type": "拿新的",
+  "text": "上完〈The Height Marks on the Door〉，回家作業要派什麼？",
+  "answer": "〈Night Market Map〉開始，回家作業不抄課文，改成念課文錄音上傳。"
+ },
+ {
+  "id": "143",
+  "type": "拿新的",
+  "text": "考前最後一節要複習，是發講義還是做別的？",
+  "answer": "〈The Quiet Library〉開始，考前複習不發重點整理，改玩分組搶答。"
+ },
+ {
+  "id": "144",
+  "type": "拿新的",
+  "text": "作業收上來，這次由誰檢查？",
+  "answer": "從〈Two Bikes, One Hill〉開始，作業由小組長檢查。"
+ },
+ {
+  "id": "145",
+  "type": "拿新的",
+  "text": "這次段考有考〈The Last Mango〉，要提早多久開始複習？",
+  "answer": "〈The Last Mango〉段考前一週就開始，每天複習 5 分鐘。"
+ },
+ {
+  "id": "146",
+  "type": "別班",
+  "text": "這班之前派過什麼回家作業？〈The Paper Robot〉想照著來。",
+  "answer": "〈The Night Bus Singer〉的回家作業是把課文畫成四格漫畫。"
+ },
+ {
+  "id": "147",
+  "type": "別班",
+  "text": "作業晚交的，這班是怎麼處理？",
+  "answer": "〈Grandma's Radio〉的作業遲交一天扣 5 分。"
+ },
+ {
+  "id": "148",
+  "type": "別班",
+  "text": "考前想讓學生自己出題互考，這班一個人要出幾題？",
+  "answer": "〈The Paper Robot〉考前讓學生每人出一題考同學。"
+ },
+ {
+  "id": "149",
+  "type": "回空",
+  "text": "連假七天，幫我開一份適合國中生的英文課外讀物清單。",
+  "answer": null
+ },
+ {
+  "id": "150",
+  "type": "回空",
+  "text": "作業本常常搞丟，幫我想一套編號收發的方式。",
+  "answer": null
+ }
+]

@@ -1,0 +1,12 @@
+pgserver==0.1.4
+psycopg[binary]
+numpy==2.6.0
+graphiti-core[falkordb]==0.32.1
+falkordb==1.8.2
+falkordblite==1.0.0
+openai==3.55.1
+sentence-transformers==6.3.0
+transformers==5.27.1
+torch==2.16.0
+torchvision==0.29.2
+pillow
