@@ -188,10 +188,12 @@ GRANT SELECT ON ALL TABLES IN SCHEMA research TO manna_research;
 ### 開發流程（一律走 PR）
 
 1. 從 `main` 開分支開發，推上去開 PR。
-2. PR 會跑 CI 與 Coolify 連線檢查；**全部通過才合併**。CI 只跑有變動的部分：改 `web/` 才跑前端、改 `api/` 才跑後端（後端測試分三份同時跑，格式與 clippy 檢查另外一份），只改文件則全部跳過；Docker 映像在 PR 和 main 上都會建置（和測試同時跑），main 上建好的會推到 GHCR（`ghcr.io/richard880502/manna-dls:<commit>`）。改到程式時，「Code size」會在該次執行的摘要頁列出各區塊增刪的程式碼和註解行數（只供參考，不擋合併）。
+2. PR 會跑 CI 與 Coolify 連線檢查；**全部通過才合併**。CI 只跑有變動的部分：改 `web/` 才跑前端、改 `api/` 或 `rust-toolchain.toml` 才跑後端（後端測試分三份同時跑，格式與 clippy 檢查另外一份），只改文件則全部跳過；Docker 映像在 PR 和 main 上都會建置（和測試同時跑；PR 只讀 main 的建置快取，不寫入），main 上建好的會推到 GHCR（`ghcr.io/richard880502/manna-dls:<commit>`）。改到程式時，「Code size」會在該次執行的摘要頁列出各區塊增刪的程式碼和註解行數（只供參考，不擋合併）。
 3. 合併進 `main` 後，CI 再跑一次相關測試，全過、映像也推上去了，而且這次有改到程式或部署設定，才把該 commit 的映像標成 `deploy`，再把 commit 快轉到 `deploy` 分支；只改文件不會重新部署。只改記憶服務（`memory-sidecar/`）時也會快轉 `deploy`，但不移動映像標籤。
 4. Coolify（manna 主機）監看 **`deploy` 分支**，一有更新就自動部署：照 `docker-compose.yml` 從 GHCR 拉 `ghcr.io/richard880502/manna-dls:deploy`（每次部署都重新拉），主機上不編譯。主服務的 Coolify Watch Paths 設為 `web/**`、`api/**`、`Dockerfile`、`.dockerignore`、`docker-compose.yml`（和 CI 的 `app` 路徑相同）；記憶資源 `manna-memory` 也監看 `deploy`，Watch Paths 是 `memory-sidecar/**`，所以各自只在自己負責的檔案變動時才重新部署。
 5. CI 會等 Coolify 部署完成：有改到主服務就等主服務的部署，只改 `memory-sidecar/` 就等記憶資源的部署；`/api/health` 回報 commit 的檢查只在有改到主服務時才跑。CI 也會用 `coolify-deployments-richard` App 在 GitHub 建立 Deployment 紀錄（repo 首頁右側的 Deployments）。
+
+Rust 版本固定在兩處，必須相同：`rust-toolchain.toml`（本機與 CI 的格式、clippy、測試）和 `Dockerfile` 的 `FROM rust:`（正式映像，另外固定 digest）。Dependabot（`.github/dependabot.yml`）每月開 PR 更新：兩處 Rust 在同一個 PR，GitHub Actions 合成一個 PR，記憶服務的 Python 映像另外一個；都要人看過、CI 通過才合併。前端、後端與記憶服務的套件不做例行更新，只有安全性更新。
 
 已「加入主畫面」或開著網站的瀏覽器，部署後在下次打開時換成新版：網站的 service worker 與固定檔名的檔案由 API 回 `Cache-Control: no-cache`，反向代理不要另外替它們加快取（見 `docs/API.md`「安裝成 app 與離線」）。
 

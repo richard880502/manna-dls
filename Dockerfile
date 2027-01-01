@@ -13,7 +13,9 @@ RUN pnpm build
 # ---------- backend dependencies ----------
 # All Rust stages inherit the same toolchain. Keep dependency artifacts in image layers:
 # external BuildKit caches do not export the contents of RUN cache mounts.
-FROM rust:1-bookworm AS chef
+# Pinned, so a new upstream image does not recompile every dependency on an unrelated PR. Keep the
+# version equal to rust-toolchain.toml (CI tests with that one); Dependabot updates both together.
+FROM rust:1.101.0-bookworm@sha256:2c873f08f668851095c2df73442a1a3097ba696d5a3ad46b05b52b69cf6b2e19 AS chef
 RUN cargo install cargo-chef --version 0.1.74 --locked
 WORKDIR /src/api
 

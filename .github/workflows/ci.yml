@@ -47,6 +47,7 @@ jobs:
               - 'api/src/prep/chat/site_help.md'
             api:
               - 'api/**'
+              - 'rust-toolchain.toml'
             app:
               - 'web/**'
               - 'api/**'
@@ -101,9 +102,8 @@ jobs:
         working-directory: api
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
+      # No version here: this installs the one in rust-toolchain.toml, with its components.
+      - run: rustup toolchain install --no-self-update
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: api
@@ -150,7 +150,7 @@ jobs:
         working-directory: api
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - run: rustup toolchain install --no-self-update   # the version in rust-toolchain.toml
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: api
@@ -260,10 +260,11 @@ jobs:
           # Baked in as BUILD_COMMIT and reported by /api/health.
           build-args: SOURCE_COMMIT=${{ github.sha }}
           labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
-          # Use the same scope on main and PRs. mode=max includes cargo-chef's
-          # intermediate dependency layer, not just the final runtime image.
+          # PRs only read main's cache: one saved by a PR is readable by that PR alone and takes
+          # space from main's. mode=max includes cargo-chef's intermediate dependency layer, not
+          # just the final runtime image.
           cache-from: type=gha,scope=manna-image
-          cache-to: type=gha,scope=manna-image,mode=max
+          cache-to: ${{ github.event_name == 'push' && 'type=gha,scope=manna-image,mode=max' || '' }}
 
   # Deployment flow (development happens through PRs; see README):
   #   1. A fully green run on main fast-forwards the `deploy` branch (GITHUB_TOKEN).
