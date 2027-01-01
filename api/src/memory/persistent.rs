@@ -194,6 +194,30 @@ mod tests {
 
     const EXAMPLES: &str = include_str!("persistent_examples.tsv");
 
+    // Frozen comparison for #721. Old markers always pass the exclusion filter.
+    #[test]
+    fn blind2_prefilter_comparison() {
+        let mut counts = [[0; 2]; 3];
+        for line in EXAMPLES.lines().filter(|l| l.starts_with("blind2\t")) {
+            let (_, rest) = line.split_once('\t').unwrap();
+            let (label, text) = rest.split_once('\t').unwrap();
+            let old = legacy(text);
+            let exclusion = old
+                || (!AT_HAND.is_match(&text.to_lowercase())
+                    && !EDIT.is_match(text)
+                    && !text.contains("拿掉")
+                    && !text.contains(['?', '？'])
+                    && !text.ends_with('嗎'));
+            for (count, hit) in counts
+                .iter_mut()
+                .zip([old, looks_persistent(text), exclusion])
+            {
+                count[usize::from(label == "one_off")] += i32::from(hit);
+            }
+        }
+        assert_eq!(counts, [[17, 7], [36, 4], [37, 15]]);
+    }
+
     /// The sentences of one set the filter gets wrong: lasting ones missed, one-off ones hit.
     fn wrong(set: &str) -> (Vec<&'static str>, Vec<&'static str>) {
         let (mut missed, mut hit, mut lasting, mut one_off) = (vec![], vec![], 0, 0);
