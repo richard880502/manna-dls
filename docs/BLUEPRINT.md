@@ -169,7 +169,8 @@ AI 供應商 ◄──────────────┘（只經後端；�
 
 - `.github/workflows/ci.yml`（push 與 PR 都跑）：
   - web：`pnpm install` → `lint` → `typecheck` → `vitest` → `build`
-  - api：`cargo fmt --check` → `cargo clippy -D warnings` → `cargo test`（GitHub Actions 的 Postgres service，跑 migrations）
+  - api-lint：`cargo fmt --check` → `cargo clippy -D warnings`
+  - api：`cargo nextest run`，分三份同時跑（`--partition count:N/3`），每份各有自己的 Postgres service，跑 migrations
   - docker：建置正式映像（PR 只檢查建得起來；`main` 上建好的推到 GHCR）
 - `main` 全部通過後，`deploy` job 移動映像的 `deploy` tag、把 `deploy` 分支快轉過去，Coolify 從該分支部署，job 等部署結果（變數 `COOLIFY_URL`、secret `COOLIFY_API_TOKEN`；見 README「部署」）。CI 失敗就不部署。
 
