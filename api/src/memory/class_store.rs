@@ -176,6 +176,8 @@ pub async fn change(state: AppState, t: i64, c: i64, req: Change) -> AppResult<V
                 let value = statement::check(req.statement.as_deref().unwrap_or_default())
                     .map_err(|_| AppError::bad_request("請輸入不含個資的單句"))?;
                 let next:i64=sqlx::query_scalar("INSERT INTO class_memory(teacher_id,class_id,material_id,setting,statement,occurred_at,confirmed_at) VALUES($1,$2,$3,$4,$5,clock_timestamp(),clock_timestamp()) RETURNING id").bind(t).bind(c).bind(m).bind(&key).bind(&value).fetch_one(&mut *tx).await?;
+                // New wording is not a new decision: what was excluded stays excluded.
+                sqlx::query("INSERT INTO class_memory_skip(memory_id,target) SELECT $1,target FROM class_memory_skip WHERE memory_id=$2").bind(next).bind(id).execute(&mut *tx).await?;
                 activate(&mut tx, t, c, next, m, &key).await?;
                 confirmed.push((next, value));
             }
