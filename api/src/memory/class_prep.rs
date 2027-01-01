@@ -146,7 +146,7 @@ pub async fn lookup(
         let (fitting, other): (Vec<_>, Vec<_>) = candidates
             .into_iter()
             .filter(|x| !removed.contains(&x.0))
-            .partition(|(_, key, text)| relevant(step, key, text, request));
+            .partition(|(_, key, text)| relevant(step, key, text));
         irrelevant = other.iter().map(|x| x.0).collect();
         if fitting.is_empty() {
             return Ok(if !irrelevant.is_empty() {

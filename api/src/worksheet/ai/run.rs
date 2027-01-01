@@ -44,6 +44,8 @@ pub struct RunInput {
     /// The kinds of block this run's worksheet has: its enabled blocks, or what a whole
     /// generation is about to make (`Pipeline::block_kinds`; the stored sheet is still empty).
     pub block_kinds: Vec<BlockKind>,
+    /// Whether the run writes a 句型學習單 (`pattern_sheet::begin_sheet`).
+    pub pattern_sheet: bool,
 }
 
 impl RunInput {
@@ -74,6 +76,7 @@ impl RunInput {
                 .filter(|b| b.enabled)
                 .map(|b| b.kind)
                 .collect(),
+            pattern_sheet: false,
             content,
             track: track.to_string(),
             class_profile: profile.text.clone(),
@@ -211,6 +214,11 @@ impl Run {
                 BlockKind::ExitTicket => Part::ExitTicket,
             })
             .collect();
+        let memory_step = if input.pattern_sheet {
+            Step::PatternSheet(&parts)
+        } else {
+            Step::Worksheet(&parts)
+        };
         Ok(Self {
             class_memory: crate::memory::class_prep::lookup(
                 state,
@@ -219,7 +227,7 @@ impl Run {
                 input.worksheet.material.source.material_id,
                 &input.worksheet.request,
                 format!("sheet-{}", input.worksheet.id),
-                Step::Worksheet(&parts),
+                memory_step,
             )
             .await,
             class_design: input

@@ -106,16 +106,19 @@ async fn scopes_expiry_and_ownership() {
         .await
         .unwrap();
     assert_ne!(active, revised);
-    use manna_api::memory::{class_prep::lookup, class_relevance::Step};
+    use manna_api::memory::{
+        class_prep::lookup,
+        class_relevance::{Part, Step},
+    };
     let query = |target: &str| {
         lookup(
             &app.state,
             t,
             Some(c),
             Some(mats[0]),
-            "每題要幾個選項？",
+            "",
             target.into(),
-            Step::Chat,
+            Step::Worksheet(&[Part::Activity]),
         )
     };
     assert!(query("prep-41").await.text.is_empty());
@@ -351,7 +354,10 @@ async fn switched_off_memories_can_only_be_seen_and_removed() {
 
 #[tokio::test]
 async fn editing_a_memory_keeps_its_exclusions() {
-    use manna_api::memory::{class_prep::lookup, class_relevance::Step};
+    use manna_api::memory::{
+        class_prep::lookup,
+        class_relevance::{Part, Step},
+    };
     let lesson = Lesson::new(test_app!()).await;
     let pi = lesson.app.pi_token().await;
     let prep = json!({"enabled":true,"class_memory_prep":true});
@@ -375,9 +381,9 @@ async fn editing_a_memory_keeps_its_exclusions() {
             lesson.teacher,
             Some(lesson.class),
             Some(lesson.material),
-            "每題要幾個選項？",
+            "",
             target.into(),
-            Step::Chat,
+            Step::Worksheet(&[Part::Activity]),
         )
     };
     assert!(query("prep-41").await.text.contains(OPTIONS));
@@ -408,7 +414,10 @@ async fn editing_a_memory_keeps_its_exclusions() {
 /// current one, through every edit; a record confirmed since is a new decision.
 #[tokio::test]
 async fn excluding_an_edited_wording_excludes_the_current_one() {
-    use manna_api::memory::{class_prep::lookup, class_relevance::Step};
+    use manna_api::memory::{
+        class_prep::lookup,
+        class_relevance::{Part, Step},
+    };
     let lesson = Lesson::new(test_app!()).await;
     let pi = lesson.app.pi_token().await;
     let prep = json!({"enabled":true,"class_memory_prep":true});
@@ -428,9 +437,9 @@ async fn excluding_an_edited_wording_excludes_the_current_one() {
             lesson.teacher,
             Some(lesson.class),
             Some(lesson.material),
-            "每題要幾個選項？",
+            "",
             target.into(),
-            Step::Chat,
+            Step::Worksheet(&[Part::Activity]),
         )
     };
     for target in ["prep-51", "prep-52"] {

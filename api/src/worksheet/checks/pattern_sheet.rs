@@ -62,9 +62,6 @@ pub struct PatternFacts {
     /// Whether the sheet's last sentence is a wrong one, when only the questions about it are
     /// made again; `None`: what this call writes decides.
     pub shows_wrong: Option<bool>,
-    /// The option count this run's class memory asks for, allowed besides four. The schema still
-    /// takes four at most.
-    pub also_options: Option<usize>,
 }
 
 /// The class's level for the check questions: what the request states, else level 4.
@@ -406,7 +403,7 @@ pub fn evaluate(
         .join(" ");
 
     let choices_for = |prompt: &str, answer: &str, options: &[String]| {
-        super::choices::validated(options, answer, &[], facts.also_options, |o| {
+        super::choices::validated(options, answer, &[], |o| {
             leaks(o)
                 || too_hard(o, facts, &seen, lex).is_some()
                 || raw
@@ -622,7 +619,6 @@ mod tests {
             level_cap: 4,
             picked: Vec::new(),
             shows_wrong: None,
-            also_options: None,
             ask,
         }
     }
@@ -666,22 +662,6 @@ mod tests {
         assert_eq!(without_model(&facts).examples.len(), 2);
         facts.fixed = pattern_words::fixed_words("was + adj.");
         assert_eq!(without_model(&facts).examples.len(), 1);
-    }
-
-    #[test]
-    fn a_class_memory_of_three_options_lets_such_a_question_through() {
-        let mut check = q("Why did we swim?");
-        check.options = ["Yes.", "No.", "Maybe."].map(str::to_owned).to_vec();
-        let raw = RawPatternSheet {
-            checks: vec![check],
-            examples: vec!["She ran so fast that she won.".to_string()],
-            ..RawPatternSheet::default()
-        };
-        let mut facts = facts(PatternApproach::RuleFirst);
-        let checks = |facts: &PatternFacts| evaluate(&raw, facts, None).output.unwrap().checks;
-        assert!(checks(&facts).is_empty());
-        facts.also_options = Some(3);
-        assert_eq!(checks(&facts)[0].options.len(), 3);
     }
 
     #[test]
