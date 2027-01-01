@@ -30,10 +30,10 @@ jobs:
       memory: ${{ steps.filter.outputs.memory }}
       sidecar: ${{ steps.filter.outputs.sidecar }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: dorny/paths-filter@v3
+      - uses: dorny/paths-filter@v4
         id: filter
         with:
           # On main, compare against the `deploy` branch (what is live), not just
@@ -73,11 +73,11 @@ jobs:
       run:
         working-directory: web
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
         with:
           version: 11.20.0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: pnpm
@@ -101,7 +101,7 @@ jobs:
       run:
         working-directory: api
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # No version here: this installs the one in rust-toolchain.toml, with its components.
       - run: rustup toolchain install --no-self-update
       - uses: Swatinem/rust-cache@v2
@@ -149,7 +149,7 @@ jobs:
       run:
         working-directory: api
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: rustup toolchain install --no-self-update   # the version in rust-toolchain.toml
       - uses: Swatinem/rust-cache@v2
         with:
@@ -192,8 +192,8 @@ jobs:
           --health-timeout 3s
           --health-retries 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
           cache: pip
@@ -218,7 +218,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - name: Count lines
@@ -242,16 +242,16 @@ jobs:
       contents: read
       packages: write   # main pushes the image to GHCR with the workflow's own token
     steps:
-      - uses: actions/checkout@v4
-      - uses: docker/setup-buildx-action@v3
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
       - name: Log in to GHCR
         if: github.event_name == 'push'
-        uses: docker/login-action@v3
+        uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: docker/build-push-action@v6
+      - uses: docker/build-push-action@v7
         with:
           context: .
           # PRs only check that the image builds; main publishes it, tagged with the commit.
@@ -310,7 +310,7 @@ jobs:
       - name: Create GitHub App token
         id: app
         if: env.HAS_APP_KEY == 'true'
-        uses: actions/create-github-app-token@v3.3.0
+        uses: actions/create-github-app-token@v3.5.0
         with:
           app-id: ${{ vars.DEPLOY_APP_ID }}
           private-key: ${{ secrets.DEPLOY_APP_PRIVATE_KEY }}
@@ -337,7 +337,7 @@ jobs:
             | gh api "repos/$GITHUB_REPOSITORY/deployments/$dep_id/statuses" --input - --silent
           echo "GitHub deployment $dep_id created"
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -346,7 +346,7 @@ jobs:
       # The tag only moves when the app changed; a sidecar-only merge keeps the previous tag.
       - name: Log in to GHCR
         if: env.APP_CHANGED == 'true'
-        uses: docker/login-action@v3
+        uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -458,7 +458,7 @@ jobs:
       - name: Create GitHub App token (for the final status)
         id: app2
         if: ${{ always() && steps.dep.outputs.check_id != '' }}
-        uses: actions/create-github-app-token@v3.3.0
+        uses: actions/create-github-app-token@v3.5.0
         with:
           app-id: ${{ vars.DEPLOY_APP_ID }}
           private-key: ${{ secrets.DEPLOY_APP_PRIVATE_KEY }}
