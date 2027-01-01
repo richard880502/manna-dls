@@ -37,10 +37,10 @@ jobs:
       memory: ${{ steps.filter.outputs.memory }}
       sidecar: ${{ steps.filter.outputs.sidecar }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: dorny/paths-filter@v3
+      - uses: dorny/paths-filter@v4
         id: filter
         with:
           # On main, compare against the `deploy` branch (what is live), not just
@@ -94,11 +94,11 @@ jobs:
       run:
         working-directory: web
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
         with:
           version: 11.20.0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: pnpm
@@ -124,11 +124,11 @@ jobs:
       run:
         working-directory: web
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
         with:
           version: 11.20.0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: pnpm
@@ -149,7 +149,7 @@ jobs:
       run:
         working-directory: api
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/rust
       - run: cargo fmt --check
       - run: cargo clippy --all-targets --locked -- -D warnings
@@ -196,7 +196,7 @@ jobs:
       run:
         working-directory: api
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/rust
         with:
           # The cache holds only dependencies, the same for every part, so one saves it.
@@ -256,8 +256,8 @@ jobs:
           --health-timeout 3s
           --health-retries 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
           cache: pip
@@ -282,7 +282,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - name: Count lines
@@ -313,11 +313,11 @@ jobs:
         ${{ github.event_name == 'push' ||
         (github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]') }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: docker/setup-buildx-action@v3
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
       - name: Log in to GHCR
         if: env.PUBLISH == 'true'
-        uses: docker/login-action@v3
+        uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -330,7 +330,7 @@ jobs:
         env:
           TESTED: ${{ needs.changes.outputs.image }}
         run: .github/scripts/reuse_image.sh "$TESTED" "$IMAGE:$GITHUB_SHA" "$GITHUB_SHA"
-      - uses: docker/build-push-action@v6
+      - uses: docker/build-push-action@v7
         id: build
         if: steps.reuse.outcome != 'success'
         with:
@@ -349,7 +349,7 @@ jobs:
         env:
           DIGEST: ${{ steps.build.outputs.digest }}
         run: jq -n --arg tree "$(git rev-parse 'HEAD^{tree}')" --arg digest "$DIGEST" '{$tree, $digest}' | tee tested-image.json
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: github.event_name == 'pull_request' && env.PUBLISH == 'true'
         with:
           name: tested-image
@@ -400,7 +400,7 @@ jobs:
       - name: Create GitHub App token
         id: app
         if: env.HAS_APP_KEY == 'true'
-        uses: actions/create-github-app-token@v3.3.0
+        uses: actions/create-github-app-token@v3.5.0
         with:
           app-id: ${{ vars.DEPLOY_APP_ID }}
           private-key: ${{ secrets.DEPLOY_APP_PRIVATE_KEY }}
@@ -427,7 +427,7 @@ jobs:
             | gh api "repos/$GITHUB_REPOSITORY/deployments/$dep_id/statuses" --input - --silent
           echo "GitHub deployment $dep_id created"
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
@@ -436,7 +436,7 @@ jobs:
       # The tag only moves when the app changed; a sidecar-only merge keeps the previous tag.
       - name: Log in to GHCR
         if: env.APP_CHANGED == 'true'
-        uses: docker/login-action@v3
+        uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -548,7 +548,7 @@ jobs:
       - name: Create GitHub App token (for the final status)
         id: app2
         if: ${{ always() && steps.dep.outputs.check_id != '' }}
-        uses: actions/create-github-app-token@v3.3.0
+        uses: actions/create-github-app-token@v3.5.0
         with:
           app-id: ${{ vars.DEPLOY_APP_ID }}
           private-key: ${{ secrets.DEPLOY_APP_PRIVATE_KEY }}
