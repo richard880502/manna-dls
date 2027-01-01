@@ -1,3 +1,4 @@
+import { ClassMemory } from "../components/ClassMemory";
 import { useLoadRetry } from "../lib/useLoad";
 import { date, shortDate } from "../lib/time";
 import { useEffect, useState } from "react";
@@ -145,6 +146,7 @@ export function ClassPage() {
         </Notice>
       )}
 
+      {!archived && <ClassMemory key={detail.id} classId={detail.id} />}
       <ClassUnits classId={classId} detail={detail} setDetail={setDetail} archived={archived} />
 
       {runs.length > 0 && (

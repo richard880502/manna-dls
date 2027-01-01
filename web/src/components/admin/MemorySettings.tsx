@@ -56,6 +56,12 @@ export function MemorySettings({ refreshVersion = 0 }: { refreshVersion?: number
     {settings && <label className="check-row">
       <input type="checkbox" checked={settings.wide_detection ?? false} disabled={busy || !settings.enabled} onChange={(e) => void toggleWide(e.target.checked)} />放寬備課習慣偵測（預設關閉，須同時開啟教師長期記憶，會增加模型呼叫）
     </label>}
+    {settings && <label className="check-row">
+      <input type="checkbox" checked={settings.class_memory ?? false} disabled={busy || !settings.enabled} onChange={(e) => {
+        const next = e.target.checked;
+        void run(() => api.set_class_memory(next), { onStart: clearMessage }).then(result => { if (result.ok) setSettings(result.value); });
+      }} />允許老師確認班級與教材記憶（預設關閉）
+    </label>}
     {index && <p>索引待同步：{index.pending}，同步失敗待重試：{index.failed}</p>}
     {settings?.graph_enabled && index?.providers_ready === false && <Notice>記憶索引需要可用的 OpenAI 相容文字模型與 embeddings，目前只使用 Postgres 的有效習慣；模型設定可用後會自動接續同步。</Notice>}
     {settings?.graph_enabled && index?.compatible === false && <Notice>記憶索引服務未就緒或介面版本不相容，目前只使用 Postgres 的有效習慣；服務恢復後會自動接續同步。</Notice>}

@@ -26,7 +26,7 @@ pub const REGISTRATION_OPEN: &str = "registration_open";
 pub const AI_DAILY_LIMIT: &str = "ai_daily_limit";
 
 /// A boolean switch; `default` applies while it is unset or not a boolean.
-async fn flag(db: &PgPool, key: &str, default: bool) -> sqlx::Result<bool> {
+pub(crate) async fn flag(db: &PgPool, key: &str, default: bool) -> sqlx::Result<bool> {
     Ok(get(db, key)
         .await?
         .and_then(|v| v.as_bool())

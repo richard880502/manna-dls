@@ -5,6 +5,7 @@ pub mod admin_ai_traffic;
 mod ai_queue;
 mod announcements;
 pub mod browse;
+pub mod class_memory;
 pub mod classes;
 pub mod community;
 pub mod community_reports;
@@ -290,6 +291,10 @@ pub fn api_router() -> Router<AppState> {
         .route("/units/{id}/delete-preview", get(units::delete_preview))
         // classes and the design library (Phase 1.4)
         .route("/classes", get(classes::list).post(classes::create))
+        .route(
+            "/classes/{id}/memory",
+            get(class_memory::list).post(class_memory::change),
+        )
         .route("/classes/order", put(classes::reorder))
         .route("/classes/{id}", get(classes::get_one).put(classes::update))
         .route("/classes/{id}/archive", post(classes::archive))

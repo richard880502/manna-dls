@@ -457,6 +457,13 @@ pub async fn create(
         )
         .await?;
         blind::assign(db, session.id, teacher.id()).await?;
+        if let Some(c) = req.class_id {
+            let _ = tokio::time::timeout(
+                std::time::Duration::from_millis(500),
+                crate::memory::class_store::prepare(&state, teacher.id(), c),
+            )
+            .await;
+        }
         log_usage(
             db,
             teacher.id(),
