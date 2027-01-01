@@ -14,7 +14,7 @@
 
 1. **我的學習單設計習慣**（我的備課偏好，#283 前叫「我的出題習慣」）：老師寫下習慣（一次可以寫好幾個），按「整理後讓我確認」，
    Manna 整理成一句一個習慣；老師各自按「確認」後，用整頁唯一的「儲存我的偏好」和 P1–P5 一起記住（#285）。確認後沒儲存就離開
-   會先問；確認好、還沒儲存的習慣超過 24 小時（候選的壽命）就要重新整理。
+   會先問；確認好、還沒儲存的習慣超過 15 分鐘（候選的壽命）就要重新整理。
 2. **對話中偵測**：老師在打給 Manna 的話裡說出長期偏好（「之後選擇題都用三個選項」），
    Manna 在該訊息旁問「要記住這個習慣嗎？『…』」，老師按「記住」、「不用」或「修改後記住」。
 
@@ -25,7 +25,7 @@
 - 「取消」預覽、對話中的「不用」都會送到伺服器：該候選不能再確認，`teacher_decisions` 記 `reject`
   （原因 `cancelled` 或 `dismissed`）。「修改後記住」記 `revise`／`edit_requested`；改寫已預覽的草稿也算取消。
   確認記 `adopt`／`confirmed`（與目前有效習慣完全相同時記 `adopt`／`already_active`，不新增版本、不更新索引）。
-  24 小時沒人回答的候選過期：不能確認，記 `no_response`／`expired`。
+  15 分鐘沒人回答的候選過期：不能確認，記 `no_response`／`expired`。
 - `usage_logs`：`memory_confirmed`、`memory_cancelled`、`memory_removed`、`memory_index_rebuild`，
   研究開關變更記 `setting_changed`；對話中偵測另有 `memory_detection_run`、`memory_candidate_detected`、
   `memory_candidate_shown`、`memory_candidate_dismissed`、`memory_candidate_edit_requested`、
@@ -186,11 +186,8 @@
   `worksheet_request`）。單次要求、不支援、含個人資訊、已經記住、已達 100 項的不建立候選。
   同樣的文字在同一段對話（或同一份學習單）24 小時內不重複詢問，換一段對話則是 15 分鐘內；
   同一段對話（或學習單）同時等待回答的建議最多 5 則，別段對話沒回答的不佔名額。
-- **可以回答多久**：24 小時（`memory::candidates::LIFETIME`）。原本 15 分鐘是 #84 設定頁預覽的值，沒有記錄理由，
-  #97 直接沿用；老師備完課、下一節課或隔天早上再回來就不能按了。24 小時涵蓋這些情況，又不會累積好幾天前、
-  老師已忘記前後文的問題。放久不會存錯：確認時會鎖定並重新檢查要取代的習慣和上限，不符就回 409。
-  研究開關關閉時不再列出等待中的建議。沒回答的 `no_response`／`expired` 也因此改在 24 小時後才記，
-  比較修改前後的回應率時要注意。
+  按「不用」後，同一段對話或學習單不再提出新建議，即使換句話說也一樣。修改不算拒絕。
+- **可以回答多久**：15 分鐘。到期不能確認，保留原句，不算已記住。到期後首次清查記一次 no_response／expired。
 - **老師看到什麼**：該訊息旁的「要記住這個習慣嗎？『…』」，按鈕「記住」（走與設定頁相同的確認路徑：
   同樣的檢查、歷程與索引更新）、「不用」（記 reject）、「修改後記住」（開啟原本的習慣對話框、預填句子）。
   會取代既有的固定類型時顯示「會取代：『…』」；和既有的自由習慣很像時，「記住」換成「取代舊的」和「兩個都留」。第一則建議附一次性說明：Manna 只會在你按「記住」後才記，可隨時停止使用。
@@ -232,7 +229,7 @@ Migration `0040_teacher_memory.sql`、`0041_memory_sidecar_version.sql`、
 `0042_teacher_memory_hardening.sql`（0040／0041 未修改；所有修正都在新的 0042）、
 `0046_memory_in_conversation.sql`（自由習慣、候選的出處、embedding、增量索引；同樣不修改舊檔）：
 
-- `memory_candidates`：老師專屬的安全預覽，24 小時有效，確認或取消（`cancelled_at`）只能一次。
+- `memory_candidates`：老師專屬的安全預覽，15 分鐘有效，確認或取消（`cancelled_at`）只能一次。
   0046 加 `source`（`manual`／`prep_turn`／`block_revise`／`worksheet_request`）、連到出處的 id、`scope`、
   文字摘要 `source_digest`（不存文字）、`shown_at`、`expiry_logged_at`。
 - `teacher_memories`：`valid_at`、`invalid_at`、`superseded_by`、失效原因及整理 interaction。

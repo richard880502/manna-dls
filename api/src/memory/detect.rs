@@ -81,16 +81,17 @@ pub async fn detect(
     candidates::sweep_expired(db, teacher_id).await?;
     let digest = digest(text);
     let (session, worksheet) = source.place();
-    // The same words: not asked about again in the same place while a suggestion lives, nor
-    // anywhere right after (再試一次, 再改一次). Later, in another conversation, they are: the
-    // first suggestion is not on that page.
+    // A dismissal covers paraphrases too. An edit also sets cancelled_at,
+    // so distinguish them by the decision recorded in the same transaction.
     let repeated: bool = sqlx::query_scalar(&format!(
-        "SELECT EXISTS (SELECT 1 FROM memory_candidates WHERE teacher_id=$1 AND source_digest=$2
-          AND (created_at > clock_timestamp() - interval '{REPEAT_WINDOW}'
-            OR (created_at > clock_timestamp() - interval '{}'
-              AND prep_session_id IS NOT DISTINCT FROM $3
-              AND worksheet_id IS NOT DISTINCT FROM $4)))",
-        candidates::LIFETIME
+        "SELECT EXISTS (SELECT 1 FROM memory_candidates c WHERE c.teacher_id=$1 AND
+          ((c.source_digest=$2 AND c.created_at > clock_timestamp() - interval '{REPEAT_WINDOW}')
+            OR (c.prep_session_id IS NOT DISTINCT FROM $3
+              AND c.worksheet_id IS NOT DISTINCT FROM $4
+              AND ((c.source_digest=$2 AND c.created_at > clock_timestamp() - interval '24 hours')
+                OR (c.cancelled_at IS NOT NULL AND EXISTS (
+                  SELECT 1 FROM teacher_decisions d WHERE d.ai_interaction_id=c.interaction_id
+                    AND d.decision='reject' AND d.reason_note='dismissed'))))))"
     ))
     .bind(teacher_id)
     .bind(&digest)

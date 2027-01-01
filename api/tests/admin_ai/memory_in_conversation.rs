@@ -637,7 +637,8 @@ async fn dismissing_and_editing_a_suggestion_are_recorded_and_an_expired_one_can
         count(&app, "SELECT count(*) FROM teacher_memories").await,
         0
     );
-    // The same words again do not ask twice.
+    // Even a paraphrase after the duplicate window cannot reopen the question.
+    age(&app, &c["id"], "25 hours").await;
     app.wait_session(&t, sid).await;
     let before = extractions(&app).await;
     let turn: Value = {
@@ -645,7 +646,7 @@ async fn dismissing_and_editing_a_suggestion_are_recorded_and_an_expired_one_can
             .post(
                 &format!("/api/prep-sessions/{sid}/turns"),
                 Some(&t),
-                json!({"kind": "chat", "request": "之後 自訂：題目前面先放一小段情境短文。"}),
+                json!({"kind": "chat", "request": "以後 自訂：出題前先加情境短文。"}),
             )
             .await;
         assert_eq!(s, StatusCode::ACCEPTED, "{v}");
@@ -699,7 +700,7 @@ async fn dismissing_and_editing_a_suggestion_are_recorded_and_an_expired_one_can
     .await;
     let sid = session["id"].as_i64().unwrap();
     let c = suggested_candidate(&app, &t, &format!("prep_session_id={sid}")).await;
-    sqlx::query("UPDATE memory_candidates SET created_at=now()-interval '25 hours' WHERE id=$1")
+    sqlx::query("UPDATE memory_candidates SET created_at=now()-interval '15 minutes' WHERE id=$1")
         .bind(c["id"].as_i64().unwrap())
         .execute(&app.db)
         .await
@@ -711,6 +712,14 @@ async fn dismissing_and_editing_a_suggestion_are_recorded_and_an_expired_one_can
     }
     let (s, _) = confirm_raw(&app, &t, &c["id"]).await;
     assert_eq!(s, StatusCode::CONFLICT);
+    let retained: String = sqlx::query_scalar(
+        "SELECT statement FROM memory_candidates WHERE id=$1 AND confirmed_at IS NULL",
+    )
+    .bind(c["id"].as_i64().unwrap())
+    .fetch_one(&app.db)
+    .await
+    .unwrap();
+    assert_eq!(c["statement"], retained);
     assert_eq!(
         count(
             &app,
@@ -742,7 +751,7 @@ async fn age(app: &common::TestApp, id: &Value, by: &str) {
 }
 
 #[tokio::test]
-async fn a_suggestion_can_be_answered_the_next_morning_unless_the_switch_went_off() {
+async fn repeat_window_outlasts_confirmation_and_switch_hides_pending() {
     let app = test_app!();
     let t = app.teacher("T-LATER", "general").await;
     switch(&app, true).await;
@@ -755,7 +764,7 @@ async fn a_suggestion_can_be_answered_the_next_morning_unless_the_switch_went_of
         candidates(&app, &t, &format!("prep_session_id={first}"))
             .await
             .len(),
-        1
+        0
     );
     // The same words in the same conversation do not ask twice; in another one they are asked
     // about there, where the teacher is now.
@@ -772,12 +781,12 @@ async fn a_suggestion_can_be_answered_the_next_morning_unless_the_switch_went_of
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert_eq!(extractions(&app).await, asked);
     let second = start_chat(&app, &t, words).await["id"].as_i64().unwrap();
-    suggested_candidate(&app, &t, &format!("prep_session_id={second}")).await;
+    let c = suggested_candidate(&app, &t, &format!("prep_session_id={second}")).await;
     // Switch off: nothing is asked any more, whatever was noticed before.
     switch(&app, false).await;
     assert!(candidates(&app, &t, "").await.is_empty());
     switch(&app, true).await;
-    assert_eq!(candidates(&app, &t, "").await.len(), 2);
+    assert_eq!(candidates(&app, &t, "").await.len(), 1);
     confirm(&app, &t, &c).await;
 }
 

@@ -14,10 +14,8 @@ use crate::audit::log_usage;
 use crate::error::{AppError, AppResult};
 use crate::AppState;
 
-/// How long a candidate can still be confirmed: a teacher who comes back to her lesson later the
-/// same day, or the next morning, can still answer. Age is not what keeps a confirmation correct:
-/// [`confirm`] checks the habits as they are then (what it replaces, the limit) under a lock.
-pub const LIFETIME: &str = "24 hours";
+/// Confirmation deadline, independent of duplicate suppression.
+pub const LIFETIME: &str = "15 minutes";
 
 /// Where the text came from. Only ids; the text itself is never kept with a candidate.
 #[derive(Debug, Clone)]

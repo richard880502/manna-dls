@@ -2379,7 +2379,7 @@ Phase 1 的確認／修改／停止使用與不可覆寫歷程，以及 Phase 2 
 | `GET /api/me/memories` | 本人全歷程（每項有 `kind`、`scope`；`kind=custom` 為自由習慣）、`enabled`（研究開關）、`max_active`（100）、`scopes`（適用範圍代碼與名稱）、`pending`（對話中偵測、還沒回答的建議）、`graph_enabled`、`index`（未設定索引時 `null`） |
 | `POST /api/me/memories/preview` | `{text}`（1–1000 字）→ `{candidates: [{id, statement, kind, scope, replaces_id, replaces_statement}], note}`，一個習慣一筆；`note` 說明沒列出的部分，沒有時 `null`；一個都沒有（單次要求、含個人資訊、看不出習慣）400 |
 | `POST /api/me/memories` | `{candidate_id, confirmed: true}` → `{id}`（加 `keep_both: true`：和相近的自由習慣並存，不取代），與有效習慣相同時 `{id, unchanged: true}`（不新增版本）；`{candidate_id, confirmed: false}` 取消預覽或「不用」→ `{ok, cancelled: true}`（記 `teacher_decisions` reject）；加 `edit: true`（「修改後記住」）記為 revise；過期／已確認／已取消／過時 409；已有 100 項有效習慣且不是取代時 409 |
-| `GET /api/me/memories/candidates` | 對話中偵測到、等老師回答的建議（24 小時內；研究開關關閉時是空的）：`{candidates: [{id, kind, scope, statement, replaces_id, replaces_statement, source, prep_session_id, prep_turn_id, worksheet_id, proposal_id, created_at, expires_at, intro}]}`；可加 `prep_session_id` 或 `worksheet_id` 篩選。`source` 為 `prep_turn`、`block_revise` 或 `worksheet_request` |
+| `GET /api/me/memories/candidates` | 對話中偵測到、等老師回答的建議（15 分鐘內；研究開關關閉時是空的）：`{candidates: [{id, kind, scope, statement, replaces_id, replaces_statement, source, prep_session_id, prep_turn_id, worksheet_id, proposal_id, created_at, expires_at, intro}]}`；可加 `prep_session_id` 或 `worksheet_id` 篩選。`source` 為 `prep_turn`、`block_revise` 或 `worksheet_request` |
 | `POST /api/me/memories/candidates/{id}/shown` | 頁面已顯示這則建議（研究紀錄 `memory_candidate_shown`，只記一次） |
 | `DELETE /api/me/memories/{id}` | 停止使用（只標失效） |
 | `GET`／`PUT /api/admin/memory-settings` | PI；`{enabled}`，預設 false，切換寫 `usage_logs` |
