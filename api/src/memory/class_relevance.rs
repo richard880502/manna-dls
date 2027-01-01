@@ -96,18 +96,21 @@ fn clause(setting: Setting, text: &str) -> Option<Now> {
 }
 
 /// The sentence read back, or `None` when it is not one the product writes for this setting
-/// (the teacher reworded it): what it means is then unknown.
+/// (the teacher reworded it): what it means is then unknown. Also `None` for fewer than two
+/// options, which no multiple-choice question can have.
 fn read(setting: Setting, statement: &str) -> Option<Now> {
     let text: String = statement.chars().filter(|c| !c.is_whitespace()).collect();
     let text = text.trim_end_matches('。');
-    match text.strip_prefix("原本") {
+    let now = match text.strip_prefix("原本") {
         Some(change) => {
             let (old, now) = change.split_once("，現在")?;
             clause(setting, old)?;
             clause(setting, now)
         }
         None => clause(setting, text),
-    }
+    }?;
+    let too_few = matches!((setting, now), (Setting::Options(_), Now::Count(0 | 1)));
+    (!too_few).then_some(now)
 }
 
 /// The option count a memory gives the activity questions, the ones a worksheet's option checks
@@ -208,6 +211,30 @@ mod tests {
         ] {
             assert!(!sheet(key, text), "{text}");
         }
+    }
+
+    #[test]
+    fn fewer_than_two_options_are_neither_carried_nor_allowed() {
+        for (n, fits) in [(0, false), (1, false), (2, true)] {
+            for (key, part) in [
+                ("warmup_options", "暖身"),
+                ("activity_options", "活動"),
+                ("exit_ticket_options", "離場卡"),
+            ] {
+                let now = format!("{part}選擇題每題採用 {n} 個選項");
+                let changed = format!("原本{part}選擇題每題採用 4 個選項，現在{now}。");
+                for text in [now, changed] {
+                    assert_eq!(relevant(SHEET, key, &text), fits, "{text}");
+                    let count = (fits && key == "activity_options").then_some(n);
+                    assert_eq!(activity_options(key, &text), count, "{text}");
+                }
+            }
+        }
+        // What it was before does not matter, and one question or block is fine.
+        let grown = "原本活動選擇題每題採用 1 個選項，現在活動選擇題每題採用 3 個選項。";
+        assert_eq!(activity_options("activity_options", grown), Some(3));
+        assert!(relevant(SHEET, "activity", "活動區塊共 1 題。"));
+        assert!(relevant(SHEET, "blocks", "學習單採用 1 個區塊。"));
     }
 
     #[test]
